@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/audio"
 	_ "github.com/egoist/mygo/audio/mp3"
 	_ "github.com/egoist/mygo/audio/vorbis"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -64,7 +65,11 @@ type previewState struct {
 	doc       *pdf.Doc
 	pages     []pdfPage
 	pdfBase   float32 // how wide the pages fit the window
-	pdfScroll ui.ScrollState
+	pdfScroll *ui.ScrollState
+	changed   *ui.Signal[int]
+	finding   *ui.Signal[bool]
+	drag      *ui.Signal[ui.Point]
+	scale     float32
 
 	player *audio.Player
 	stream *remote.File
@@ -101,7 +106,7 @@ func (a *App) openPreview(f baidu.File) {
 	if a.pv != nil {
 		a.pv.close()
 	}
-	pv := &previewState{file: f, kind: k, zoom: 1}
+	pv := &previewState{file: f, kind: k, zoom: 1, pdfScroll: ui.NewScrollState(), changed: ui.NewSignal(0), finding: ui.NewSignal(false), drag: ui.NewSignal(ui.Point{})}
 	if k == kindImage {
 		if l := a.listings[path.Dir(f.Path)]; l != nil {
 			for _, g := range l.files {
@@ -120,6 +125,7 @@ func (a *App) openPreview(f baidu.File) {
 	}
 	a.pv = pv
 	a.loadPreview(pv)
+	a.refresh()
 }
 
 func inAppAudio(name string) bool {
@@ -135,6 +141,7 @@ func (a *App) closePreview() {
 	if a.pv != nil {
 		a.pv.close()
 		a.pv = nil
+		a.refresh()
 	}
 }
 
@@ -217,6 +224,10 @@ func (a *App) loadPreview(pv *previewState) {
 					pv.err = err.Error()
 					return
 				}
+				if a.pv != pv {
+					go doc.Close()
+					return
+				}
 				pv.doc = doc
 				pv.pages = make([]pdfPage, len(doc.Pages))
 			})
@@ -281,6 +292,10 @@ func (a *App) startAudio(ctx context.Context, pv *previewState) {
 				pv.err = "无法播放：" + err.Error()
 				return
 			}
+			if a.pv != pv {
+				p.Close()
+				return
+			}
 			pv.player, pv.stream = p, stream
 			p.Play()
 		})
@@ -322,145 +337,141 @@ func (a *App) step(d int) {
 }
 
 // previewOverlay shows the file being previewed over the window.
-func (a *App) previewOverlay(c *ui.Context, t *ui.Theme, p *palette) {
-	ui.Overlay(c, func() {
-		pv := a.pv
+func (a *App) previewOverlay(t *ui.Theme, p *palette) {
+	ui.DynamicOn(func() *previewState { a.revision.Get(); return a.pv }, func(pv *previewState) {
 		if pv == nil {
 			return
 		}
-		// The panel itself takes the focus, not its first button, which
-		// Space would press.
-		root := ui.Box(c).Key("preview").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal().
-			Focusable().FocusRing(false).AutoFocus().
-			Transition(ui.ElementTransition{Animation: &motionHover, Enter: &ui.Motion{Opacity: 0}, Exit: &ui.Motion{Opacity: 0}})
-		root.Children(func() {
-			back := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-			back.Children(func() {
-				ui.Box(c).Fill().Background(previewScrim(t)).PassThrough()
-			})
-			drag := pv.dismiss.Y
-			if drag < 0 {
-				drag = -drag
-			}
-			back.Opacity(1 - min(drag/420, 0.7))
-			if back.Clicked() {
-				a.closePreview()
-				return
-			}
-			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
-				a.previewBar(c, t, p, pv)
-				ui.Box(c).Grow(1).Center().Padding(0, 24, 24).Children(func() {
-					a.previewBody(c, t, p, pv)
+		ui.Overlay(func() {
+			root := ui.Box().Key("preview").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), ui.Animate(&ui.Transition{Animation: motionHover, Opacity: true}), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0))).Modal().Focusable().FocusRing(false).AutoFocus()
+			root.Children(func() {
+				ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(previewScrim(t)), style.Opacity(func() float32 { return 1 - min(float32(math.Abs(float64(pv.drag.Get().Y)))/420, 0.7) })).OnClick(a.closePreview)
+				ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
+					// Keep the panel mounted while data streams, progress changes and PDF pages render.
+					ui.DynamicOn(func() bool { a.revision.Get(); return pv.loading }, func(bool) {
+						a.previewBar(t, p, pv)
+						ui.Box().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 24, 24, 24)).Children(func() {
+							a.previewBody(t, p, pv)
+						})
+					})
 				})
+				root.OnShortcut(0, ui.KeyEscape, func() {
+					if pv.finding.Peek() {
+						pv.finding.Set(false)
+						root.Focus()
+					} else {
+						a.closePreview()
+					}
+				})
+				if pv.kind != kindAudio {
+					root.OnShortcut(0, ui.KeySpace, func() {
+						if !pv.finding.Peek() {
+							a.closePreview()
+						}
+					})
+				}
+				if pv.kind == kindImage {
+					for key, d := range map[ui.Key]int{ui.KeyLeft: -1, ui.KeyBack: -1, ui.KeyRight: 1, ui.KeyForward: 1} {
+						root.OverlayShortcut(0, key, func() { a.step(d) })
+					}
+					root.OverlayShortcut(ui.Cmd, ui.KeyC, func() {
+						if pv.hasImage() {
+							a.copyImage(pv.file, pv.data)
+						}
+					})
+				}
+				for key, factor := range map[ui.Key]float32{ui.KeyEqual: 1.5, ui.KeyMinus: 1 / 1.5, ui.Key0: 0} {
+					root.OverlayShortcut(ui.Cmd, key, func() {
+						if pv.zoomable() {
+							pv.zoomStep(factor)
+						}
+					})
+				}
 			})
-			// Space closes it too, as Quick Look, unless it plays.
-			if root.OverlayShortcut(0, ui.KeyEscape) || (pv.kind != kindAudio && root.OverlayShortcut(0, ui.KeySpace)) {
-				a.closePreview()
-			}
-			if pv.kind == kindImage {
-				// Back and forward too: a touchpad's swipes between pages
-				// and a mouse's side buttons, which the router under the
-				// overlay never gets.
-				if root.OverlayShortcut(0, ui.KeyLeft) || root.OverlayShortcut(0, ui.KeyBack) {
-					a.step(-1)
-				}
-				if root.OverlayShortcut(0, ui.KeyRight) || root.OverlayShortcut(0, ui.KeyForward) {
-					a.step(1)
-				}
-				if pv.hasImage() && root.OverlayShortcut(ui.Cmd, ui.KeyC) {
-					a.copyImage(pv.file, pv.data)
-				}
-			}
-			if pv.zoomable() {
-				if root.OverlayShortcut(ui.Cmd, ui.KeyEqual) {
-					pv.zoomStep(1.5)
-				}
-				if root.OverlayShortcut(ui.Cmd, ui.KeyMinus) {
-					pv.zoomStep(1 / 1.5)
-				}
-				if root.OverlayShortcut(ui.Cmd, ui.Key0) {
-					pv.zoomStep(0)
-				}
-			}
 		})
 	})
 }
 
-func previewScrim(t *ui.Theme) ui.Color {
+func (pv *previewState) invalidate() { pv.changed.Set(pv.changed.Peek() + 1) }
+
+func previewScrim(t *ui.Theme) style.Color {
 	if t.Dark {
-		return ui.RGBA(8, 8, 7, 0.92)
+		return style.RGBA(8, 8, 7, 0.92)
 	}
-	return ui.RGBA(20, 20, 18, 0.86)
+	return style.RGBA(20, 20, 18, 0.86)
 }
 
 // previewBar is the file's name and actions above it.
-func (a *App) previewBar(c *ui.Context, t *ui.Theme, p *palette, pv *previewState) {
-	bar := c.TitleBar()
-	white := ui.Hex("#ecece8")
-	ui.Row(c).Height(barHeight(c)).PaddingStart(max(bar.Left, 0) + 20).PaddingEnd(bar.Right + 8).
-		Gap(12).AlignItems(ui.Center).TextColor(white).DragWindow().
-		Transition(ui.ElementTransition{Animation: &motionPanel, Enter: &ui.Motion{Y: -12, Opacity: 0}}).Children(func() {
+func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
+	c := ui.Current()
+	bar := ui.Untrack(c.TitleBar().Get)
+	white := style.Hex("#ecece8")
+	ui.Row().Style(style.Height(barHeight()), style.PaddingStart(max(bar.Left, 0)+20), style.PaddingEnd(bar.Right+8), style.Gap(12), style.Align(style.Center), style.TextColor(white)).DragWindow().
+		Style(previewEnter(-12)).Children(func() {
 		lk := pv.kind.look(p)
-		ui.Icon(c, icon(lk.icon)).FontSize(18).TextColor(ui.RGBA(236, 236, 232, 0.6))
-		ui.Column(c).Gap(1).Shrink(1).Children(func() {
-			ui.Text(c, pv.file.Name).FontWeight(500).SingleLine()
-			meta := lk.label + " · " + humanSize(pv.file.Size)
-			if pv.doc != nil {
-				meta += " · 第 " + itoa(pv.pdfShown()+1) + " / " + itoa(len(pv.doc.Pages)) + " 页"
-			}
-			if pv.hasImage() {
-				w, h := pv.imageSize()
-				meta += " · " + itoa(int(w)) + "×" + itoa(int(h))
-			}
-			if n := len(pv.group); n > 1 {
-				meta += " · " + itoa(pv.groupIndex()+1) + " / " + itoa(n)
-			}
-			ui.Text(c, meta).FontSize(t.Rem(0.82)).TextColor(white.Alpha(0.6)).SingleLine()
+		ui.Icon(icon(lk.icon)).Style(style.FontSize(18), style.TextColor(style.RGBA(236, 236, 232, 0.6)))
+		ui.Column().Style(style.Gap(1), style.Shrink(1)).Children(func() {
+			ui.Text(pv.file.Name).Style(style.FontWeight(500), style.SingleLine(true))
+			ui.Text(func() string {
+				pv.changed.Get()
+				meta := lk.label + " · " + humanSize(pv.file.Size)
+				if pv.doc != nil {
+					meta += " · 第 " + itoa(pv.pdfShown()+1) + " / " + itoa(len(pv.doc.Pages)) + " 页"
+				}
+				if pv.hasImage() {
+					w, h := pv.imageSize()
+					meta += " · " + itoa(int(w)) + "×" + itoa(int(h))
+				}
+				if n := len(pv.group); n > 1 {
+					meta += " · " + itoa(pv.groupIndex()+1) + " / " + itoa(n)
+				}
+				return meta
+			}).Style(style.FontSize(t.Rem(0.82)), style.TextColor(white.Alpha(0.6)), style.SingleLine(true))
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		if pv.zoomable() {
-			if glassButton(c, "zoom-out", "缩小").Clicked() {
+			glassButton("zoom-out", "缩小").OnClick(func() {
 				pv.zoomStep(1 / 1.5)
-			}
-			ui.Text(c, itoa(int(pv.zoom*100+0.5))+"%").Width(48).TextAlign(ui.Center).FontFeatures("tnum").
-				TextColor(white.Alpha(0.75)).ContentTransition(ui.ContentTransition{Numeric: true})
-			if glassButton(c, "zoom-in", "放大").Clicked() {
+			})
+			ui.Text(func() string { pv.changed.Get(); return itoa(int(pv.zoom*100+0.5)) + "%" }).Style(style.Width(48), style.TextAlign(style.Center), style.FontFeatures("tnum"), style.TextColor(white.Alpha(0.75))).ContentTransition(ui.ContentTransition{Numeric: true})
+			glassButton("zoom-in", "放大").OnClick(func() {
 				pv.zoomStep(1.5)
-			}
+			})
 		}
 		if pv.kind == kindImage && pv.hasImage() {
-			if glassButton(c, "copy", "复制图片").Clicked() {
+			glassButton("copy", "复制图片").OnClick(func() {
 				a.copyImage(pv.file, pv.data)
-			}
+			})
 		}
 		if pv.buf != nil {
-			if glassButton(c, "copy", "复制全文").Clicked() {
+			glassButton("search", "页内查找").OnClick(pv.find)
+			glassButton("copy", "复制全文").OnClick(func() {
 				a.copy(pv.buf.String(), "已复制全文")
-			}
+			})
 		}
 		if pv.kind == kindMarkdown && pv.buf != nil {
-			label := "源码"
-			if pv.source {
-				label = "预览"
-			}
-			if glassButton(c, "file-code", label).Clicked() {
-				pv.source = !pv.source
-			}
+			ui.DynamicOn(func() bool { pv.changed.Get(); return pv.source }, func(src bool) {
+				label := "源码"
+				if src {
+					label = "预览"
+				}
+				glassButton("file-code", label).OnClick(func() { pv.finding.Set(false); pv.source = !src; pv.invalidate() })
+			})
 		}
 		if pv.kind == kindAudio || pv.kind == kindVideo {
-			if glassButton(c, "external-link", "在 mpv 中播放").Clicked() {
+			glassButton("external-link", "在 mpv 中播放").OnClick(func() {
 				if pv.player != nil {
 					pv.player.Pause()
 				}
 				a.playInMPV(pv.file)
-			}
+			})
 		}
-		if glassButton(c, "download", "下载").Clicked() {
+		glassButton("download", "下载").OnClick(func() {
 			a.download([]baidu.File{pv.file})
-		}
-		if glassButton(c, "x", "关闭").Clicked() {
+		})
+		glassButton("x", "关闭").OnClick(func() {
 			a.closePreview()
-		}
+		})
 	})
 }
 
@@ -483,6 +494,7 @@ func (pv *previewState) imageSize() (w, h float32) {
 // window again.
 func (pv *previewState) zoomBy(f float32) {
 	pv.zoom = clamp(pv.zoom*f, 1, 8)
+	pv.invalidate()
 	if pv.zoom == 1 {
 		pv.pan = ui.Point{}
 	}
@@ -504,65 +516,65 @@ func (pv *previewState) zoomAt(f, x, y float32) {
 }
 
 // glassButton is a round icon button over the dark preview backdrop.
-func glassButton(c *ui.Context, ic, label string) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Tooltip(label).Size(32, 32).Radius(16).Center().
-		TextColor(ui.Hex("#ecece8"))
-	bg := ui.RGBA(255, 255, 255, 0.08)
-	if b.Pressed() {
-		bg = ui.RGBA(255, 255, 255, 0.22)
-	} else if b.Hovered() {
-		bg = ui.RGBA(255, 255, 255, 0.15)
-	}
-	b.Background(b.AnimateColor("bg", bg, motionHover))
-	b.Children(func() { ui.Icon(c, icon(ic)).FontSize(16) })
+func glassButton(ic, label string) ui.Element {
+	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.Width(32), style.Height(32), style.Radius(16), style.Align(style.Center), style.Justify(style.Center), style.TextColor(style.Hex("#ecece8")))
+	b.Style(style.Background(style.RGBA(255, 255, 255, 0.08)), style.Hover(style.Background(style.RGBA(255, 255, 255, 0.15))), style.Pressed(style.Background(style.RGBA(255, 255, 255, 0.22))), ui.Animate(&ui.Transition{Animation: motionHover, Colors: true}))
+	b.Children(func() { ui.Icon(icon(ic)).Style(style.FontSize(16)) })
 	return b
 }
 
-func (a *App) previewBody(c *ui.Context, t *ui.Theme, p *palette, pv *previewState) {
+func previewEnter(y float32) style.Attr {
+	return style.Of(ui.Animate(&ui.Transition{Animation: motionPanel, Opacity: true, Pose: true}), style.Enter(style.Translate(0, y), style.Opacity(0)))
+}
+
+func (a *App) previewBody(t *ui.Theme, p *palette, pv *previewState) {
 	switch {
 	case pv.err != "":
-		a.previewMessage(c, t, p, pv, "triangle-alert", pv.err)
+		a.previewMessage(t, p, pv, "triangle-alert", pv.err)
 	case pv.kind == kindImage:
-		a.imageViewer(c, t, p, pv)
+		a.imageViewer(t, p, pv)
 	case pv.loading:
-		a.previewLoading(c, t, p, pv)
+		a.previewLoading(t, p, pv)
 	case pv.kind == kindPDF && pv.doc != nil:
-		a.pdfViewer(c, t, p, pv)
+		a.pdfViewer(t, p, pv)
 	case pv.kind == kindAudio && pv.player != nil:
-		a.audioPlayer(c, t, p, pv)
+		a.audioPlayer(t, p, pv)
 	case pv.buf != nil:
-		a.textViewer(c, t, p, pv)
+		a.textViewer(t, p, pv)
 	default:
-		a.previewMessage(c, t, p, pv, pv.kind.look(p).icon, "这种文件不能在应用内预览")
+		a.previewMessage(t, p, pv, pv.kind.look(p).icon, "这种文件不能在应用内预览")
 	}
 }
 
 // previewLoading shows the bytes arriving.
-func (a *App) previewLoading(c *ui.Context, t *ui.Theme, p *palette, pv *previewState) {
-	ui.Column(c).Width(280).Gap(12).AlignItems(ui.Center).TextColor(ui.Hex("#f4f5f8")).Transition(popIn).Children(func() {
+func (a *App) previewLoading(t *ui.Theme, p *palette, pv *previewState) {
+	ui.Column().Style(style.Width(280), style.Gap(12), style.Align(style.Center), style.TextColor(style.Hex("#f4f5f8"))).Style(popIn).Children(func() {
 		lk := pv.kind.look(p)
-		ic := ui.Icon(c, icon(lk.icon)).FontSize(40).TextColor(lk.color)
-		ic.Opacity(0.6 + 0.4*ic.Loop("pulse", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
-		track := ui.Box(c).FillWidth().Height(4).Radius(2).Background(ui.RGBA(255, 255, 255, 0.12)).Clip()
+		ic := ui.Icon(icon(lk.icon)).Style(style.FontSize(40), style.TextColor(lk.color))
+		pulse := ui.Loop(1200*time.Millisecond, ui.Bounce(ui.EaseInOut))
+		ic.Style(ui.LiveOpacity(func() float32 { return 0.6 + 0.4*pulse.Get() }))
+		track := ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Radius(2), style.Background(style.RGBA(255, 255, 255, 0.12)), style.Overflow(style.Clip))
 		track.Children(func() {
-			bar := ui.Box(c).Height(4).Radius(2).Background(t.Accent)
-			bar.WidthPercent(bar.AnimateTo("p", pv.progress*100, motionPanel))
+			bar := ui.Box().Style(style.Height(4), style.Radius(2), style.Background(t.Accent))
+			bar.Style(style.Width(func() style.Length { a.revision.Get(); return style.Percent(pv.progress * 100) }), ui.Animate(&ui.Transition{Animation: motionPanel, Width: true}))
 		})
-		ui.Text(c, "正在载入到内存 · "+humanSize(int64(float64(pv.progress)*float64(pv.file.Size)))+" / "+humanSize(pv.file.Size)).
-			FontSize(t.Rem(0.86)).TextColor(ui.RGBA(244, 245, 248, 0.6)).FontFeatures("tnum")
+		ui.Text(func() string {
+			a.revision.Get()
+			return "正在载入到内存 · " + humanSize(int64(float64(pv.progress)*float64(pv.file.Size))) + " / " + humanSize(pv.file.Size)
+		}).
+			Style(style.FontSize(t.Rem(0.86)), style.TextColor(style.RGBA(244, 245, 248, 0.6)), style.FontFeatures("tnum"))
 	})
 }
 
-func (a *App) previewMessage(c *ui.Context, t *ui.Theme, p *palette, pv *previewState, ic, msg string) {
-	ui.Column(c).Width(360).Padding(24).Gap(12).Radius(8).AlignItems(ui.Center).Background(p.Card).
-		Border(1, p.Hairline).Shadow(0, 16, 40, -12, ui.RGBA(0, 0, 0, 0.45)).Transition(popIn).Children(func() {
-		ui.Icon(c, icon(ic)).FontSize(28).TextColor(p.Faint)
-		ui.Text(c, pv.file.Name).FontWeight(500).TextAlign(ui.Center).MaxLines(2)
-		ui.Text(c, msg).TextColor(t.TextMuted).TextAlign(ui.Center)
-		ui.Row(c).Gap(8).Margin(6, 0, 0).Children(func() {
-			if pill(c, t, p, "download", "下载到本地", true).Clicked() {
+func (a *App) previewMessage(t *ui.Theme, p *palette, pv *previewState, ic, msg string) {
+	ui.Column().Style(style.Width(360), style.Padding(24), style.Gap(12), style.Radius(8), style.Align(style.Center), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: -12, Color: style.RGBA(0, 0, 0, 0.45)})).Style(popIn).Children(func() {
+		ui.Icon(icon(ic)).Style(style.FontSize(28), style.TextColor(p.Faint))
+		ui.Text(pv.file.Name).Style(style.FontWeight(500), style.TextAlign(style.Center), style.MaxLines(2))
+		ui.Text(msg).Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center))
+		ui.Row().Style(style.Gap(8)).Style(style.MarginTop(6)).Children(func() {
+			pill(t, p, "download", "下载到本地", true).OnClick(func() {
 				a.download([]baidu.File{pv.file})
-			}
+			})
 		})
 	})
 }
@@ -570,40 +582,41 @@ func (a *App) previewMessage(c *ui.Context, t *ui.Theme, p *palette, pv *preview
 // imageViewer shows a picture, grown from its thumbnail, zoomed with a
 // pinch, the wheel and the buttons, panned with two fingers or dragged,
 // and dragged down to close.
-func (a *App) imageViewer(c *ui.Context, t *ui.Theme, p *palette, pv *previewState) {
+func (a *App) imageViewer(t *ui.Theme, p *palette, pv *previewState) {
+	c := ui.Current()
 	src := pv.image
 	if src == nil && pv.thumb != nil {
 		src = pv.thumb
 	}
-	ww, wh := c.Size()
-	availW, availH := ww-48, wh-titleBarMin-8-24-40
-	box := ui.Box(c).Fill().Center()
-	pv.view = box.Bounds()
-	box.HandleInput(func(ev ui.InputEvent) bool {
+	box := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center))
+	ui.Effect(func() { box.Size().Get(); pv.view = box.Bounds() })
+	box.OnPinch(func(ev ui.Pinch) {
+		if pv.hasImage() {
+			pv.follow = true
+			pv.zoomAt(ev.Scale, ev.X, ev.Y)
+		}
+	})
+	box.OnScroll(func(ev ui.ScrollEvent) bool {
 		if !pv.hasImage() {
 			return false
 		}
-		switch {
-		case ev.Kind == ui.InputZoom:
-			pv.zoomAt(ev.Scale, ev.X, ev.Y)
-			pv.follow = true
-		case ev.Kind == ui.InputScroll && !ev.Precise:
-			// A mouse wheel's notches zoom.
+		if !ev.Precise {
+			pv.follow = false
 			pv.zoomAt(float32(math.Pow(1.0015, float64(-ev.DY))), ev.X, ev.Y)
-		case ev.Kind == ui.InputScroll && pv.zoom > 1:
-			// A touchpad's two fingers move the picture, as they would
-			// the page under it.
-			pv.pan.X -= ev.DX
-			pv.pan.Y -= ev.DY
-			pv.follow = true
-		default:
+			return true
+		}
+		if pv.zoom <= 1 {
 			return false
 		}
+		pv.follow = ev.Phase != ui.ScrollEnded && ev.Phase != ui.ScrollCanceled
+		pv.pan.X -= ev.DX
+		pv.pan.Y -= ev.DY
+		pv.invalidate()
 		return true
 	})
 	box.Children(func() {
 		if src == nil && pv.video == nil {
-			a.previewLoading(c, t, p, pv)
+			a.previewLoading(t, p, pv)
 			return
 		}
 		iw, ih := pv.imageSize()
@@ -613,123 +626,137 @@ func (a *App) imageViewer(c *ui.Context, t *ui.Theme, p *palette, pv *previewSta
 			iw, ih = ui.ImageSize(pv.thumb)
 			iw, ih = iw*8, ih*8
 		}
-		scale := min(availW/iw, availH/ih, 1)
-		if !pv.hasImage() {
-			scale = min(availW/iw, availH/ih)
-		}
-		w, h := iw*scale, ih*scale
-		z := box.AnimateTo("zoom", pv.zoom, motionPanel)
-		move := motionPanel
-		if pv.follow {
-			z = box.Jump("zoom", pv.zoom)
-			move = ui.Animation{Duration: time.Nanosecond}
-			pv.follow = false
-		}
-		var img ui.Element
-		if pv.video != nil {
-			img = ui.Video(c, pv.video)
-		} else {
-			img = ui.Image(c, src)
-		}
-		img.Size(w*z, h*z).Fit(ui.Contain).Radius(3).
-			Shadow(0, 30, 80, -20, ui.RGBA(0, 0, 0, 0.6)).
-			ContentTransition(ui.ContentTransition{}).
-			Transition(ui.ElementTransition{Match: thumbMatch{pv.file.FsID}, Animation: &motionPanel})
-		if pv.zoom > 1 {
-			img.Draggable(&pv.pan, ui.DraggableOptions{
-				Bounds:    &ui.Rect{X: -w * z / 2, Y: -h * z / 2, W: w * z, H: h * z},
-				Animation: move,
-			}).Cursor(ui.CursorGrab)
-		} else {
-			img.Draggable(&pv.dismiss, ui.DraggableOptions{
-				Axis: ui.Vertical,
-				Snap: func(pt ui.Point) ui.Point {
+		fit := ui.NewMemo(func() float32 {
+			size := c.Size().Get()
+			scale := min((size.Width-48)/iw, (size.Height-titleBarMin-8-24-40)/ih)
+			if pv.hasImage() {
+				return min(scale, 1)
+			}
+			return scale
+		})
+		zoom := ui.NewAnimated(pv.zoom, motionPanel)
+		ui.Effect(func() {
+			pv.changed.Get()
+			if pv.follow {
+				zoom.Jump(pv.zoom)
+			} else {
+				zoom.Set(pv.zoom)
+			}
+		})
+		ui.DynamicOn(func() bool { pv.changed.Get(); return pv.zoom > 1 }, func(large bool) {
+			var img *ui.ImageElement
+			if pv.video != nil {
+				img = ui.Video(pv.video)
+			} else {
+				img = ui.Image(func() ui.ImageSource { return src })
+			}
+			el := img.Fit(ui.Contain).Style(style.Width(func() float32 { return iw * fit.Get() * zoom.Get() }), style.Height(func() float32 { return ih * fit.Get() * zoom.Get() }), style.Radius(3), style.Shadow(style.BoxShadow{Y: 30, Blur: 80, Spread: -20, Color: style.RGBA(0, 0, 0, 0.6)}), ui.Animate(&ui.Transition{Match: thumbMatch{pv.file.FsID}, Animation: motionPanel})).ContentTransition(ui.ContentTransition{})
+			if large {
+				pan := ui.NewSignal(pv.pan)
+				ui.Watch(pv.changed.Get, func(_, _ int) { pan.Set(pv.pan) })
+				ui.Effect(func() { pv.pan = pan.Get() })
+				el.Draggable(pan, ui.DraggableOptions{Animation: ui.Animation{Duration: time.Nanosecond}}).Style(style.Cursor(style.CursorGrab))
+			} else {
+				el.Draggable(pv.drag, ui.DraggableOptions{Axis: style.Vertical, Animation: motionPanel, Snap: func(pt ui.Point) ui.Point {
 					if pt.Y > 160 || pt.Y < -160 {
-						return ui.Point{Y: pt.Y * 3}
+						a.closePreview()
 					}
 					return ui.Point{}
-				},
+				}})
+			}
+			if pv.hasImage() {
+				a.imageMenu(el, pv)
+			}
+			el.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerPress && ev.Clicks == 2 && ev.Button == 0 {
+					if pv.zoom > 1 {
+						pv.zoomStep(0)
+					} else {
+						pv.zoomStep(2.5)
+					}
+				}
 			})
-			if pv.dismiss.Y != 0 && !img.Transitioning() && !img.Dragging() {
-				pv.dismiss = ui.Point{}
-				a.closePreview()
-				return
-			}
-		}
-		if pv.hasImage() {
-			a.imageMenu(img, pv)
-		}
-		if img.DoubleClicked() {
-			if pv.zoom > 1 {
-				pv.zoom, pv.pan = 1, ui.Point{}
-			} else {
-				pv.zoom = 2.5
-			}
-		}
+		})
 		if pv.loading && pv.thumb != nil {
-			ui.Box(c).Absolute().Bottom(0).Left(0).Right(0).Height(3).Children(func() {
-				bar := ui.Box(c).Height(3).Background(t.Accent)
-				bar.WidthPercent(bar.AnimateTo("p", pv.progress*100, motionPanel))
+			ui.Box().Style(style.Position(style.Absolute), style.Bottom(0), style.Left(0), style.Right(0), style.Height(3)).Children(func() {
+				bar := ui.Box().Style(style.Height(3), style.Background(t.Accent))
+				bar.Style(style.Width(func() style.Length { a.revision.Get(); return style.Percent(pv.progress * 100) }), ui.Animate(&ui.Transition{Animation: motionPanel, Width: true}))
 			})
 		}
 	})
-	if len(pv.group) > 1 && pv.zoom == 1 {
+	ui.Show(func() bool { pv.changed.Get(); return len(pv.group) > 1 && pv.zoom == 1 }, func() {
 		for _, side := range []int{-1, 1} {
-			b := glassButton(c.Key(side), map[int]string{-1: "chevron-left", 1: "chevron-right"}[side], map[int]string{-1: "上一张", 1: "下一张"}[side]).
-				Size(36, 36).Radius(5).Absolute().Top(0).Bottom(0).Margin(ui.Auto, 0)
+			b := glassButton(map[int]string{-1: "chevron-left", 1: "chevron-right"}[side], map[int]string{-1: "上一张", 1: "下一张"}[side]).
+				Style(style.Width(36), style.Height(36), style.Radius(5), style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Margin(style.AutoMargin, 0))
 			if side < 0 {
-				b.Left(8)
+				b.Style(style.Left(8))
 			} else {
-				b.Right(8)
+				b.Style(style.Right(8))
 			}
-			if b.Clicked() {
+			b.OnClick(func() {
 				a.step(side)
-			}
+			})
 		}
-	}
+	})
 }
 
 // imageMenu gives the picture its context menu.
 func (a *App) imageMenu(img ui.Element, pv *previewState) {
 	contextMenu(img, func(m *ui.Menu) {
-		if m.Item("复制图片").Shortcut(ui.Cmd, ui.KeyC).Chosen() {
+		m.Item("复制图片").Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
 			a.copyImage(pv.file, pv.data)
-		}
-		if m.Item("复制路径").Chosen() {
+		})
+		m.Item("复制路径").OnClick(func() {
 			a.copy(pv.file.Path, "已复制路径")
+		})
+		m.Separator()
+		m.Item("放大").Shortcut(ui.Cmd, ui.KeyEqual).OnClick(func() {
+			pv.zoomStep(1.5)
+		})
+		m.Item("缩小").Shortcut(ui.Cmd, ui.KeyMinus).OnClick(func() {
+			pv.zoomStep(1 / 1.5)
+		})
+		if pv.zoom > 1 {
+			m.Item("适合窗口").Shortcut(ui.Cmd, ui.Key0).OnClick(func() { pv.zoomStep(0) })
 		}
 		m.Separator()
-		if m.Item("放大").Shortcut(ui.Cmd, ui.KeyEqual).Chosen() {
-			pv.zoomBy(1.5)
-		}
-		if m.Item("缩小").Shortcut(ui.Cmd, ui.KeyMinus).Chosen() {
-			pv.zoomBy(1 / 1.5)
-		}
-		if pv.zoom > 1 && m.Item("适合窗口").Shortcut(ui.Cmd, ui.Key0).Chosen() {
-			pv.zoomBy(0)
-		}
-		m.Separator()
-		if m.Item("下载").Chosen() {
+		m.Item("下载").OnClick(func() {
 			a.download([]baidu.File{pv.file})
-		}
+		})
 	})
 }
 
 // textViewer shows text and code, read-only with highlighting, and
 // Markdown rendered.
-func (a *App) textViewer(c *ui.Context, t *ui.Theme, p *palette, pv *previewState) {
-	panel := ui.Column(c).Fill().MaxWidth(1040).Radius(8).Background(t.Background).Clip().
-		Border(1, p.Hairline).Shadow(0, 16, 40, -12, ui.RGBA(0, 0, 0, 0.45)).
-		Transition(ui.ElementTransition{Animation: &motionPanel, Enter: &ui.Motion{Y: 8, Opacity: 0}})
+func (a *App) textViewer(t *ui.Theme, p *palette, pv *previewState) {
+	panel := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MaxWidth(1040), style.Radius(8), style.Background(t.Background), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: -12, Color: style.RGBA(0, 0, 0, 0.45)})).
+		Style(previewEnter(8))
 	panel.Children(func() {
-		if pv.kind == kindMarkdown && !pv.source {
-			ui.Scroll(c).Key("md").Grow(1).Padding(28, 40, 40).Children(func() {
-				mdView(c, pv.markdown)
-			})
-			return
-		}
-		editor.View(c, &pv.ed).Grow(1)
+		ui.Shortcut(ui.Cmd, ui.KeyF, pv.find)
+		ui.DynamicOn(func() bool { pv.changed.Get(); return pv.kind == kindMarkdown && !pv.source }, func(rendered bool) {
+			if rendered {
+				query, match := ui.NewSignal(""), ui.NewSignal(0)
+				found := &ui.TextHighlight{Terms: func() []string {
+					if !pv.finding.Get() {
+						return nil
+					}
+					return []string{query.Get()}
+				}, Current: match.Get}
+				ui.FindBar(pv.finding, query, found.Count, match)
+				ui.ScrollView().Key("md").Style(style.Grow(1), style.Padding(28, 40, 40, 40)).Children(func() { mdView(pv.markdown).HighlightText(found) })
+				return
+			}
+			editor.View(&pv.ed).Style(style.Grow(1))
+		})
 	})
+}
+
+func (pv *previewState) find() {
+	if pv.kind == kindMarkdown && !pv.source {
+		pv.finding.Set(true)
+	} else {
+		pv.ed.Find("")
+	}
 }
 
 // The pages of a PDF, as the viewer lays them out.
@@ -805,17 +832,17 @@ func (pv *previewState) zoomPDF(f, x, y float32) {
 		return
 	}
 	now := pv.pdfLayout()
-	s := &pv.pdfScroll
-	cx, cy := s.X+x, s.Y+y
+	s := pv.pdfScroll
+	cx, cy := s.X()+x, s.Y()+y
 	i := was.pageAt(cy)
 	fx, fy := (cx-was.left())/was.w, (cy-was.tops[i])/was.heights[i]
-	s.X = clamp(now.left()+fx*now.w-x, 0, max(0, now.contentW-pv.view.W))
-	s.Y = clamp(now.tops[i]+fy*now.heights[i]-y, 0, max(0, now.contentH-pv.view.H))
+	s.ScrollTo(clamp(now.left()+fx*now.w-x, 0, max(0, now.contentW-pv.view.W)), clamp(now.tops[i]+fy*now.heights[i]-y, 0, max(0, now.contentH-pv.view.H)))
 }
 
 // zoomStep zooms by f, as the buttons, the keys and the menu do: a PDF
 // about the middle of the view.
 func (pv *previewState) zoomStep(f float32) {
+	pv.follow = false
 	if pv.doc != nil {
 		pv.zoomPDF(f, pv.view.W/2, pv.view.H/2)
 		return
@@ -826,8 +853,8 @@ func (pv *previewState) zoomStep(f float32) {
 // pdfShown returns the first page in view.
 func (pv *previewState) pdfShown() int {
 	l := pv.pdfLayout()
-	i := l.pageAt(pv.pdfScroll.Y)
-	if i+1 < len(l.tops) && l.tops[i]+l.heights[i] <= pv.pdfScroll.Y {
+	i := l.pageAt(pv.pdfScroll.Y())
+	if i+1 < len(l.tops) && l.tops[i]+l.heights[i] <= pv.pdfScroll.Y() {
 		i++ // the gap below it is at the top
 	}
 	return i
@@ -835,66 +862,68 @@ func (pv *previewState) pdfShown() int {
 
 // pdfViewer shows the pages of a PDF, drawing those in view, zoomed with a
 // pinch, Cmd and the wheel, the buttons and the keys.
-func (a *App) pdfViewer(c *ui.Context, t *ui.Theme, p *palette, pv *previewState) {
-	ww, wh := c.Size()
-	pv.pdfBase = min(ww-120, 900)
-	sc := ui.ScrollBoth(c).Fill().TrackScroll(&pv.pdfScroll)
-	pv.view = sc.Bounds()
-	if pv.view.W <= 0 {
-		// Not laid out yet: as the body around it will be.
-		pv.view = ui.Rect{W: ww - 48, H: wh - titleBarMin - 8 - 24}
-	}
-	sc.HandleInput(func(ev ui.InputEvent) bool {
-		switch {
-		case ev.Kind == ui.InputZoom:
-			pv.zoomPDF(ev.Scale, ev.X, ev.Y)
-		case ev.Kind == ui.InputScroll && ev.Mods&ui.Cmd != 0 && !ev.Momentum:
-			// A fling's momentum scrolls on with Cmd pressed after it,
-			// rather than zooming by what is left of it.
-			pv.zoomPDF(float32(math.Pow(1.0015, float64(-ev.DY))), ev.X, ev.Y)
-		default:
+func (a *App) pdfViewer(t *ui.Theme, p *palette, pv *previewState) {
+	c := ui.Current()
+	sc := ui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(pv.pdfScroll)
+	sc.OnPinch(func(ev ui.Pinch) { pv.zoomPDF(ev.Scale, ev.X, ev.Y) })
+	sc.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.Mods&ui.Cmd == 0 || ev.Momentum || ev.Phase == ui.ScrollCanceled {
 			return false
 		}
+		pv.zoomPDF(float32(math.Pow(1.0015, float64(-ev.DY))), ev.X, ev.Y)
 		return true
 	})
-	l := pv.pdfLayout()
-	s, vh := pv.pdfScroll, pv.view.H
 	sc.Children(func() {
-		ui.Box(c).Size(l.contentW, l.contentH).Children(func() {
-			for i := range pv.pages {
-				top, h := l.tops[i], l.heights[i]
-				switch {
-				case top+h < s.Y-vh/2 || top > s.Y+vh*1.5:
-					// Out of view: kept a while, for scrolling back.
-					if top+h < s.Y-4*vh || top > s.Y+5*vh {
-						pv.pages[i] = pdfPage{drawing: pv.pages[i].drawing, drawingPart: pv.pages[i].drawingPart}
-					}
-					pv.pages[i].part = nil
-					continue
-				}
-				a.pdfPage(c.Key(i), pv, &l, i)
+		ui.Dynamic(func() {
+			pv.changed.Get()
+			pv.scale = c.Scale().Get()
+			sc.Size().Get()
+			pv.view = sc.Bounds()
+			if pv.view.W <= 0 || pv.view.H <= 0 {
+				return
 			}
+			pv.pdfBase = min(max(1, pv.view.W-72), 900)
+			l := pv.pdfLayout()
+			s, vh := pv.pdfScroll, pv.view.H
+			ui.Box().Style(style.Width(l.contentW), style.Height(l.contentH)).Children(func() {
+				for i := range pv.pages {
+					top, h := l.tops[i], l.heights[i]
+					switch {
+					case top+h < s.Y()-vh/2 || top > s.Y()+vh*1.5:
+						// Out of view: kept a while, for scrolling back.
+						if top+h < s.Y()-4*vh || top > s.Y()+5*vh {
+							pv.pages[i] = pdfPage{drawing: pv.pages[i].drawing, drawingPart: pv.pages[i].drawingPart}
+						}
+						pv.pages[i].part = nil
+						continue
+					}
+					a.pdfPage(pv, &l, i)
+				}
+			})
 		})
 	})
 }
 
 // pdfPage shows page i, drawing it as sharp as it shows.
-func (a *App) pdfPage(c *ui.Context, pv *previewState, l *pdfLayout, i int) {
+func (a *App) pdfPage(pv *previewState, l *pdfLayout, i int) {
 	pp := &pv.pages[i]
 	pg := pv.doc.Pages[i]
 	top, h := l.tops[i], l.heights[i]
-	want := int(l.w * 2)
+	want := max(1, int(l.w*pv.scale))
 	whole := int(math.Sqrt(pdfPixels * pg.Width / pg.Height))
 	if fw := min(want, whole); !pp.drawing && (pp.bmp == nil || pp.width < fw*9/10 || pp.width > fw*2) {
 		a.drawPage(pv, i, fw)
+	}
+	if pp.partWidth != want {
+		pp.part = nil
 	}
 	if want <= whole*21/20 {
 		pp.part = nil
 	} else if !pp.drawingPart {
 		// The part of the page in view, in fractions of it.
 		s := pv.pdfScroll
-		x0, x1 := (s.X-l.left())/l.w, (s.X+pv.view.W-l.left())/l.w
-		y0, y1 := (s.Y-top)/h, (s.Y+pv.view.H-top)/h
+		x0, x1 := (s.X()-l.left())/l.w, (s.X()+pv.view.W-l.left())/l.w
+		y0, y1 := (s.Y()-top)/h, (s.Y()+pv.view.H-top)/h
 		in := pdf.Part{X: float64(max(x0, 0)), Y: float64(max(y0, 0))}
 		in.W, in.H = float64(min(x1, 1))-in.X, float64(min(y1, 1))-in.Y
 		if in.W > 0 && in.H > 0 && (pp.part == nil || pp.partWidth != want || !covers(pp.partOf, in)) {
@@ -902,17 +931,16 @@ func (a *App) pdfPage(c *ui.Context, pv *previewState, l *pdfLayout, i int) {
 			a.drawPart(pv, i, pixelPart(clamp(x0-ax, 0, 1), clamp(y0-ay, 0, 1), clamp(x1+ax, 0, 1), clamp(y1+ay, 0, 1), want, int(float64(want)*pg.Height/pg.Width)), want)
 		}
 	}
-	page := ui.Box(c).Absolute().Top(top).Left(l.left()).Size(l.w, h).Radius(4).Background(ui.Hex("#ffffff")).Center().
-		Shadow(0, 12, 40, -12, ui.RGBA(0, 0, 0, 0.5))
+	page := ui.Box().Style(style.Position(style.Absolute), style.Top(top), style.Left(l.left()), style.Width(l.w), style.Height(h), style.Radius(4), style.Background(style.Hex("#ffffff")), style.Align(style.Center), style.Justify(style.Center), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 40, Spread: -12, Color: style.RGBA(0, 0, 0, 0.5)}))
 	page.Children(func() {
 		if pp.bmp == nil {
-			ui.Spinner(c).Label("渲染中")
+			ui.Spinner().Label("渲染中")
 			return
 		}
-		ui.Image(c, pp.bmp).Fill().Fit(ui.FillBox).Transition(ui.ElementTransition{Enter: &ui.Motion{Opacity: 0}, Animation: &motionHover})
+		ui.Image(pp.bmp).Fit(ui.FillBox).Style(style.Width(style.Fill), style.Height(style.Fill)).Style(previewEnter(0))
 		if pp.part != nil {
 			r := pp.partOf
-			ui.Image(c, pp.part).Absolute().Left(float32(r.X)*l.w).Top(float32(r.Y)*h).Size(float32(r.W)*l.w, float32(r.H)*h).Fit(ui.FillBox)
+			ui.Image(pp.part).Fit(ui.FillBox).Style(style.Position(style.Absolute), style.Left(float32(r.X)*l.w), style.Top(float32(r.Y)*h), style.Width(float32(r.W)*l.w), style.Height(float32(r.H)*h))
 		}
 	})
 }
@@ -949,6 +977,7 @@ func (a *App) drawPage(pv *previewState, i, width int) {
 			}
 			pp := &pv.pages[i]
 			pp.drawing = false
+			pv.invalidate()
 			if bmp != nil {
 				pp.bmp, pp.width = bmp, width
 			}
@@ -973,6 +1002,7 @@ func (a *App) drawPart(pv *previewState, i int, part pdf.Part, width int) {
 			}
 			pp := &pv.pages[i]
 			pp.drawingPart = false
+			pv.invalidate()
 			if bmp != nil {
 				pp.part, pp.partOf, pp.partWidth = bmp, part, width
 			}
@@ -981,44 +1011,72 @@ func (a *App) drawPart(pv *previewState, i int, part pdf.Part, width int) {
 }
 
 // audioPlayer plays audio that streams as it plays.
-func (a *App) audioPlayer(c *ui.Context, t *ui.Theme, p *palette, pv *previewState) {
+func (a *App) audioPlayer(t *ui.Theme, p *palette, pv *previewState) {
+	c := ui.Current()
 	pl := pv.player
-	playing := pl.Playing()
-	if playing {
-		c.After(250 * time.Millisecond)
+	playing := ui.NewSignal(pl.Playing())
+	pos := ui.NewSignal(pl.Position())
+	dur := pl.Duration()
+	seek := ui.NewSignal(0.0)
+	toggle := func() {
+		if pl.Playing() {
+			pl.Pause()
+		} else {
+			pl.Play()
+		}
+		playing.Set(pl.Playing())
 	}
-	ui.Column(c).Width(400).Padding(24).Gap(16).Radius(8).AlignItems(ui.Center).Background(p.Card).
-		Border(1, p.Hairline).Shadow(0, 16, 40, -12, ui.RGBA(0, 0, 0, 0.45)).Transition(popIn).Children(func() {
-		ui.Icon(c, icon("music")).FontSize(28).TextColor(p.Faint).Margin(8, 0, 0)
-		ui.Text(c, strings.TrimSuffix(pv.file.Name, path.Ext(pv.file.Name))).FontSize(15).FontWeight(600).TextAlign(ui.Center).MaxLines(2)
-		pos, dur := pl.Position(), pl.Duration()
-		frac := float64(0)
+	ui.Shortcut(0, ui.KeySpace, toggle)
+	var tick func()
+	var cancel func()
+	tick = func() {
+		if a.pv != pv {
+			return
+		}
+		pos.Set(pl.Position())
+		playing.Set(pl.Playing())
 		if dur > 0 {
-			frac = float64(pos) / float64(dur)
+			seek.Set(float64(pos.Peek()) / float64(dur))
 		}
-		seek := frac
-		if ui.Slider(c, &seek, 0, 1).FillWidth().Label("进度").Changed() && dur > 0 {
-			pl.Seek(time.Duration(seek * float64(dur)))
-		}
-		ui.Row(c).FillWidth().Children(func() {
-			figure(c, clock(pos)).FontSize(12).TextColor(t.TextMuted)
-			ui.Spacer(c)
-			figure(c, clock(dur)).FontSize(12).TextColor(t.TextMuted)
-		})
-		btn := ui.ButtonBase(c).Label(map[bool]string{true: "暂停", false: "播放"}[playing]).Size(44, 44).Radius(22).Center().TextColor(t.AccentText)
-		btn.Background(map[bool]ui.Color{true: t.AccentPressed, false: t.Accent}[btn.Pressed()])
-		btn.Children(func() {
-			ui.Icon(c, icon(map[bool]string{true: "pause", false: "play"}[playing])).FontSize(18).
-				ContentTransition(ui.ContentTransition{})
-		})
-		if btn.Clicked() || c.Shortcut(0, ui.KeySpace) {
-			if playing {
-				pl.Pause()
-			} else {
-				pl.Play()
-			}
+		cancel = c.After(250*time.Millisecond, tick)
+	}
+	tick()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
 		}
 	})
+	ui.Column().Style(style.Width(400), style.Padding(24), style.Gap(16), style.Radius(8), style.Align(style.Center), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: -12, Color: style.RGBA(0, 0, 0, 0.45)})).Style(popIn).Children(func() {
+		ui.Icon(icon("music")).Style(style.FontSize(28), style.TextColor(p.Faint)).Style(style.MarginTop(8))
+		ui.Text(strings.TrimSuffix(pv.file.Name, path.Ext(pv.file.Name))).Style(style.FontSize(15), style.FontWeight(600), style.TextAlign(style.Center), style.MaxLines(2))
+		slider := ui.Slider(seek, 0, 1).Style(style.Width(style.Fill)).Label("进度").OnChange(func() {
+			if dur > 0 {
+				pl.Seek(time.Duration(seek.Peek() * float64(dur)))
+			}
+		})
+		pointerTip(slider, func(f float32) string { return clock(time.Duration(float64(f) * float64(dur))) })
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			ui.Text(func() string { return clock(pos.Get()) }).Style(style.FontFeatures("tnum")).Style(style.FontSize(12), style.TextColor(t.TextMuted))
+			ui.Spacer()
+			figure(clock(dur)).Style(style.FontSize(12), style.TextColor(t.TextMuted))
+		})
+		btn := ui.ButtonBase().Label(func() string {
+			if playing.Get() {
+				return "暂停"
+			}
+			return "播放"
+		}).Style(style.Width(44), style.Height(44), style.Radius(22), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.AccentText), style.Background(t.Accent), style.Pressed(style.Background(t.AccentPressed))).OnClick(toggle)
+		btn.Children(func() {
+			ui.DynamicOn(playing.Get, func(playing bool) {
+				ui.Icon(icon(map[bool]string{true: "pause", false: "play"}[playing])).Style(style.FontSize(18)).ContentTransition(ui.ContentTransition{})
+			})
+		})
+	})
+}
+
+func pointerTip(el ui.Element, label func(float32) string) {
+	x := ui.NewSignal(float32(0))
+	el.OnPointerMove(func(px, py float32) { x.Set(px) }).Tooltip(func() string { return label(clamp(x.Get()/max(1, el.Size().Get().Width), 0, 1)) }).TooltipFollowsPointer(style.Horizontal)
 }
 
 func clock(d time.Duration) string {

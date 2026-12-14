@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 
@@ -44,7 +45,7 @@ type specksFx struct {
 	progress  func(now time.Time) float32
 	gathering bool
 	seed      uint32
-	tint      ui.Color
+	tint      style.Color
 }
 
 // reach returns how far the specks stray (offset in specks.kage): up and
@@ -174,7 +175,7 @@ func (a *App) passing(e ui.Element, f *baidu.File, t *ui.Theme, now time.Time) (
 			return true, 0 // up, waiting for the listing to show the file
 		}
 		if !a.gpu {
-			e.Opacity(0.35 + 0.65*g.shown)
+			e.Style(ui.LiveOpacity(0.35 + 0.65*g.shown))
 			return true, 0
 		}
 		fx.gathering, fx.tint = true, t.Accent.Alpha(0.85)
@@ -187,7 +188,7 @@ func (a *App) passing(e ui.Element, f *baidu.File, t *ui.Theme, now time.Time) (
 	if a.gpu {
 		e.Effect(fx)
 	} else {
-		e.Opacity(1 - gone)
+		e.Style(ui.LiveOpacity(1 - gone))
 	}
 	return true, gone
 }

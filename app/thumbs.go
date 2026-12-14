@@ -53,7 +53,8 @@ type thumbEntry struct {
 	state thumbState
 	bmp   *ui.Bitmap
 	used  uint64
-	// wanted is the last frame built that showed it, while it waits.
+	// Mounted consumers keep a queued request alive.
+	ready  *ui.Signal[bool]
 	wanted *atomic.Uint64
 }
 
@@ -63,9 +64,9 @@ type thumbEntry struct {
 type thumbs struct {
 	entries map[thumbKey]*thumbEntry
 	tick    uint64
-	frame   atomic.Uint64 // frames built
-	dir     string        // where thumbnails are kept on disk, "" for nowhere
-	written atomic.Int32  // thumbnails written to disk since it was trimmed
+
+	dir     string       // where thumbnails are kept on disk, "" for nowhere
+	written atomic.Int32 // thumbnails written to disk since it was trimmed
 	cancel  context.CancelFunc
 
 	mu      sync.Mutex
@@ -112,17 +113,19 @@ func (a *App) startThumbs() {
 				}
 				// Rows scrolled past before their turn are not fetched;
 				// they ask again if they show again.
-				if job.wanted.Load()+1 < th.frame.Load() {
-					a.update(func() {
-						if e := th.entries[job.key]; e != nil && e.state == thumbQueued {
+				if job.wanted.Load() == 0 {
+					a.post(func() {
+						if e := th.entries[job.key]; e != nil && e.wanted == job.wanted {
 							delete(th.entries, job.key)
+							e.ready.Set(true)
 						}
 					})
 					continue
 				}
 				bmp := th.fetch(ctx, job)
-				a.update(func() {
-					if e := th.entries[job.key]; e != nil {
+				a.post(func() {
+					if e := th.entries[job.key]; e != nil && e.wanted == job.wanted {
+						defer e.ready.Set(true)
 						if bmp != nil {
 							e.state, e.bmp = thumbReady, bmp
 						} else {
@@ -254,6 +257,26 @@ func trimThumbs(dir string, limit int64) {
 	}
 }
 
+func (a *App) visibleThumb(f *baidu.File, size float32) *ui.Bitmap {
+	if a.thumbs == nil {
+		return nil
+	}
+	key := thumbKeyOf(f, size <= smallThumb && f.ThumbSmall != "")
+	prev := a.thumbs.entries[key]
+	bmp := a.thumb(f, size)
+	if e := a.thumbs.entries[key]; e != nil {
+		if prev != nil {
+			e.wanted.Add(1)
+		}
+		ui.OnCleanup(func() { e.wanted.Add(^uint64(0)) })
+		e.ready.Get()
+		if bmp != nil && a.gpu {
+			ui.Current().After(100*time.Millisecond, bmp.ReleasePixels)
+		}
+	}
+	return bmp
+}
+
 // thumb returns the thumbnail of a file to show at size points, nil until
 // it has arrived, asking for it the first time.
 func (a *App) thumb(f *baidu.File, size float32) *ui.Bitmap {
@@ -264,7 +287,7 @@ func (a *App) thumb(f *baidu.File, size float32) *ui.Bitmap {
 	th.tick++
 	small := size <= smallThumb && f.ThumbSmall != ""
 	key := thumbKeyOf(f, small)
-	frame := th.frame.Load()
+
 	// A small one at hand shows while the larger comes.
 	stand := func() *ui.Bitmap {
 		if e := th.entries[thumbKeyOf(f, true)]; !small && e != nil {
@@ -275,17 +298,15 @@ func (a *App) thumb(f *baidu.File, size float32) *ui.Bitmap {
 	}
 	if e, ok := th.entries[key]; ok {
 		e.used = th.tick
-		if e.wanted != nil {
-			e.wanted.Store(frame)
-		}
+
 		if e.bmp == nil {
 			return stand()
 		}
 		return e.bmp
 	}
 	wanted := new(atomic.Uint64)
-	wanted.Store(frame)
-	th.entries[key] = &thumbEntry{used: th.tick, wanted: wanted}
+	wanted.Store(1)
+	th.entries[key] = &thumbEntry{used: th.tick, wanted: wanted, ready: ui.NewSignal(false)}
 	url := f.Thumb
 	if small {
 		url = f.ThumbSmall
@@ -312,7 +333,7 @@ func (th *thumbs) evict() {
 	var oldest []thumbKey
 	limit := th.tick - thumbCacheSize/2
 	for k, e := range th.entries {
-		if e.used < limit && e.state != thumbQueued {
+		if e.used < limit && e.state != thumbQueued && e.wanted.Load() == 0 {
 			oldest = append(oldest, k)
 		}
 	}

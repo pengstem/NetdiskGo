@@ -59,6 +59,7 @@ func TestUploadShowsWhileItGoes(t *testing.T) {
 		{ID: 3, Kind: transfer.Upload, Name: "b.jpg", Remote: "/照片/新的/b.jpg", State: transfer.Running, Size: 1 << 20},
 	}
 	a.transfers.gen++
+	a.refresh()
 	waitFor(t, tt, "上传中 50%")
 	if !tt.HasText("旅行.mov") || !tt.HasText("相册") || !tt.HasText("等待上传") {
 		t.Fatalf("uploads not shown: %q", tt.Texts())
@@ -77,6 +78,7 @@ func TestUploadShowsWhileItGoes(t *testing.T) {
 	a.transfers.tasks = a.transfers.tasks[:1]
 	a.transfers.tasks[0].State = transfer.Failed
 	a.transfers.gen++
+	a.refresh()
 	settleFor(tt, dissolveFor+200*time.Millisecond)
 	if listed(a, "/", "旅行.mov") || listed(a, "/", "相册") || len(a.gathers) != 0 {
 		t.Fatalf("failed uploads still shown: %v", names(a.listings["/"].files))
@@ -98,6 +100,7 @@ func settleFor(tt interface{ Advance(time.Duration) }, d time.Duration) {
 func TestDeleteKeepsThumbnails(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	a.gridView = true
+	a.refresh()
 	a.router.Push(filesRoute("/照片"))
 	waitFor(t, tt, "IMG_2310.jpg")
 	l := a.listingFor("/照片")

@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans" // MyGo's own strings in Chinese
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/app"
@@ -42,7 +41,7 @@ func main() {
 	if !alone {
 		// MyGo checks shortly after launch. Suppress its daily polling
 		// after a successful check, leaving manual checks available.
-		mygo.Use(native.New(updater.Options{Language: "zh-Hans", Interval: math.MaxInt64}))
+		mygo.Use(updater.New(updater.Options{Language: "zh-Hans", Interval: math.MaxInt64}))
 		a.CheckForUpdates = updater.CheckForUpdates
 	}
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.Shutdown() })

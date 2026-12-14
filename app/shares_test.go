@@ -58,6 +58,7 @@ func TestShareFromClipboard(t *testing.T) {
 	// A link without its password: the dialog asks for it.
 	tt.SetClipboard("快来看 https://pan.baidu.com/s/1demo")
 	a.clipCheck = true
+	a.refresh()
 	waitFor(t, tt, "这个分享需要提取码")
 	tt.Advance(400 * time.Millisecond)
 	save(t, tt, "share-clip-password")
@@ -76,12 +77,14 @@ func TestShareFromClipboard(t *testing.T) {
 
 	// The same link again is not opened again; one with its password is.
 	a.clipCheck = true
+	a.refresh()
 	settle(tt)
 	if a.dlg.open {
 		t.Fatal("opened a link seen already")
 	}
 	tt.SetClipboard("链接: https://pan.baidu.com/s/1demo?pwd=abcd 提取码: abcd 复制这段内容后打开百度网盘")
 	a.clipCheck = true
+	a.refresh()
 	waitFor(t, tt, "旅行的猫 的分享")
 	waitFor(t, tt, "旅行清单.txt")
 	tt.Advance(800 * time.Millisecond)
@@ -116,6 +119,7 @@ func TestShareFromClipboard(t *testing.T) {
 	a.copy("链接: https://pan.baidu.com/s/1fake9?pwd=wxyz 提取码: wxyz", "")
 	settle(tt)
 	a.clipCheck = true
+	a.refresh()
 	settle(tt)
 	if a.dlg.open {
 		t.Error("opened a link the app copied")

@@ -1,94 +1,90 @@
 package app
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // profile is the foot of the sidebar: who is signed in, their membership
 // and how full the netdisk is, opening a menu to sign out, and the gear
 // of the settings.
-func (a *App) profile(c *ui.Context, t *ui.Theme, p *palette) {
+func (a *App) profile(t *ui.Theme, p *palette) {
 	s := a.sess
 	if s == nil || s.user == nil {
 		return
 	}
-	ui.Row(c).Padding(8, 10, 12).Gap(4).AlignItems(ui.Center).Children(func() {
-		card := ui.ButtonBase(c).Label("账户").Grow(1).Shrink(1).Justify(ui.Start).AlignItems(ui.Center).Padding(4, 6).Radius(6).Gap(8)
-		if card.Hovered() || a.profileOpen {
-			card.Background(p.Hover)
-		}
+	open := ui.NewSignal(false)
+	ui.Row().Style(style.Padding(8, 10, 12, 10)).Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+		card := ui.ButtonBase().Label("账户").Style(style.Grow(1), style.Shrink(1), style.Justify(style.Start), style.Align(style.Center), style.Padding(4, 6), style.Radius(6), style.Gap(8))
+		card.Style(style.Hover(style.Background(p.Hover)))
 		card.Children(func() {
-			avatar(c, t, s, 28)
-			ui.Column(c).Shrink(1).Gap(1).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, s.user.Name).FontSize(12).FontWeight(600).SingleLine().Shrink(1)
+			avatar(t, s, 28)
+			ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Text(s.user.Name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
 					if v := s.user.VIPLabel(); v != "" {
-						chip(c, v, p.VIP).FontSize(9).Padding(0, 5)
+						chip(v, p.VIP).Style(style.FontSize(9), style.Padding(0, 5))
 					}
 				})
 				if q := s.quota; q.Total > 0 {
-					figure(c, "已用 "+humanSize(q.Used)+" / "+humanSize(q.Total)).FontSize(11).TextColor(t.TextMuted)
+					figure("已用 "+humanSize(q.Used)+" / "+humanSize(q.Total)).Style(style.FontSize(11), style.TextColor(t.TextMuted))
 				}
 			})
 		})
-		if card.Clicked() {
-			a.profileOpen = !a.profileOpen
-		}
-		ui.PopoverBase(c, card, &a.profileOpen, func(panel ui.Element) {
-			panel.AttachTo(card, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6).Width(196).Padding(5).
-				Radius(10).Background(p.Card).Border(1, p.Hairline).Shadow(0, 10, 30, -8, p.Shadow).
-				Transition(popIn)
+		card.OnClick(func() {
+			open.Set(!open.Peek())
+		})
+		ui.PopoverBase(card, open, func(panel ui.Element) {
+			panel.Style(style.Width(196), style.Padding(5), style.Radius(10), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{Y: 10, Blur: 30, Spread: -8, Color: p.Shadow}), popIn)
 			if q := s.quota; q.Total > 0 {
 				frac := float32(float64(q.Used) / float64(q.Total))
-				ui.Column(c).Padding(6, 8, 8).Gap(6).Children(func() {
-					ui.Row(c).Children(func() {
-						ui.Text(c, "网盘空间").FontSize(12).TextColor(t.TextMuted)
-						ui.Spacer(c)
-						figure(c, itoa(int(frac*100+0.5))+"%").FontSize(12).FontWeight(600)
+				ui.Column().Style(style.Padding(6, 8, 8, 8)).Style(style.Gap(6)).Children(func() {
+					ui.Row().Children(func() {
+						ui.Text("网盘空间").Style(style.FontSize(12), style.TextColor(t.TextMuted))
+						ui.Spacer()
+						figure(itoa(int(frac*100+0.5))+"%").Style(style.FontSize(12), style.FontWeight(600))
 					})
-					ui.Box(c).Height(4).Radius(2).Background(p.Control).Clip().Children(func() {
-						ui.Box(c).Height(4).Radius(2).Background(quotaColor(t, frac)).WidthPercent(min(frac, 1) * 100)
+					ui.Box().Style(style.Height(4), style.Radius(2), style.Background(p.Control), style.Overflow(style.Clip)).Children(func() {
+						ui.Box().Style(style.Height(4), style.Radius(2), style.Background(quotaColor(t, frac)), style.Width(style.Percent(min(frac, 1)*100)))
 					})
 				})
-				ui.Divider(c).Margin(2, 4)
+				ui.Divider().Style(style.Margin(2, 4))
 			}
-			item := ui.ButtonBase(c).Label("退出登录").Height(28).PaddingX(8).Radius(6).Gap(8).Justify(ui.Start).
-				AlignItems(ui.Center).TextColor(t.Danger)
-			if item.Hovered() {
-				item.Background(t.Danger.Alpha(0.1))
-			}
+			item := ui.ButtonBase().Label("退出登录").Style(style.Height(28), style.Padding(0, 8, 0, 8), style.Radius(6), style.Gap(8), style.Justify(style.Start), style.Align(style.Center), style.TextColor(t.Danger))
+			item.Style(style.Hover(style.Background(t.Danger.Alpha(.1))))
 			item.Children(func() {
-				ui.Icon(c, icon("log-out")).FontSize(14)
-				ui.Text(c, "退出登录")
+				ui.Icon(icon("log-out")).Style(style.FontSize(14))
+				ui.Text("退出登录")
 			})
-			if item.Clicked() {
-				a.profileOpen = false
+			item.OnClick(func() {
+				open.Set(false)
 				a.signOut()
-			}
+			})
 		})
-		gear := iconButton(c, t, p, "settings", "设置")
-		if a.section() == "/settings" {
-			gear.Background(p.Selected).TextColor(t.Text)
-		}
-		if gear.Clicked() && a.router.Path() != "/settings" {
-			a.router.Push("/settings")
-		}
+		gear := iconButton(t, p, "settings", "设置")
+		gear.Style(style.Dynamic(func() style.Attr {
+			if a.section() == "/settings" {
+				return style.Of(style.Background(p.Selected), style.TextColor(t.Text))
+			}
+			return style.Of()
+		}))
+		gear.OnClick(a.openSettings)
 	})
 }
 
 // avatar is the profile photo of who is signed in, round, a person on the
 // accent color until it has arrived or when there is none.
-func avatar(c *ui.Context, t *ui.Theme, s *session, size float32) {
-	ui.Box(c).Size(size, size).Radius(size / 2).Center().Shrink(0).Clip().Background(t.Accent).Children(func() {
+func avatar(t *ui.Theme, s *session, size float32) {
+	ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Overflow(style.Clip), style.Background(t.Accent)).Children(func() {
 		if s.avatar != nil {
-			ui.Image(c, s.avatar).Fill().Fit(ui.Cover).Transition(ui.ElementTransition{Enter: &ui.Motion{Opacity: 0}, Animation: &motionFade})
+			ui.Image(s.avatar).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill)).Style(popIn)
 			return
 		}
-		ui.Icon(c, icon("user")).FontSize(size / 2).TextColor(t.AccentText)
+		ui.Icon(icon("user")).Style(style.FontSize(size/2), style.TextColor(t.AccentText))
 	})
 }
 
-func quotaColor(t *ui.Theme, frac float32) ui.Color {
+func quotaColor(t *ui.Theme, frac float32) style.Color {
 	switch {
 	case frac > 0.9:
 		return t.Danger

@@ -22,6 +22,7 @@ func TestGridReflow(t *testing.T) {
 		srv.Add(fakepan.Node{Path: "/剧集/" + n, Category: 1, Size: 1 << 30})
 	}
 	a.gridView = true
+	a.refresh()
 	a.router.Push(filesRoute("/剧集"))
 	waitFor(t, tt, names[0])
 	tt.Advance(time.Second)
@@ -32,7 +33,7 @@ func TestGridReflow(t *testing.T) {
 	tt.Click(moved)
 	tt.Advance(time.Second)
 	from, _ := tt.Find(moved)
-	tt.SetSize(1180+160, 760)
+	tt.Resize(1180+160, 760)
 	tt.Frame()
 	tt.Frame()
 	l := a.listingFor("/剧集")
@@ -74,6 +75,7 @@ func TestGridKeys(t *testing.T) {
 	}
 	srv.Add(fakepan.Node{Path: "/剧集/附件", IsDir: true})
 	a.gridView = true
+	a.refresh()
 	a.router.Push(filesRoute("/剧集"))
 	waitFor(t, tt, "Show.S01E01.mkv")
 	tt.Advance(time.Second)

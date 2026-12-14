@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -92,7 +93,9 @@ func (a *App) followFlights(l *listing, now time.Time) {
 				if a.gridView {
 					l.grid.scrollIntoView(i, a.gridSize[1])
 				} else {
-					l.list.ScrollIntoView(i)
+					if l.list != nil {
+						l.list.ScrollTo(i, s.Center)
+					}
 				}
 			} else if now.Sub(fl.born) > flightWait {
 				delete(a.flights, key)
@@ -130,24 +133,49 @@ func (fl *flight) progress(now time.Time) float32 {
 	return easeStandard(since(now, fl.at.Add(motionLand.Delay), motionLand.Duration))
 }
 
-// awaited hides e, the row or tile of f, while its card is on the way
-// there, and tells the card where it is.
-func (a *App) awaited(e ui.Element, l *listing, f *baidu.File, now time.Time) {
-	fl := a.flights[flightKey(l, f)]
-	if fl == nil || fl.at.IsZero() {
-		return
+func (a *App) flying(l *listing) bool {
+	for _, fl := range a.flights {
+		if fl.dir == l.dir {
+			return true
+		}
 	}
-	if b := e.Bounds(); b.W > 0 {
-		fl.to = b
-	}
-	if fl.to.W <= 0 || fl.progress(now) < 1 {
-		e.Opacity(0)
-	}
+	return false
+}
+
+// Keep the row mounted while the card flies to its measured position.
+func (a *App) bindFileMotion(e ui.Element, l *listing, f *baidu.File, t *ui.Theme, grid bool) {
+	c := ui.Current()
+	active := false
+	ui.Watch(a.revision.Get, func(_, _ uint64) {
+		fl := a.flights[flightKey(l, f)]
+		if fl == nil && a.dying[f.FsID] == nil && a.gathers[f.Path] == nil && !active {
+			return
+		}
+		now := c.Now()
+		e.Style(s.Opacity(1))
+		if active {
+			e.Effect(nil)
+		}
+		passing, gone := a.passing(e, f, t, now)
+		active = passing || fl != nil
+		if !grid {
+			e.Style(s.Height(rowHeight * (1 - gone)))
+		}
+		if fl != nil {
+			if b := e.Bounds(); b.W > 0 {
+				fl.to = b
+			}
+			if fl.progress(now) < 1 {
+				e.Style(s.Opacity(0))
+			}
+		}
+	})
 }
 
 // flightCards shows the cards of the files on their way into l's folder,
 // over the page whose box is page.
-func (a *App) flightCards(c *ui.Context, t *ui.Theme, p *palette, l *listing, page ui.Rect) {
+func (a *App) flightCards(t *ui.Theme, p *palette, l *listing, page ui.Rect) {
+	c := ui.Current()
 	now := c.Now()
 	for key, fl := range a.flights {
 		if fl.dir != l.dir {
@@ -157,7 +185,7 @@ func (a *App) flightCards(c *ui.Context, t *ui.Theme, p *palette, l *listing, pa
 		if k >= 1 {
 			continue
 		}
-		c.Invalidate()
+
 		box := fl.from
 		if k > 0 {
 			box = ui.Rect{X: lerp(fl.from.X, fl.to.X, k), Y: lerp(fl.from.Y, fl.to.Y, k), W: lerp(fl.from.W, fl.to.W, k), H: lerp(fl.from.H, fl.to.H, k)}
@@ -170,24 +198,21 @@ func (a *App) flightCards(c *ui.Context, t *ui.Theme, p *palette, l *listing, pa
 		tile := a.gridView && box.H > 60
 		var card ui.Element
 		if tile {
-			card = ui.Column(c.Key("flight:" + key)).Justify(ui.Center)
+			card = ui.Column().Key("flight:" + key).Style(s.Justify(s.Center))
 		} else {
-			card = ui.Row(c.Key("flight:" + key))
+			card = ui.Row().Key("flight:" + key)
 		}
-		card.Absolute().Left(box.X-page.X).Top(box.Y-page.Y).Width(box.W).Height(box.H).
-			PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(8).Clip().PassThrough().
-			Background(p.Card).Border(1, p.Hairline.Alpha(lift)).Shadow(0, 8*lift, 24*lift, -8, p.Shadow.Alpha(lift)).TextColor(t.Text).
-			Transition(ui.ElementTransition{Animation: &motionFade, Enter: &ui.Motion{Opacity: 0, Scale: 0.9}})
+		card.PassThrough(true).Style(s.Position(s.Absolute), s.Left(box.X-page.X), s.Top(box.Y-page.Y), s.Width(box.W), s.Height(box.H), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Overflow(s.Clip), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Hairline.Alpha(lift)), s.Shadow(s.BoxShadow{Y: 8 * lift, Blur: 24 * lift, Spread: -8, Color: p.Shadow.Alpha(lift)}), s.TextColor(t.Text))
 		card.Children(func() {
 			if tile && f.IsDir {
-				folderGlyph(c, p, lerp(18, 72, k))
+				folderGlyph(p, lerp(18, 72, k))
 			} else {
-				a.fileIcon(c, t, p, &f, 18)
+				a.fileIcon(t, p, &f, 18)
 			}
-			ui.Text(c, f.Name).Grow(1).Shrink(1).SingleLine()
+			ui.Text(f.Name).Style(s.Grow(1), s.Shrink(1), s.SingleLine(true))
 			if !tile && box.W > 480 {
 				// The row's columns, coming in as the card becomes it.
-				ui.Text(c, kindLabel(&f)).Width(colType).TextColor(t.TextMuted).SingleLine().Opacity(k)
+				ui.Text(kindLabel(&f)).Style(s.Width(colType), s.TextColor(t.TextMuted), s.SingleLine(true), s.Opacity(k))
 			}
 		})
 	}

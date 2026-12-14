@@ -35,7 +35,7 @@ func TestNewFolderInPlace(t *testing.T) {
 	}
 	save(t, tt, "new-folder-naming")
 	// A click elsewhere gives up a folder not named.
-	tt.ClickAt(700, 600)
+	tt.ClickAt(ui.Point{X: 700, Y: 600})
 	settle(tt)
 	if a.creating != nil || srv.Exists("/新建文件夹") || a.listings["/"].index(draftID) >= 0 {
 		t.Fatal("a click away made the folder")
@@ -80,6 +80,7 @@ func TestNewFolderInPlace(t *testing.T) {
 func TestMakerInGridAndEmpty(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	a.gridView = true
+	a.refresh()
 	tt.Advance(time.Second)
 	if err := tt.Click("新建文件夹"); err != nil {
 		t.Fatal(err)
@@ -95,6 +96,7 @@ func TestMakerInGridAndEmpty(t *testing.T) {
 		t.Fatal("the folder was not made")
 	}
 	a.gridView = false
+	a.refresh()
 	a.router.Push(filesRoute("/新建文件夹"))
 	settle(tt)
 	if !tt.HasText("这里还空着") || !tt.HasText("上传文件") {
@@ -146,7 +148,7 @@ func TestRenameInPlace(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %s", name)
 		}
-		tt.ClickAt(r.X+60, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + 60, Y: r.Y + r.H/2})
 	}
 	clickName("说明.md")
 	tt.Advance(200 * time.Millisecond)
@@ -189,7 +191,8 @@ func TestRenameInPlace(t *testing.T) {
 	tt.Click("读我.md")
 	tt.Advance(time.Second)
 	tt.Click("读我.md")
-	tt.Click("读我.md")
+	r, _ := tt.Find("读我.md")
+	tt.ClickCount(r.Center(), 2)
 	tt.Advance(time.Second)
 	if editing() || a.pv == nil {
 		t.Fatalf("a double click edited %v, previewed %v", editing(), a.pv != nil)
@@ -214,11 +217,12 @@ func TestRenameInPlace(t *testing.T) {
 
 	// In the grid: from the menu, Enter, and a slow click.
 	a.gridView = true
+	a.refresh()
 	tt.Advance(time.Second)
 	if err := tt.RightClick("安装包.dmg"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("重命名"); err != nil {
+	if err := chooseMenu(tt, "重命名"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
@@ -239,8 +243,8 @@ func TestRenameInPlace(t *testing.T) {
 	if a.renaming != nil || !srv.Exists("/安装器.dmg") {
 		t.Fatal("Escape did not go back in the grid")
 	}
-	r, _ := tt.Find("安装器.dmg")
-	tt.ClickAt(r.X+r.W/2, r.Y+138) // its name, under the thumbnail
+	r, _ = tt.Find("安装器.dmg")
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + 138}) // its name, under the thumbnail
 	tt.Advance(600 * time.Millisecond)
 	if a.renaming == nil {
 		t.Fatal("a slow click did not edit the tile")
@@ -348,7 +352,7 @@ func TestNarrowSelectionBar(t *testing.T) {
 	if r, _ := tt.Find("重命名"); r.W < 60 {
 		t.Fatalf("no label at full width: %v", r)
 	}
-	tt.SetSize(780, 600)
+	tt.Resize(780, 600)
 	// The labels fold away rather than vanish, though the window resized.
 	tt.Advance(90 * time.Millisecond)
 	if r, _ := tt.Find("重命名"); r.W < 35 || r.W > 70 {

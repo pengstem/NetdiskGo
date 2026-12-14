@@ -3,6 +3,7 @@ package app
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,20 +14,20 @@ import (
 
 // palette holds the colors of the app beyond those of the theme.
 type palette struct {
-	Sidebar  ui.Color // the sidebar's backdrop where the window has no material
-	Card     ui.Color // dialogs, menus and popovers
-	Group    ui.Color // rounded groups on the content: settings, summaries
-	Control  ui.Color // the face of quiet buttons, fields and segmented tracks
-	Raised   ui.Color // the thumb of segmented controls
-	Hover    ui.Color // rows under the pointer
-	Stripe   ui.Color // every other row of a list
-	Selected ui.Color // chosen rows while their list has not the focus
-	Scrim    ui.Color // behind dialogs and previews
-	Hairline ui.Color // separators and outlines
-	Faint    ui.Color // the quietest text: section titles, units, hints
-	Shadow   ui.Color // under dialogs, menus and thumbs
-	Folder   ui.Color
-	VIP      ui.Color // membership labels
+	Sidebar  s.Color // the sidebar's backdrop where the window has no material
+	Card     s.Color // dialogs, menus and popovers
+	Group    s.Color // rounded groups on the content: settings, summaries
+	Control  s.Color // the face of quiet buttons, fields and segmented tracks
+	Raised   s.Color // the thumb of segmented controls
+	Hover    s.Color // rows under the pointer
+	Stripe   s.Color // every other row of a list
+	Selected s.Color // chosen rows while their list has not the focus
+	Scrim    s.Color // behind dialogs and previews
+	Hairline s.Color // separators and outlines
+	Faint    s.Color // the quietest text: section titles, units, hints
+	Shadow   s.Color // under dialogs, menus and thumbs
+	Folder   s.Color
+	VIP      s.Color // membership labels
 }
 
 var (
@@ -35,93 +36,82 @@ var (
 )
 
 func init() {
-	accentLight := ui.Hex("#007aff")
-	accentDark := ui.Hex("#0a84ff")
+	accentLight := s.Hex("#007aff")
+	accentDark := s.Hex("#0a84ff")
 
 	t := ui.LightTheme()
-	t.Background = ui.Hex("#ffffff")
-	t.Surface = ui.Hex("#f2f2f4")
-	t.SurfaceHover = ui.Hex("#e8e8eb")
-	t.SurfacePressed = ui.Hex("#dddde1")
-	t.Border = ui.Hex("#e3e3e6")
-	t.Text = ui.Hex("#1d1d1f")
-	t.TextMuted = ui.Hex("#6e6e73")
+	t.Background = s.Hex("#ffffff")
+	t.Surface = s.Hex("#f2f2f4")
+	t.SurfaceHover = s.Hex("#e8e8eb")
+	t.SurfacePressed = s.Hex("#dddde1")
+	t.Border = s.Hex("#e3e3e6")
+	t.Text = s.Hex("#1d1d1f")
+	t.TextMuted = s.Hex("#6e6e73")
 	t.Accent = accentLight
-	t.AccentHover = ui.Hex("#006ee6")
-	t.AccentPressed = ui.Hex("#0062cc")
-	t.AccentText = ui.Hex("#ffffff")
-	t.Danger = ui.Hex("#ff3b30")
-	t.Success = ui.Hex("#34c759")
-	t.Warning = ui.Hex("#ff9500")
+	t.AccentHover = s.Hex("#006ee6")
+	t.AccentPressed = s.Hex("#0062cc")
+	t.AccentText = s.Hex("#ffffff")
+	t.Danger = s.Hex("#ff3b30")
+	t.Success = s.Hex("#34c759")
+	t.Warning = s.Hex("#ff9500")
 	t.Selection = accentLight.Alpha(0.22)
 	t.Focus = accentLight.Alpha(0.5)
 	t.Radius = 6
 	t.FontSize = 13
 	lightTheme = t
 	lightPalette = palette{
-		Sidebar:  ui.Hex("#ececee"),
-		Card:     ui.Hex("#ffffff"),
-		Group:    ui.Hex("#f5f5f7"),
-		Control:  ui.Hex("#ececef"),
-		Raised:   ui.Hex("#ffffff"),
-		Hover:    ui.RGBA(0, 0, 0, 0.045),
-		Stripe:   ui.RGBA(0, 0, 0, 0.028),
-		Selected: ui.RGBA(0, 0, 0, 0.09),
-		Scrim:    ui.RGBA(0, 0, 0, 0.28),
-		Hairline: ui.Hex("#e5e5ea"),
-		Faint:    ui.Hex("#a1a1a6"),
-		Shadow:   ui.RGBA(0, 0, 0, 0.16),
-		Folder:   ui.Hex("#4aa8f0"),
-		VIP:      ui.Hex("#c27c0e"),
+		Sidebar:  s.Hex("#ececee"),
+		Card:     s.Hex("#ffffff"),
+		Group:    s.Hex("#f5f5f7"),
+		Control:  s.Hex("#ececef"),
+		Raised:   s.Hex("#ffffff"),
+		Hover:    s.RGBA(0, 0, 0, 0.045),
+		Stripe:   s.RGBA(0, 0, 0, 0.028),
+		Selected: s.RGBA(0, 0, 0, 0.09),
+		Scrim:    s.RGBA(0, 0, 0, 0.28),
+		Hairline: s.Hex("#e5e5ea"),
+		Faint:    s.Hex("#a1a1a6"),
+		Shadow:   s.RGBA(0, 0, 0, 0.16),
+		Folder:   s.Hex("#4aa8f0"),
+		VIP:      s.Hex("#c27c0e"),
 	}
 
 	d := ui.DarkTheme()
-	d.Background = ui.Hex("#1e1e1e")
-	d.Surface = ui.Hex("#2c2c2e")
-	d.SurfaceHover = ui.Hex("#353538")
-	d.SurfacePressed = ui.Hex("#3e3e41")
-	d.Border = ui.Hex("#3a3a3c")
-	d.Text = ui.Hex("#f5f5f7")
-	d.TextMuted = ui.Hex("#98989d")
+	d.Background = s.Hex("#1e1e1e")
+	d.Surface = s.Hex("#2c2c2e")
+	d.SurfaceHover = s.Hex("#353538")
+	d.SurfacePressed = s.Hex("#3e3e41")
+	d.Border = s.Hex("#3a3a3c")
+	d.Text = s.Hex("#f5f5f7")
+	d.TextMuted = s.Hex("#98989d")
 	d.Accent = accentDark
-	d.AccentHover = ui.Hex("#2b95ff")
-	d.AccentPressed = ui.Hex("#0077e6")
-	d.AccentText = ui.Hex("#ffffff")
-	d.Danger = ui.Hex("#ff453a")
-	d.Success = ui.Hex("#30d158")
-	d.Warning = ui.Hex("#ff9f0a")
+	d.AccentHover = s.Hex("#2b95ff")
+	d.AccentPressed = s.Hex("#0077e6")
+	d.AccentText = s.Hex("#ffffff")
+	d.Danger = s.Hex("#ff453a")
+	d.Success = s.Hex("#30d158")
+	d.Warning = s.Hex("#ff9f0a")
 	d.Selection = accentDark.Alpha(0.35)
 	d.Focus = accentDark.Alpha(0.6)
 	d.Radius = 6
 	d.FontSize = 13
 	darkTheme = d
 	darkPalette = palette{
-		Sidebar:  ui.Hex("#262628"),
-		Card:     ui.Hex("#2a2a2c"),
-		Group:    ui.Hex("#252527"),
-		Control:  ui.Hex("#323235"),
-		Raised:   ui.Hex("#5a5a5e"),
-		Hover:    ui.RGBA(255, 255, 255, 0.05),
-		Stripe:   ui.RGBA(255, 255, 255, 0.03),
-		Selected: ui.RGBA(255, 255, 255, 0.1),
-		Scrim:    ui.RGBA(0, 0, 0, 0.5),
-		Hairline: ui.Hex("#38383a"),
-		Faint:    ui.Hex("#6e6e73"),
-		Shadow:   ui.RGBA(0, 0, 0, 0.45),
-		Folder:   ui.Hex("#5ab4f5"),
-		VIP:      ui.Hex("#ffb340"),
+		Sidebar:  s.Hex("#262628"),
+		Card:     s.Hex("#2a2a2c"),
+		Group:    s.Hex("#252527"),
+		Control:  s.Hex("#323235"),
+		Raised:   s.Hex("#5a5a5e"),
+		Hover:    s.RGBA(255, 255, 255, 0.05),
+		Stripe:   s.RGBA(255, 255, 255, 0.03),
+		Selected: s.RGBA(255, 255, 255, 0.1),
+		Scrim:    s.RGBA(0, 0, 0, 0.5),
+		Hairline: s.Hex("#38383a"),
+		Faint:    s.Hex("#6e6e73"),
+		Shadow:   s.RGBA(0, 0, 0, 0.45),
+		Folder:   s.Hex("#5ab4f5"),
+		VIP:      s.Hex("#ffb340"),
 	}
-}
-
-// applyTheme sets the app's theme for this frame, following the system's
-// light or dark appearance, and returns it with the matching palette.
-func applyTheme(c *ui.Context) (*ui.Theme, *palette) {
-	if c.Theme().Dark {
-		c.SetTheme(darkTheme)
-		return darkTheme, &darkPalette
-	}
-	c.SetTheme(lightTheme)
-	return lightTheme, &lightPalette
 }
 
 // Motion shared across the app: one curve, no bounce, and three lengths
@@ -143,25 +133,6 @@ var (
 	navIconRun = 360 * time.Millisecond
 
 	// rowEnter brings rows in faded, from a little below.
-	rowEnter = ui.ElementTransition{
-		Animation: &motionPanel,
-		Enter:     &ui.Motion{Y: 4, Opacity: 0},
-		Exit:      &ui.Motion{Opacity: 0, Collapse: true},
-	}
-	// popIn fades panels in from a hair smaller.
-	popIn = ui.ElementTransition{
-		Animation: &motionFade,
-		Enter:     &ui.Motion{Scale: 0.98, Opacity: 0},
-		Exit:      &ui.Motion{Opacity: 0},
-	}
+	rowEnter = s.Of(ui.Animate(&ui.Transition{Animation: motionPanel, Pose: true, Opacity: true}), s.Enter(s.Y(4), s.Opacity(0)), s.Exit(s.Opacity(0)))
+	popIn    = s.Of(ui.Animate(&ui.Transition{Animation: motionFade, Pose: true, Opacity: true}), s.Enter(s.Scale(0.98), s.Opacity(0)), s.Exit(s.Opacity(0)))
 )
-
-// stagger returns a copy of a with a delay growing with i, capped so that
-// long lists do not wait.
-func stagger(a ui.Animation, i int) *ui.Animation {
-	if i > 14 {
-		i = 14
-	}
-	a.Delay = time.Duration(i) * 16 * time.Millisecond
-	return &a
-}

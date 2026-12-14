@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/tune"
 )
@@ -13,6 +14,12 @@ import (
 // settings are the user's choices, kept as JSON in the app's data
 // directory.
 type settings struct {
+	SearchUK      int64           `json:"search_uk,omitempty"`
+	SearchHistory []string        `json:"search_history,omitempty"`
+	SidebarWidth  float32         `json:"sidebar_width,omitempty"`
+	SettingsKey   *ui.KeyShortcut `json:"settings_key,omitempty"`
+	SidebarKey    *ui.KeyShortcut `json:"sidebar_key,omitempty"`
+
 	MPV         string `json:"mpv,omitempty"`          // mpv's path, found on its own when empty
 	DownloadDir string `json:"download_dir,omitempty"` // where downloads go, Downloads when empty
 	Threads     int    `json:"threads,omitempty"`      // connections per download

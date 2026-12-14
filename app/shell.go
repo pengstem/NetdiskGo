@@ -2,24 +2,26 @@ package app
 
 import (
 	"strings"
+	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // navItem is a page of the sidebar, its icon on a tile of its color.
 type navItem struct {
 	path, label string
-	tile        ui.Color
+	tile        style.Color
 }
 
 // navItems are the sidebar's pages; those from navSplit on sit under the
 // title navSection.
 var navItems = []navItem{
-	{"/files", "我的文件", ui.Hex("#2f7cf6")},
-	{"/transfers", "传输", ui.Hex("#34c759")},
-	{"/shares", "分享", ui.Hex("#ff9500")},
-	{"/offline", "离线下载", ui.Hex("#30b0c7")},
-	{"/recycle", "回收站", ui.Hex("#8e8e93")},
+	{"/files", "我的文件", style.Hex("#2f7cf6")},
+	{"/transfers", "传输", style.Hex("#34c759")},
+	{"/shares", "分享", style.Hex("#ff9500")},
+	{"/offline", "离线下载", style.Hex("#30b0c7")},
+	{"/recycle", "回收站", style.Hex("#8e8e93")},
 }
 
 const (
@@ -38,8 +40,9 @@ const (
 
 // barHeight is how tall the title bar is: as tall as the window says, so
 // that what it holds centers on the traffic lights, else titleBarMin.
-func barHeight(c *ui.Context) float32 {
-	if h := c.TitleBar().Height; h >= 40 {
+func barHeight() float32 {
+	c := ui.Current()
+	if h := ui.Untrack(c.TitleBar().Get).Height; h >= 40 {
 		return h
 	}
 	return titleBarMin
@@ -47,75 +50,143 @@ func barHeight(c *ui.Context) float32 {
 
 // shell is the window around the pages: the sidebar over the window's
 // material, and the pane of the page with its title bar.
-func (a *App) shell(c *ui.Context, t *ui.Theme, p *palette) {
-	if dir := a.currentDir(); dir != "" {
-		a.lastDir = dir
+func (a *App) shell(t *ui.Theme, p *palette) {
+	c := ui.Current()
+	ui.Effect(func() {
+		if dir := a.currentDir(); dir != "" {
+			a.lastDir = dir
+		}
+	})
+	width := a.settings.SidebarWidth
+	if width == 0 {
+		width = sidebarWidth
 	}
-	a.sampleSpeed(c)
-	if !a.dlg.open && a.pv == nil && c.Shortcut(ui.Cmd, ui.KeyComma) && a.router.Path() != "/settings" {
-		a.router.Push("/settings")
+	size := ui.NewSignal(min(max(width, 180), 340))
+	collapsed := ui.NewSignal(a.sidebarCollapsed)
+	// Leave enough space to use the browser when inspecting a file on a narrow screen.
+	constrained := func() bool { return a.inspector.Get() && a.currentDir() != "" && c.Size().Get().Width < size.Get()+820 }
+	hidden := ui.NewMemo(func() bool { return collapsed.Get() || constrained() })
+	toggle := func() {
+		a.sidebarCollapsed = !hidden.Peek()
+		if !a.sidebarCollapsed && ui.Untrack(constrained) {
+			a.inspector.Set(false)
+		}
+		collapsed.Set(a.sidebarCollapsed)
 	}
-	vibrant := c.Vibrancy()
-	if vibrant {
-		c.Root().Background(ui.Transparent)
-	}
-	bar := c.TitleBar()
-	row := ui.Row(c).Fill().AlignItems(ui.Stretch)
-	row.Draw(func(p *ui.Painter, _ ui.Rect) { a.gpu = p.Accelerated() })
-	shown := row.AnimateTo("sidebar", map[bool]float32{true: 0, false: 1}[a.sidebarCollapsed], motionPanel)
-	row.Children(func() {
-		// The sidebar slides out to the left as it hides.
-		w := sidebarWidth * shown
-		ui.Row(c).Width(w).Shrink(0).AlignItems(ui.Stretch).Clip().Children(func() {
-			side := ui.Column(c).Width(sidebarWidth).Shrink(0).Margin(0, 0, 0, w-sidebarWidth)
-			if !vibrant {
-				side.Background(p.Sidebar)
-			}
-			side.Children(func() { a.sidebar(c, t, p) })
-		})
-		ui.Column(c).Grow(1).MinWidth(0).Background(t.Background).Children(func() {
-			a.titleBar(c, t, p, 20+(1-shown)*(max(bar.Left, 0)+40))
-			a.router.View(c, func(r *ui.Route) {
-				switch {
-				case r.Match("/files/{path...}"):
-					dir := dirOfRoute(r.Path())
-					r.Title(dirLabel(dir))
-					a.filesPage(c, t, p, dir)
-				case r.Match("/transfers"):
-					r.Title("传输")
-					a.transfersPage(c, t, p)
-				case r.Match("/shares"):
-					r.Title("我的分享")
-					a.sharesPage(c, t, p)
-				case r.Match("/offline"):
-					r.Title("离线下载")
-					a.offlinePage(c, t, p)
-				case r.Match("/recycle"):
-					r.Title("回收站")
-					a.recyclePage(c, t, p)
-				case r.Match("/search"):
-					r.Title("搜索")
-					a.searchPage(c, t, p, a.router.Query("q"))
-				case r.Match("/settings"):
-					r.Title("设置")
-					a.settingsPage(c, t, p)
+	a.bindShortcuts(toggle)
+	a.sampleTransfers()
+	var cancel func()
+	ui.Watch(size.Get, func(w, prev float32) {
+		if prev == 0 {
+			return
+		}
+		a.settings.SidebarWidth = w
+		if cancel != nil {
+			cancel()
+		}
+		if !a.fake {
+			cancel = c.After(350*time.Millisecond, func() {
+				if err := a.settings.save(); err != nil {
+					a.toast(err.Error(), "error")
 				}
+			})
+		}
+	})
+	vibrant := ui.Untrack(c.Vibrancy().Get)
+	if vibrant {
+		c.Root().Style(style.Background(style.Transparent))
+	}
+	row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
+	row.Draw(func(p *ui.Painter, _ ui.Rect) { a.gpu = p.Accelerated() })
+	row.Children(func() {
+		ui.Split(size, func() {
+			side := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
+			if !vibrant {
+				side.Style(style.Background(p.Sidebar))
+			}
+			side.Children(func() { a.sidebar(t, p) })
+		}, func() {
+			ui.Split(ui.NewSignal(float32(286)), func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(t.Background)).Children(func() {
+					a.titleBar(t, p, hidden)
+					a.router.View(func(r *ui.Route) {
+						switch {
+						case r.Match("/files/{path...}"):
+							dir := dirOfRoute(r.Path())
+							r.Title(dirLabel(dir))
+							a.filesPage(t, p, dir)
+						case r.Match("/transfers"):
+							r.Title("传输")
+							a.transfersPage(t, p)
+						case r.Match("/shares"):
+							r.Title("我的分享")
+							a.sharesPage(t, p)
+						case r.Match("/offline"):
+							r.Title("离线下载")
+							a.offlinePage(t, p)
+						case r.Match("/recycle"):
+							r.Title("回收站")
+							a.recyclePage(t, p)
+						case r.Match("/search"):
+							r.Title("搜索")
+							a.searchPage(t, p)
+						case r.Match("/settings"):
+							r.Title("设置")
+							a.settingsPage(t, p)
+						}
+					})
+				})
+			}, func() { a.inspectorPane(t, p) }).Second().Limits(ui.SplitLimits{FirstMin: 466, SecondMin: 230, SecondMax: 420}).Collapsed(func() bool { return !a.inspector.Get() || a.currentDir() == "" }).Style(style.Width(style.Fill), style.Height(style.Fill))
+		}).Collapsed(hidden).Reset(sidebarWidth).Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 340, SecondMin: 420}).Style(style.Width(style.Fill), style.Height(style.Fill))
+	})
+	ui.Dynamic(func() {
+		label := map[bool]string{true: "显示侧栏", false: "隐藏侧栏"}[hidden.Get()]
+		ui.ButtonBase().Style(style.Position(style.Absolute), style.Left(func() float32 {
+			if hidden.Get() {
+				return max(c.TitleBar().Get().Left, 0) + 4
+			}
+			return size.Get() - 40
+		}), style.Top((barHeight()-28)/2), style.Width(32), style.Height(28), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.TextMuted), style.Hover(style.Background(p.Hover), style.TextColor(t.Text))).Label(label).Tooltip(label).OnClick(toggle).Children(func() { ui.Icon(icon("panel-left")).Style(style.FontSize(16)) })
+	})
+}
+func (a *App) toggleInspector() { a.inspector.Set(!a.inspector.Peek()) }
+func (a *App) inspectorPane(t *ui.Theme, p *palette) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(t.Background), style.Padding(0, 14)).Children(func() {
+		ui.Row().Style(style.Height(barHeight()), style.Align(style.Center)).DragWindow().Children(func() {
+			ui.Text("文件详情").Style(style.FontWeight(600))
+			ui.Spacer()
+			iconButton(t, p, "x", "关闭详情栏").OnClick(a.toggleInspector)
+		})
+		ui.ScrollView().Style(style.Grow(1)).Children(func() {
+			ui.Dynamic(func() {
+				if !a.inspector.Get() {
+					return
+				}
+				a.revision.Get()
+				l := a.listings[a.currentDir()]
+				if l != nil {
+					files := l.chosen()
+					if len(files) > 0 {
+						ui.Column().Style(style.Gap(12), style.Padding(12, 0)).Children(func() {
+							if len(files) == 1 {
+								f := files[0]
+								if f.Thumb != "" {
+									ui.Row().Style(style.Justify(style.Center)).Children(func() { a.fileIcon(t, p, &f, 128) })
+								}
+								ui.Row().Style(style.Gap(8)).Children(func() {
+									pill(t, p, "", "打开", true).OnClick(func() { a.open(f) })
+									pill(t, p, "copy", "复制路径", false).OnClick(func() { a.copy(f.Path, "已复制路径") })
+								})
+							}
+							a.infoDetails(t, p, files)
+						})
+						return
+					}
+				}
+				ui.Text("选择文件以查看详情").Style(style.TextColor(t.TextMuted))
 			})
 		})
 	})
-
-	// Beside the window controls, at the sidebar's edge while it shows.
-	label := map[bool]string{true: "显示侧栏", false: "隐藏侧栏"}[a.sidebarCollapsed]
-	left := max(bar.Left, 0) + 4 + shown*(sidebarWidth-max(bar.Left, 0)-44)
-	toggle := ui.ButtonBase(c.Key("sidebar-toggle")).Absolute().Left(left).Top((barHeight(c)-28)/2).
-		Size(32, 28).Radius(6).Center().TextColor(t.TextMuted).Label(label).Tooltip(label)
-	if toggle.Hovered() {
-		toggle.Background(p.Hover).TextColor(t.Text)
-	}
-	toggle.Children(func() { ui.Icon(c, icon("panel-left")).FontSize(16) })
-	if toggle.Clicked() {
-		a.sidebarCollapsed = !a.sidebarCollapsed
-	}
 }
 
 // section returns the sidebar entry the page shown belongs to.
@@ -129,23 +200,16 @@ func (a *App) section() string {
 	return path
 }
 
-func (a *App) sidebar(c *ui.Context, t *ui.Theme, p *palette) {
-	if s := a.section(); s != a.navAt {
-		if a.navAt != "" {
-			a.navRun++ // the new page's icon makes its gesture
+func (a *App) sidebar(t *ui.Theme, p *palette) {
+	ui.Box().Style(style.Height(barHeight()), style.NoShrink(true)).DragWindow()
+	ui.ScrollView().Style(style.Grow(1), style.Padding(0, 10)).Children(func() { a.nav(t, p) })
+	ui.DynamicOn(func() session {
+		a.revision.Get()
+		if a.sess != nil {
+			return *a.sess
 		}
-		a.navAt = s
-	}
-	ui.Box(c).Height(barHeight(c)).Shrink(0).DragWindow()
-	ui.Scroll(c).Grow(1).Padding(0, 10).Children(func() { a.nav(c, t, p) })
-	a.profile(c, t, p)
-}
-
-// navKey keys a sidebar icon so that a new gesture starts afresh.
-type navKey struct {
-	path string
-	run  uint64
-	on   bool
+		return session{}
+	}, func(session) { a.profile(t, p) })
 }
 
 // navY is where the row of item i starts in the sidebar's list.
@@ -159,62 +223,71 @@ func navY(i int) float32 {
 
 // nav builds the sidebar's pages over a backdrop of the accent color that
 // glides to the one chosen.
-func (a *App) nav(c *ui.Context, t *ui.Theme, p *palette) {
-	chosen := -1
-	for i, it := range navItems {
-		if a.section() == it.path {
-			chosen = i
+func (a *App) nav(t *ui.Theme, p *palette) {
+	chosen := func() int {
+		for i, it := range navItems {
+			if a.section() == it.path {
+				return i
+			}
 		}
+		return -1
 	}
-	list := ui.Column(c).Gap(navGap)
-	// The backdrop is painted by the list, under the rows: an absolute
-	// element would cover them.
-	y := list.AnimateTo("y", navY(max(chosen, 0)), motionPanel)
-	shown := list.AnimateTo("shown", map[bool]float32{true: 1, false: 0}[chosen >= 0], motionHover)
+	list := ui.Column().Style(style.Gap(navGap))
+	y := ui.AnimateTo(func() float32 { return navY(max(chosen(), 0)) }, motionPanel)
+	shown := ui.AnimateTo(func() float32 {
+		if chosen() < 0 {
+			return 0
+		}
+		return 1
+	}, motionHover)
+	ui.Effect(func() { y.Get(); shown.Get(); list.Repaint() })
 	fill := t.Accent
 	list.Draw(func(pt *ui.Painter, r ui.Rect) {
-		pt.Fill(ui.Rect{X: r.X, Y: r.Y + y, W: r.W, H: navRowHeight}, fill.Alpha(shown), 6)
+		pt.Fill(ui.Rect{X: r.X, Y: r.Y + y.Peek(), W: r.W, H: navRowHeight}, fill.Alpha(shown.Peek()), 6)
 	})
 	list.Children(func() {
 		for i, it := range navItems {
 			if i == navSplit {
-				ui.Text(c, navSection).Height(navHeader-navGap).Padding(12, 8, 0).
-					FontSize(11).FontWeight(600).TextColor(p.Faint).SingleLine()
+				ui.Text(navSection).Style(style.Height(navHeader-navGap), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Faint), style.SingleLine(true)).Style(style.Padding(12, 8, 0, 8))
+
 			}
-			a.navRow(c.Key(it.path), t, p, it, i == chosen)
+			ui.DynamicOn(func() bool { return i == chosen() }, func(on bool) { a.navRow(t, p, it, on) })
 		}
 	})
 }
 
-func (a *App) navRow(c *ui.Context, t *ui.Theme, p *palette, it navItem, on bool) ui.Element {
-	row := ui.ButtonBase(c).Label(it.label).Height(navRowHeight).Radius(6).PaddingX(6).Gap(8).Justify(ui.Start).
-		AlignItems(ui.Center)
+func (a *App) navRow(t *ui.Theme, p *palette, it navItem, on bool) ui.Element {
+	row := ui.ButtonBase().Label(it.label).Style(style.Height(navRowHeight), style.Radius(6), style.Padding(0, 6, 0, 6), style.Gap(8), style.Justify(style.Start), style.Align(style.Center))
 	text, value := t.Text, t.TextMuted
 	if on {
 		text, value = t.AccentText, t.AccentText.Alpha(0.85)
-	} else if row.Hovered() {
-		row.Background(p.Hover)
+	} else {
+		row.Style(style.Hover(style.Background(p.Hover)))
 	}
-	row.TextColor(row.AnimateColor("fg", text, motionHover))
+	row.Style(style.TextColor(text))
 	row.Children(func() {
-		tile := ui.Box(c.Key(navKey{it.path, a.navRun, on})).Size(20, 20).Radius(5).Background(it.tile)
-		ms := float32(navIconRun.Milliseconds())
-		if on && a.navRun > 0 {
-			ms = tile.Keyframes("gesture", []ui.Keyframe{{At: 0, Value: 0}, {At: navIconRun, Value: ms}})
+		tile := ui.Box().Style(style.Width(20), style.Height(20), style.Radius(5), style.Background(it.tile))
+		var gesture *ui.Animated
+		if on {
+			gesture = ui.Keyframes([]ui.Keyframe{{At: 0, Value: 0}, {At: navIconRun, Value: float32(navIconRun.Milliseconds())}})
+			ui.Effect(func() { gesture.Get(); tile.Repaint() })
 		}
-		white := ui.Hex("#ffffff")
+		white := style.Hex("#ffffff")
 		tile.Draw(func(pt *ui.Painter, r ui.Rect) {
+			ms := float32(navIconRun.Milliseconds())
+			if gesture != nil {
+				ms = gesture.Peek()
+			}
 			navGlyph(pt, ui.Rect{X: r.X + 3, Y: r.Y + 3, W: r.W - 6, H: r.H - 6}, it.path, ms, white)
 		})
-		ui.Text(c, it.label).SingleLine().Grow(1)
-		if v := a.navValue(it.path); v != "" {
-			figure(c, v).FontSize(11).TextColor(row.AnimateColor("value", value, motionHover)).
-				ContentTransition(ui.ContentTransition{Numeric: true})
+		ui.Text(it.label).Style(style.SingleLine(true), style.Grow(1))
+		ui.Text(func() string { a.revision.Get(); return a.navValue(it.path) }).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.FontSize(11), style.TextColor(value)).ContentTransition(ui.ContentTransition{Numeric: true})
+	})
+	row.OnClick(func() {
+		if a.router.Path() != it.path {
+			a.router.Push(it.path)
 		}
 	})
-	if row.Clicked() && a.router.Path() != it.path {
-		a.router.Push(it.path)
-	}
 	return row
 }
 
@@ -253,40 +326,53 @@ func (a *App) navValue(page string) string {
 // the page's title over a line of what it holds, then its tools. It keeps
 // clear of all of bar.Right: on Linux that is a GTK header bar wider than
 // its buttons, and its empty part, though transparent, takes the clicks.
-func (a *App) titleBar(c *ui.Context, t *ui.Theme, p *palette, left float32) {
-	bar := c.TitleBar()
-	row := ui.Row(c).Height(barHeight(c)).Shrink(0).PaddingStart(left).PaddingEnd(bar.Right + 14).
-		AlignItems(ui.Center).Gap(8).DragWindow()
-	// As wide as the pane, whatever it holds, so last frame's width tells
-	// whether the tools fit. A folder's tools fold instead when its path
-	// needs the room (breadcrumbs).
-	if w := row.Bounds().W; w > 0 && a.currentDir() == "" {
-		a.compact = w < compactBar
+func (a *App) titleBar(t *ui.Theme, p *palette, hidden ui.Reader[bool]) {
+	c := ui.Current()
+	bar := ui.Untrack(c.TitleBar().Get)
+	row := ui.Row().Style(style.Height(barHeight()), style.NoShrink(true), style.PaddingStart(func() float32 {
+		if hidden.Get() {
+			return 60 + max(0, c.TitleBar().Get().Left)
+		}
+		return 20
+	}), style.PaddingEnd(bar.Right+14), style.Align(style.Center), style.Gap(8)).DragWindow()
+	size := row.Size()
+	type toolbarKey struct {
+		route   string
+		compact bool
 	}
 	row.Children(func() {
-		if dir := a.currentDir(); dir != "" {
-			a.filesToolbar(c, t, p, dir)
-			return
-		}
-		if a.router.Path() == "/search" {
-			if iconButton(c, t, p, "chevron-left", "后退").Disabled(!a.router.CanGoBack()).Clicked() {
-				a.router.Back()
+		ui.DynamicOn(func() toolbarKey {
+			w := size.Get().Width
+			return toolbarKey{a.router.Location(), a.currentDir() == "" && w > 0 && w < compactBar}
+		}, func(k toolbarKey) {
+			a.compact = k.compact
+			if ui.Untrack(a.currentDir) != "" {
+				a.compact = a.folded.Peek()
 			}
-		}
-		pageTitle(c, t, a.router.Title(), a.subtitle())
-		ui.Spacer(c)
-		switch a.section() {
-		case "/recycle":
-			a.recycleToolbar(c, t, p)
-		case "/transfers":
-			a.transfersToolbar(c, t, p)
-		case "/shares":
-			a.sharesToolbar(c, t, p)
-		case "/offline":
-			a.offlineToolbar(c, t, p)
-		case "/search":
-			a.searchField(c, t, p)
-		}
+			if dir := ui.Untrack(a.currentDir); dir != "" {
+				a.filesToolbar(t, p, dir)
+				return
+			}
+			if ui.Untrack(a.router.Path) == "/search" {
+				iconButton(t, p, "chevron-left", "后退").Disabled(func() bool { return !a.router.CanGoBack() }).OnClick(func() {
+					a.router.Back()
+				})
+			}
+			ui.Dynamic(func() { a.revision.Get(); pageTitle(t, a.router.Title(), a.subtitle()) })
+			ui.Spacer()
+			switch ui.Untrack(a.section) {
+			case "/recycle":
+				a.recycleToolbar(t, p)
+			case "/transfers":
+				a.transfersToolbar(t, p)
+			case "/shares":
+				a.sharesToolbar(t, p)
+			case "/offline":
+				a.offlineToolbar(t, p)
+			case "/search":
+				a.searchField(t, p)
+			}
+		})
 	})
 }
 

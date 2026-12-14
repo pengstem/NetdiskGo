@@ -51,7 +51,7 @@ func TestRestoreLastDir(t *testing.T) {
 			t.Fatal("startup directory switch is missing")
 		}
 		r := sw.Bounds
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	}
 	t.Run("keep the last browsed folder on quit", func(t *testing.T) {
 		a, tt := open(t, user, "安装包.dmg")

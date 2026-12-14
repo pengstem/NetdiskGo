@@ -67,13 +67,20 @@ func (s *Server) Close() error { return s.srv.Close() }
 // URL registers a netdisk file and returns the address a player reads it
 // at. The address holds a random token: other programs cannot guess it.
 func (s *Server) URL(p string, size int64) string {
+	u, _ := s.PreviewURL(p, size)
+	return u
+}
+
+// PreviewURL registers a short-lived player. Release prevents subsequent
+// requests using this URL without interrupting other players of the file.
+func (s *Server) PreviewURL(p string, size int64) (address string, release func()) {
 	b := make([]byte, 16)
 	rand.Read(b)
 	tok := hex.EncodeToString(b)
 	s.mu.Lock()
 	s.files[tok] = &file{path: p, size: size, name: path.Base(p)}
 	s.mu.Unlock()
-	return "http://" + s.ln.Addr().String() + "/" + tok + "/" + url.PathEscape(path.Base(p))
+	return "http://" + s.ln.Addr().String() + "/" + tok + "/" + url.PathEscape(path.Base(p)), func() { s.mu.Lock(); delete(s.files, tok); s.mu.Unlock() }
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

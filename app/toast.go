@@ -3,6 +3,7 @@ package app
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -18,67 +19,55 @@ const (
 // thread, from the view or an update.
 func (a *App) toast(msg, kind string) {
 	a.pendingToasts = append(a.pendingToasts, ui.Toast{Title: msg, Type: kind})
+	a.refresh()
 }
 
 // toasts shows the messages asked for, with the app's look.
-func (a *App) toasts(c *ui.Context, t *ui.Theme, p *palette) {
-	for _, tt := range a.pendingToasts {
-		c.AddToast(tt)
-	}
-	a.pendingToasts = nil
-	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.Padding(20).AlignItems(ui.Center).Gap(8)
-		for _, tt := range toasts {
-			toast := ui.ToastBase(c, tt)
-			toast.Root.Row().Gap(10).Padding(8, 10, 8, 14).Radius(12).AlignItems(ui.Center).MaxWidth(520).
-				Background(p.Card).Border(1, p.Hairline).Shadow(0, 14, 36, -10, p.Shadow).
-				Transition(ui.ElementTransition{Animation: &motionFade, Enter: &ui.Motion{Y: 8, Opacity: 0}, Exit: &ui.Motion{Opacity: 0}})
-			toast.Root.Children(func() {
-				ic, color := "info", t.Accent
-				switch tt.Type {
-				case "error":
-					ic, color = "triangle-alert", t.Danger
-				case "success":
-					ic, color = "circle-check", t.Success
-				}
-				ui.Icon(c, icon(ic)).FontSize(17).TextColor(color)
-				ui.Column(c).Shrink(1).Gap(2).Children(func() {
-					ui.Text(c, tt.Title).FontWeight(500)
-					if tt.Description != "" {
-						ui.Text(c, tt.Description).FontSize(t.Rem(0.86)).TextColor(t.TextMuted)
-					}
-				})
-				if tt.Action != "" {
-					toast.ActionButton().Padding(4, 10).Radius(7).Background(p.Control).TextColor(t.Accent).
-						Children(func() { ui.Text(c, tt.Action).FontWeight(500) })
-				}
-				close := toast.CloseButton().Label("关闭").Size(24, 24).Radius(12).Center().TextColor(t.TextMuted)
-				if close.Hovered() {
-					close.Background(p.Hover)
-				}
-				close.Children(func() { ui.Icon(c, icon("x")).FontSize(13) })
-			})
+func (a *App) toasts(t *ui.Theme, p *palette) {
+	c := ui.Current()
+	ui.Effect(func() {
+		a.revision.Get()
+		for _, tt := range a.pendingToasts {
+			c.AddToast(tt)
 		}
+		a.pendingToasts = nil
+	})
+	ui.ToastViewportBase(func(viewport ui.Element) {
+		viewport.Style(s.AlignSelf(s.Center), s.Margin(s.AutoMargin, 0, 20, 0), s.Align(s.Center), s.Gap(8))
+	}, func(toast ui.ToastParts) {
+		tt := toast.Toast
+		toast.Root.Style(s.Direction(s.Horizontal), s.Gap(10), s.Padding(8, 10, 8, 14), s.Radius(12), s.Align(s.Center), s.MaxWidth(520), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Shadow(s.BoxShadow{Y: 14, Blur: 36, Spread: -10, Color: p.Shadow}), ui.Animate(&ui.Transition{Animation: motionFade, Opacity: true, Pose: true}), s.Enter(s.Translate(0, 8), s.Opacity(0)), s.Exit(s.Opacity(0)))
+		toast.Root.Children(func() {
+			ic, color := "info", t.Accent
+			switch tt.Type {
+			case "error":
+				ic, color = "triangle-alert", t.Danger
+			case "success":
+				ic, color = "circle-check", t.Success
+			}
+			ui.Icon(icon(ic)).Style(s.FontSize(17), s.TextColor(color))
+			ui.Column().Style(s.Shrink(1), s.Gap(2)).Children(func() {
+				ui.Text(tt.Title).Style(s.FontWeight(500))
+				if tt.Description != "" {
+					ui.Text(tt.Description).Style(s.FontSize(t.Rem(0.86)), s.TextColor(t.TextMuted))
+				}
+			})
+			if tt.Action != "" {
+				toast.ActionButton().Style(s.Padding(4, 10), s.Radius(7), s.Background(p.Control), s.TextColor(t.Accent)).
+					Children(func() { ui.Text(tt.Action).Style(s.FontWeight(500)) })
+			}
+			close := toast.CloseButton().Label("关闭").Style(s.Width(24), s.Height(24), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.TextColor(t.TextMuted), s.Hover(s.Background(p.Hover)))
+			close.Children(func() { ui.Icon(icon("x")).Style(s.FontSize(13)) })
+		})
 	})
 }
 
-var mdOptions = func() *markdown.Options {
+func mdView(src string) ui.Element {
+	c := ui.Current()
 	opts := new(markdown.Options)
 	opts.EnableFrontmatter()
-	return opts
-}()
-
-// mdView renders Markdown with the app's options.
-func mdView(c *ui.Context, src string) {
-	if mdOptions.Theme == nil || mdThemeDark != c.Theme().Dark {
-		mdOptions.Theme = markdown.DefaultTheme(c.Theme())
-		mdOptions.WrapCode = true
-		mdOptions.OnLink = func(url string) { c.OpenURL(url) }
-		mdThemeDark = c.Theme().Dark
-	}
-	markdown.View(c, src, mdOptions)
+	opts.Theme = markdown.DefaultTheme(ui.Untrack(c.Theme))
+	opts.WrapCode = true
+	opts.OnLink = func(url string) { c.OpenURL(url) }
+	return markdown.View(src, opts).Element
 }
-
-var mdThemeDark bool
-
-var _ = time.Second

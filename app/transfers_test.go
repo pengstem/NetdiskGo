@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"testing"
@@ -67,7 +68,7 @@ func TestDropUploads(t *testing.T) {
 	local := filepath.Join(t.TempDir(), "拖进来.png")
 	os.WriteFile(local, []byte("png"), 0o644)
 	tt.Advance(time.Second) // the page done sliding in
-	if !tt.DropFiles(700, 400, local) {
+	if !tt.DropFiles(ui.Point{X: 700, Y: 400}, local) {
 		t.Fatal("the page did not take the drop")
 	}
 	tt.Advance(16 * time.Millisecond)

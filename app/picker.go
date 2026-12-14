@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -16,7 +17,6 @@ type picker struct {
 	dir     string
 	folders map[string][]baidu.File
 	loading map[string]bool
-	list    ui.ListState
 }
 
 // pickerFolders returns the folders in dir, loading them the first time.
@@ -39,11 +39,12 @@ func (a *App) pickerFolders(pk *picker, dir string) ([]baidu.File, bool) {
 	}
 	if !pk.loading[dir] && a.sess != nil {
 		pk.loading[dir] = true
+		folders, loading := pk.folders, pk.loading
 		c := a.sess.client
 		go func() {
 			files, err := c.List(context.Background(), dir, baidu.Order{By: "name"})
 			a.update(func() {
-				pk.loading[dir] = false
+				loading[dir] = false
 				var fs []baidu.File
 				if err == nil {
 					for _, f := range files {
@@ -53,36 +54,38 @@ func (a *App) pickerFolders(pk *picker, dir string) ([]baidu.File, bool) {
 					}
 					sortFiles(fs, baidu.Order{By: "name"})
 				}
-				pk.folders[dir] = fs
+				folders[dir] = fs
 			})
 		}()
 	}
 	return nil, false
 }
 
-func (a *App) pickerDialog(c *ui.Context, t *ui.Theme, p *palette) {
+func (a *App) pickerDialog(t *ui.Theme, p *palette) {
 	d := &a.dlg
 	pk := &d.picker
 	verb := "移动"
 	if d.kind == dlgCopy {
 		verb = "复制"
 	}
-	dialogTitle(c, t, verb+countLabel(d.files)+"到…", "")
+	dialogTitle(t, verb+countLabel(d.files)+"到…", "")
 	moving := map[string]bool{}
 	for _, f := range d.files {
 		moving[f.Path] = true
 	}
-	a.folderChooser(c, t, p, pk, 260, moving)
+	a.folderChooser(t, p, pk, 260, moving)
 	// A folder cannot go into itself, nor stay where it is when moved.
-	invalid := false
-	for _, f := range d.files {
-		if pk.dir == f.Path || strings.HasPrefix(pk.dir, f.Path+"/") || (d.kind == dlgMove && path.Dir(f.Path) == pk.dir) {
-			invalid = true
+	a.dialogButtons(t, p, verb+"到这里", func() bool {
+		a.revision.Get()
+		for _, f := range d.files {
+			if pk.dir == f.Path || strings.HasPrefix(pk.dir, f.Path+"/") || (d.kind == dlgMove && path.Dir(f.Path) == pk.dir) {
+				return true
+			}
 		}
-	}
-	if a.dialogButtons(c, t, p, verb+"到这里", false, invalid) {
+		return false
+	}, func() {
 		a.moveOrCopy(d.kind, d.files, d.dir, pk.dir)
-	}
+	})
 }
 
 // moveOrCopy moves or copies files from one folder into another, asking
@@ -97,6 +100,7 @@ func (a *App) moveOrCopy(kind dialogKind, files []baidu.File, from, to string) {
 		names[i] = f.Name
 	}
 	a.dlg.busy, a.dlg.err = true, ""
+	a.refresh()
 	a.place(verb, to, names, paths(files), func(pl placement) {
 		var srcs, dests []string
 		for i, f := range files {
@@ -130,45 +134,55 @@ func (a *App) moveOrCopy(kind dialogKind, files []baidu.File, from, to string) {
 
 // folderChooser lets the user go through the netdisk's folders to choose
 // one, pk.dir; skip names folders that cannot be chosen.
-func (a *App) folderChooser(c *ui.Context, t *ui.Theme, p *palette, pk *picker, height float32, skip map[string]bool) {
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		up := iconButton(c, t, p, "arrow-left", "上一级").Disabled(pk.dir == "/")
-		if up.Clicked() {
-			pk.dir = path.Dir(pk.dir)
-		}
-		ui.Icon(c, icon("folder")).FontSize(16).TextColor(p.Folder)
-		ui.Text(c, dirLabel(pk.dir)).FontWeight(600).SingleLine().ContentTransition(ui.ContentTransition{})
-	})
-	box := ui.Column(c).Height(height).Radius(10).Border(1, p.Hairline).Clip()
-	box.Children(func() {
-		folders, ok := a.pickerFolders(pk, pk.dir)
-		switch {
-		case !ok:
-			ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c).Label("加载中") })
-		case len(folders) == 0:
-			ui.Column(c).Grow(1).Center().Children(func() {
-				ui.Text(c, "没有子文件夹").TextColor(t.TextMuted)
+func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32, skip map[string]bool) {
+	type location struct {
+		dir   string
+		ready bool
+	}
+	ui.DynamicOn(func() location {
+		a.revision.Get()
+		_, ready := pk.folders[pk.dir]
+		return location{pk.dir, ready}
+	}, func(_ location) {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			up := iconButton(t, p, "arrow-left", "上一级").Disabled(pk.dir == "/")
+			up.OnClick(func() {
+				pk.dir = path.Dir(pk.dir)
+				a.refresh()
 			})
-		default:
-			ui.List(c, &pk.list, len(folders), func(i int) {
-				f := folders[i]
-				off := skip[f.Path]
-				row := ui.ButtonBase(c.Key(f.Path)).Label("打开 " + f.Name).Height(40).PaddingX(12).Gap(10).Justify(ui.Start).
-					AlignItems(ui.Center).Disabled(off)
-				if off {
-					row.Opacity(0.4)
-				} else if row.Hovered() {
-					row.Background(p.Hover)
-				}
-				row.Children(func() {
-					ui.Icon(c, icon("folder")).FontSize(17).TextColor(p.Folder)
-					wholeOnHover(ui.Text(c, f.Name).Grow(1).SingleLine(), f.Name)
-					ui.Icon(c, icon("chevron-right")).FontSize(14).TextColor(t.TextMuted)
+			ui.Icon(icon("folder")).Style(s.FontSize(16), s.TextColor(p.Folder))
+			ui.Text(dirLabel(pk.dir)).Style(s.FontWeight(600), s.SingleLine(true)).ContentTransition(ui.ContentTransition{})
+		})
+		box := ui.Column().Style(s.Height(height), s.Radius(10), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Overflow(s.Clip))
+		box.Children(func() {
+			folders, ok := a.pickerFolders(pk, pk.dir)
+			switch {
+			case !ok:
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Spinner().Label("加载中") })
+			case len(folders) == 0:
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text("没有子文件夹").Style(s.TextColor(t.TextMuted))
 				})
-				if row.Clicked() {
-					pk.dir = f.Path
-				}
-			}).Grow(1).Padding(4)
-		}
+			default:
+				ui.List(folders, func(f baidu.File) int64 { return f.FsID }, func(f baidu.File, _ ui.ListRow) {
+					off := skip[f.Path]
+					row := ui.ButtonBase().Key(f.Path).Label("打开 "+f.Name).Style(s.Height(40), s.Padding(0, 12, 0, 12), s.Gap(10), s.Justify(s.Start), s.Align(s.Center)).Disabled(off)
+					if off {
+						row.Style(ui.LiveOpacity(0.4))
+					} else {
+						row.Style(s.Hover(s.Background(p.Hover)))
+					}
+					row.Children(func() {
+						ui.Icon(icon("folder")).Style(s.FontSize(17), s.TextColor(p.Folder))
+						wholeOnHover(ui.Text(f.Name).Style(s.Grow(1), s.SingleLine(true)), f.Name)
+						ui.Icon(icon("chevron-right")).Style(s.FontSize(14), s.TextColor(t.TextMuted))
+					})
+					row.OnClick(func() {
+						pk.dir = f.Path
+						a.refresh()
+					})
+				}).Style(s.Grow(1), s.Padding(4))
+			}
+		})
 	})
 }

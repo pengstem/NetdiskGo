@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -59,10 +60,12 @@ func (a *App) rename(l *listing, f baidu.File) {
 	l.sel.Clear()
 	l.sel.Add(f.FsID)
 	l.selected = i
+	l.lead.Set(f.FsID)
+	a.refresh()
 	if a.gridView {
 		l.grid.scrollIntoView(i, a.gridSize[1])
-	} else {
-		l.list.ScrollIntoView(i)
+	} else if l.list != nil {
+		l.list.ScrollTo(i, 0)
 	}
 }
 
@@ -93,69 +96,58 @@ func (a *App) clickName(l *listing, f *baidu.File, name ui.Element) {
 		}
 		a.slow = slowClick{}
 		if ev.Clicks == 1 && ev.Mods == 0 && l.sole == id && a.renaming == nil {
-			a.slow = slowClick{dir: l.dir, id: id}
+			s := slowClick{dir: l.dir, id: id, at: ui.Current().Now()}
+			a.slow = s
+			ui.Current().After(renameDelay, func() {
+				if a.slow != s || a.currentDir() != l.dir || !name.Valid() {
+					return
+				}
+				a.slow = slowClick{}
+				if l.sel.Len() == 1 && l.sel.Has(id) {
+					a.rename(l, *f)
+				}
+			})
 		}
 	})
 }
 
-// slowRename starts editing the name a slow click armed, once its time
-// has come and its file is still the one chosen alone; a double click
-// on it, or another choice, disarms it.
-func (a *App) slowRename(c *ui.Context, l *listing) {
-	s := &a.slow
-	if s.dir != l.dir {
-		return
-	}
-	if l.sel.Len() != 1 || !l.sel.Has(s.id) {
-		a.slow = slowClick{}
-		return
-	}
-	if s.at.IsZero() {
-		s.at = c.Now().Add(renameDelay)
-		c.After(renameDelay)
-	}
-	if !c.Now().Before(s.at) {
-		id := s.id
-		a.slow = slowClick{}
-		if i := l.index(id); i >= 0 {
-			a.rename(l, l.files[i])
-		}
-	}
-}
-
 // nameField is the input editing a file's name in place, where its name
 // shows, within the name's padding and border.
-func (a *App) nameField(c *ui.Context, t *ui.Theme, l *listing, f *baidu.File, center bool) {
+func (a *App) nameField(t *ui.Theme, l *listing, f *baidu.File, center bool) {
 	r := a.renaming
-	pad := t.Space(0.5)
-	in := ui.TextInputBase(c.Key("rename"), &r.draft).Grow(1).Shrink(1).MinWidth(t.Space(10)).
-		Padding(pad, pad*2).Margin(-pad-1, -pad*2-1).Radius(t.Space(1)).
-		Background(t.Background).Border(1, t.Accent).TextColor(t.Text).Label("名称")
-	if center {
-		in.TextAlign(ui.Center)
-	}
-	switch {
-	case r.fresh:
-		r.fresh = false
-		in.Focus()
-		c.Invalidate()
-	case in.Focused() && !r.held:
-		// The name before its extension, as Finder chooses.
-		r.held = true
-		stem := strings.TrimSuffix(r.draft, path.Ext(r.draft))
-		if f.IsDir || stem == "" {
-			stem = r.draft
+	in, value := nameInput(t, r.draft, "名称", center)
+	in.OnChange(func() { r.draft = value.Peek() })
+	finish := func(keep, focus bool) {
+		if a.renaming == r {
+			r.draft = value.Peek()
+			a.endRename(l, keep, focus)
+			a.refresh()
 		}
-		in.SetTextSelection(0, utf8.RuneCountInString(stem))
-	case in.Submitted():
-		a.endRename(l, true, true)
-	case in.Shortcut(0, ui.KeyEscape):
-		a.endRename(l, false, true)
-	case r.held && !in.Focused():
-		// The focus went elsewhere: the name typed stays, and the focus
-		// with it.
-		a.endRename(l, true, false)
 	}
+	in.OnSubmit(func() { finish(true, true) })
+	in.OnShortcut(0, ui.KeyEscape, func() { finish(false, true) })
+	in.OnFocus(func(on bool) {
+		if !on {
+			finish(true, false)
+		}
+	})
+	in.Focus()
+	stem := strings.TrimSuffix(r.draft, path.Ext(r.draft))
+	if f.IsDir || stem == "" {
+		stem = r.draft
+	}
+	in.SetTextSelection(0, utf8.RuneCountInString(stem))
+}
+
+func nameInput(t *ui.Theme, text, label string, center bool) (*ui.TextInputElement, *ui.Signal[string]) {
+	pad := t.Space(0.5)
+	value := ui.NewSignal(text)
+	in := ui.TextInputBase(value)
+	in.Style(style.Grow(1), style.Shrink(1), style.MinWidth(t.Space(10)), style.Padding(pad, pad*2), style.Margin(-pad-1, -pad*2-1), style.Radius(t.Space(1)), style.Background(t.Background), style.BorderWidth(1), style.BorderColor(t.Accent), style.TextColor(t.Text)).Label(label)
+	if center {
+		in.Style(style.TextAlign(style.Center))
+	}
+	return in, value
 }
 
 // endRename ends editing a name, renaming the file on the netdisk when

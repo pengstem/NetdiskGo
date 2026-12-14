@@ -27,21 +27,22 @@ func TestFindReplacesPreviousQuery(t *testing.T) {
 func TestSortMenu(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	a.gridView = true
+	a.refresh()
 	tt.Advance(time.Second)
 	if err := tt.Click("排序方式"); err != nil {
 		t.Fatal(err)
 	}
-	if m := tt.Menu(); !slices.Contains(m, "修改日期") || !slices.Contains(m, "降序") {
+	if m := menuLabels(tt); !slices.Contains(m, "修改日期") || !slices.Contains(m, "降序") {
 		t.Fatalf("menu %q", m)
 	}
-	if err := tt.ChooseMenuItem("大小"); err != nil {
+	if err := chooseMenu(tt, "大小"); err != nil {
 		t.Fatal(err)
 	}
 	if a.order.By != "size" || !a.order.Desc {
 		t.Errorf("order %+v", a.order)
 	}
 	tt.Click("排序方式")
-	if err := tt.ChooseMenuItem("升序"); err != nil {
+	if err := chooseMenu(tt, "升序"); err != nil {
 		t.Fatal(err)
 	}
 	if a.order.By != "size" || a.order.Desc {
@@ -56,7 +57,7 @@ func TestCompactToolbar(t *testing.T) {
 	if a.compact {
 		t.Fatal("compact at full width")
 	}
-	tt.SetSize(700, 600)
+	tt.Resize(700, 600)
 	tt.Advance(time.Second)
 	if !a.compact {
 		t.Fatal("not compact in a narrow window")
@@ -64,7 +65,7 @@ func TestCompactToolbar(t *testing.T) {
 	save(t, tt, "compact-files")
 	// The search field folded to a round button, which opens it.
 	r, _ := tt.Find("搜索网盘")
-	tt.ClickAt(r.X, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	if !tt.Focused("搜索网盘") {
 		t.Error("a click on the folded search did not open it")
@@ -73,13 +74,13 @@ func TestCompactToolbar(t *testing.T) {
 		t.Errorf("the open search field is %v wide", r.W)
 	}
 	tt.Key(0, ui.KeyEscape)
-	tt.ClickAt(600, 400)
+	tt.ClickAt(ui.Point{X: 600, Y: 400})
 	tt.Advance(time.Second)
 	if err := tt.Click("视图"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("网格"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := chooseMenu(tt, "网格"); err != nil {
+		t.Fatalf("%v; menu %q", err, menuLabels(tt))
 	}
 	tt.Advance(time.Second)
 	if !a.gridView {
@@ -91,10 +92,10 @@ func TestCompactToolbar(t *testing.T) {
 	if err := tt.Click("进行中 0"); err != nil {
 		t.Fatal(err)
 	}
-	if m := tt.Menu(); len(m) != 2 {
+	if m := menuLabels(tt); len(m) != 2 {
 		t.Fatalf("menu %q", m)
 	}
-	tt.ChooseMenuItem(tt.Menu()[1])
+	chooseMenu(tt, menuLabels(tt)[1])
 	if a.transfers.tab != 1 {
 		t.Errorf("tab %d", a.transfers.tab)
 	}
@@ -150,7 +151,7 @@ func TestPathFolds(t *testing.T) {
 	save(t, tt, "path-narrow")
 
 	// Wide again, the folded tools open.
-	tt.SetSize(pathWide, 760)
+	tt.Resize(pathWide, 760)
 	tt.Advance(time.Second)
 	if a.compact {
 		t.Errorf("at %d px the tools stayed folded with room for them and the path", pathWide)
@@ -174,11 +175,11 @@ func TestPathFolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := path.Base(path.Dir(dir))
-	m := tt.Menu()
+	m := menuLabels(tt)
 	if len(m) == 0 || m[0] != parent {
 		t.Fatalf("menu %q, want %q first", m, parent)
 	}
-	if err := tt.ChooseMenuItem(m[0]); err != nil {
+	if err := chooseMenu(tt, m[0]); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
@@ -191,9 +192,9 @@ func TestPathFolds(t *testing.T) {
 // those w alone gives, and reports whether the path folded and the tools
 // did.
 func foldAt(a *App, tt *ui.Tester, w int) (pathFolded, toolsFolded bool) {
-	tt.SetSize(pathWide, 760)
+	tt.Resize(pathWide, 760)
 	tt.Advance(time.Second)
-	tt.SetSize(w, 760)
+	tt.Resize(float32(w), 760)
 	tt.Advance(time.Second)
 	_, ok := tt.Find("上层文件夹")
 	return ok, a.compact

@@ -54,3 +54,29 @@ func TestServesOpenRanges(t *testing.T) {
 		t.Error("an unknown token was served")
 	}
 }
+
+func TestPreviewURLLifetime(t *testing.T) {
+	srv := fakepan.New()
+	defer srv.Close()
+	c := baidu.OpenAt(baidu.Credentials{BDUSS: "x", UID: 1}, srv.URL)
+	s, err := Start(c, baidu.Expired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	first, release := s.PreviewURL("/README.md", 166)
+	other, closeOther := s.PreviewURL("/README.md", 166)
+	defer closeOther()
+	release()
+	release()
+	for addr, status := range map[string]int{first: 404, other: 200} {
+		r, err := http.Head(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != status {
+			t.Errorf("got %d, want %d", r.StatusCode, status)
+		}
+	}
+}

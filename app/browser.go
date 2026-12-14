@@ -7,7 +7,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/loading"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/video"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
 )
@@ -26,204 +29,317 @@ const (
 )
 
 // filesPage is the browser showing one directory.
-func (a *App) filesPage(c *ui.Context, t *ui.Theme, p *palette, dir string) {
+func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
+	c := ui.Current()
 	l := a.listingFor(dir)
-	a.arrivals(l, c.Now())
-	if l.loaded && l.sorted != a.order {
-		sortFiles(l.files, a.order)
-		l.sorted = a.order
+	a.fileActions(l)
+	var check func()
+	var cancel func()
+	check = func() {
+		if a.currentDir() == dir && l.loaded && !l.loading && time.Since(l.read) >= staleAfter {
+			a.load(l)
+		}
+		cancel = c.After(5*time.Second, check)
 	}
-	a.settleMaker(l)
-	a.placeDraft(l)
-	a.followFlights(l, c.Now())
-	a.chooseLanded(l, c.Now())
-	// Files coming and going are not chosen.
-	for id := range l.sel.All() {
-		if id < 0 || a.dying[id] != nil {
-			l.sel.Remove(id)
+	cancel = c.After(5*time.Second, check)
+	ui.OnCleanup(func() { cancel() })
+	loop := ui.OnFrame(func(f ui.Frame) bool {
+		if a.currentDir() != dir {
+			return false
 		}
-	}
-	a.fileActions(c, l)
-	a.slowRename(c, l)
-	page := ui.Column(c).Key("files:" + dir).Grow(1)
-	// Files dragged over the window light the maker, brought into view.
-	if over := page.FileDragOver(); over != l.over {
-		if l.over = over; over && l.loaded {
-			a.showMaker(l)
-		}
-	}
-	if dropped := page.DroppedFiles(); len(dropped) > 0 {
-		a.upload(dropped, dir)
-		// They come in from where they were let go, else from the maker,
-		// else from the middle of the page.
-		b := page.Bounds()
-		from := ui.Rect{X: b.X + b.W/2 - 1, Y: b.Y + b.H/2 - 1, W: 2, H: 2}
-		if x, y, ok := page.PointerPosition(); ok {
-			from = ui.Rect{X: b.X + x - 1, Y: b.Y + y - 1, W: 2, H: 2}
-		} else if l.makerAt.W > 0 {
-			from = l.makerAt
-		}
-		a.land(dir, dropped, from)
-	}
-	page.Children(func() {
-		switch {
-		case !l.loaded && l.err != "":
-			emptyState(c, t, p, "triangle-alert", "无法读取这个文件夹", l.err, func() { a.load(l) })
-		case !l.loaded:
-			loadingHint(c, t)
-		case len(l.files) == 0:
-			a.emptyFolder(c, t, p, l)
-		case a.gridView:
-			a.fileGrid(c, t, p, l)
-		default:
-			a.fileList(c, t, p, l)
-		}
-		if l.loaded {
-			a.statusBar(c, t, p, l)
-		}
-		a.selectionBar(c, t, p, l, page.Bounds().W)
-		a.flightCards(c, t, p, l, page.Bounds())
+		a.passTime(f.Now)
+		a.refresh()
+		return a.moving() || a.flying(l)
 	})
-	l.sole = 0
-	if files := l.chosen(); len(files) == 1 {
-		l.sole = files[0].FsID
-	}
+
+	page := ui.Column().Key("files:" + dir).Style(style.Grow(1))
+	a.dropTarget(page, l, dir)
+	ui.Watch(a.revision.Get, func(_, _ uint64) {
+		now := c.Now()
+		a.arrivals(l, now)
+		if l.loaded && l.sorted != a.order {
+			l.dirty = true
+			sortFiles(l.files, a.order)
+			l.sorted = a.order
+		}
+		a.settleMaker(l)
+		a.placeDraft(l)
+		a.followFlights(l, now)
+		a.chooseLanded(l, now)
+		if a.currentDir() == dir && (a.moving() || a.flying(l)) {
+			loop.Start()
+		}
+		// The list owns immutable snapshots. Keep rows by FsID across reorders.
+		if l.dirty || len(l.items.Peek()) != len(l.files)+1 {
+			l.dirty = false
+			items := make([]baidu.File, len(l.files)+1)
+			copy(items, l.files)
+			items[len(l.files)].FsID = makerID
+			l.items.Set(items)
+		}
+		if l.refocus {
+			l.refocus = false
+			if a.gridView {
+				l.grid.el.Focus()
+			} else if l.list != nil {
+				l.list.Focus()
+			}
+		}
+	})
+	ui.WatchFunc(func() []int64 { a.revision.Get(); return l.sel.Keys() }, func(keys, _ []int64) {
+		l.sole = 0
+		for _, id := range keys {
+			if id < 0 || a.dying[id] != nil {
+				l.sel.Delete(id)
+			} else if len(keys) == 1 {
+				l.sole = id
+			}
+		}
+	}, slices.Equal[[]int64])
+	page.Children(func() {
+		type mode struct {
+			loaded, empty, grid bool
+			err                 string
+		}
+		ui.DynamicOn(func() mode {
+			a.revision.Get()
+			items := l.items.Get()
+			return mode{l.loaded, len(items) <= 1, a.gridView, l.err}
+		}, func(m mode) {
+			switch {
+			case !m.loaded && m.err != "":
+				emptyState(t, p, "triangle-alert", "无法读取这个文件夹", m.err, func() { a.load(l); a.refresh() })
+			case !m.loaded:
+				loadingHint(t)
+			case m.empty:
+				a.emptyFolder(t, p, l)
+			case m.grid:
+				a.fileGrid(t, p, l)
+			default:
+				a.fileList(t, p, l)
+			}
+		})
+		ui.Dynamic(func() {
+			a.revision.Get()
+			l.sel.Len()
+			if l.loaded {
+				a.statusBar(t, p, l)
+			}
+		})
+		a.selectionBar(t, p, l, page)
+		ui.Dynamic(func() { a.revision.Get(); a.flightCards(t, p, l, page.Bounds()) })
+		ui.Show(func() bool { return l.target.Get() != "" }, func() {
+			ui.Row().PassThrough(true).Style(style.Position(style.Absolute), style.Bottom(42), style.Attach(style.AnchorBottom, style.AnchorBottom), style.Background(t.Accent), style.TextColor(t.AccentText), style.Padding(8, 14), style.Radius(14), style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Icon(icon("upload"))
+				ui.Text(func() string {
+					n := ""
+					if l.count.Get() > 0 {
+						n = itoa(l.count.Get()) + " 项"
+					}
+					return "松开以上传" + n + "到「" + dirLabel(l.target.Get()) + "」"
+				})
+			})
+		})
+	})
 }
 
-// entering returns how far the file at i is into its entrance, from 0 to
-// 1, the files after it waiting a stagger more; 1 for a listing shown a
-// while.
-func entering(e ui.Element, l *listing, i int, now time.Time, stagger time.Duration) float32 {
-	if now.Sub(l.shown) > entranceMax*stagger+entranceFor {
-		return 1
+// The innermost drop target wins. Keep the target in place while dragging
+// so the folder under the pointer never scrolls away unexpectedly.
+func (a *App) dropTarget(e ui.Element, l *listing, dir string) {
+	c := ui.Current()
+	var at ui.Point
+	var stop func()
+	leave := func() {
+		if stop != nil {
+			stop()
+			stop = nil
+		}
+		if l.target.Peek() == dir {
+			l.target.Set("")
+			l.count.Set(0)
+
+		}
 	}
-	return e.Keyframes("in", []ui.Keyframe{{At: 0, Value: 0}, {At: entranceFor, Value: 1, Ease: easeStandard}},
-		ui.KeyframeOptions{Delay: time.Duration(min(i, entranceMax)) * stagger})
+	ui.OnCleanup(leave)
+	over := func(on bool) {
+		if !on {
+			leave()
+			return
+		}
+		if l.target.Peek() == dir {
+			return
+		}
+		l.target.Set(dir)
+
+		if dir != l.dir {
+			stop = c.After(850*time.Millisecond, func() {
+				if e.Valid() && l.target.Peek() == dir && a.currentDir() == l.dir {
+					leave()
+					a.router.Push(filesRoute(dir))
+				}
+			})
+		}
+	}
+	drop := func(files []string) {
+		leave()
+		if len(files) == 0 || a.currentDir() != l.dir {
+			return
+		}
+		a.upload(files, dir)
+		if dir == l.dir {
+			b := e.Bounds()
+			if at == (ui.Point{}) {
+				at = ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+			}
+			a.land(dir, files, ui.Rect{X: at.X, Y: at.Y, W: 2, H: 2})
+		}
+		a.refresh()
+	}
+	e.OnFileDragOver(over).OnFileDragMove(func(p ui.Point) { at = p }).OnFileDrop(drop)
+	e.OnDataDragOver(func(offer transfer.Offer, on bool) {
+		over(on)
+		if on {
+			l.count.Set(len(offer.Files))
+		}
+	}).OnDataDrop(transfer.DropOptions{Formats: []transfer.Format{transfer.FileList}}, func(d transfer.Drop) { files, _ := d.Data.Files(); drop(files) })
+}
+
+// entering plays only when a file first appears, never on selection or scroll.
+func entering(e ui.Element, l *listing, i int, now time.Time, stagger time.Duration) {
+	if now.Sub(l.shown) > entranceMax*stagger+entranceFor {
+		return
+	}
+	in := ui.Keyframes([]ui.Keyframe{{At: 0, Value: 0}, {At: entranceFor, Value: 1, Ease: easeStandard}}, ui.KeyframeOptions{Delay: time.Duration(min(i, entranceMax)) * stagger})
+	e.Style(ui.LiveOpacity(in), ui.LivePose(func() style.Transform { return style.Transform{Y: 10 * (1 - in.Get()), Scale: 0.97 + 0.03*in.Get()} }))
 }
 
 // loadingHint shows a folder loading: nothing at first, as most load at
 // once, then a spinner fading in.
-func loadingHint(c *ui.Context, t *ui.Theme) {
-	ui.Column(c).Grow(1).Center().Children(func() {
-		s := loading.Ring(c, loading.Options{Size: 20, Color: t.TextMuted, Easing: loading.EaseInOut}).Label("加载中")
-		s.Opacity(s.Keyframes("show", []ui.Keyframe{{At: 0, Value: 0}, {At: 400 * time.Millisecond, Value: 0}, {At: 600 * time.Millisecond, Value: 1}}))
+func loadingHint(t *ui.Theme) {
+	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		s := loading.Ring(loading.Options{Size: 20, Color: t.TextMuted, Easing: loading.EaseInOut}).Label("加载中")
+		s.Style(ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{At: 0, Value: 0}, {At: 400 * time.Millisecond, Value: 0}, {At: 600 * time.Millisecond, Value: 1}})))
 	})
 }
 
-func (a *App) bindListState(l *listing) {
-	files := l.files
-	// The row after the files is the maker, a header so that it is never
-	// chosen.
-	l.list.Key = func(i int) any {
-		if i == len(files) {
-			return makerID
-		}
-		return files[i].FsID
-	}
-	l.list.Label = func(i int) string {
-		if i == len(files) {
-			return ""
-		}
-		return files[i].Name
-	}
-	l.list.Header = func(i int) bool { return i == len(files) }
-	l.list.Selected = &l.selected
-	l.list.Selection = &l.sel
-	l.list.MoveAnimation = &motionPanel
-	l.list.DragSelect = true // a drag over the rows chooses them, as in Finder
-}
-
-func (a *App) fileList(c *ui.Context, t *ui.Theme, p *palette, l *listing) {
-	a.bindListState(l)
-	now := c.Now()
-	a.listHeader(c, t, p)
-	list := ui.List(c, &l.list, len(l.files)+1).Grow(1).Padding(0, 10, 16)
-	outer, enter := c, false
-	list.Rows(func(row ui.ListRow) {
-		if enterRenames && !enter {
-			// Enter renames the file chosen, as in Finder, before the list
-			// takes it to open it; a double click still opens it.
-			if enter = true; l.list.Shortcut(outer, 0, ui.KeyEnter) {
-				if files := l.chosen(); len(files) == 1 {
-					a.rename(l, files[0])
-				}
-			}
-		}
-		c := row.Context
-		if row.Index == len(l.files) {
-			ui.Column(c).Padding(6, 0, 0).Children(func() {
-				m := a.makerRow(c, t, p, l, false)
-				if in := entering(m, l, row.Index, now, rowStagger); in < 1 {
-					m.Opacity(in).Translate(0, (1-in)*10)
-				}
-			})
+func (a *App) fileList(t *ui.Theme, p *palette, l *listing) {
+	ui.DynamicOn(func() baidu.Order { a.revision.Get(); return a.order }, func(baidu.Order) { a.listHeader(t, p) })
+	list := ui.List(l.items, func(f baidu.File) int64 { return f.FsID }, func(file baidu.File, row ui.ListRow) {
+		now := ui.Current().Now()
+		if file.FsID == makerID {
+			ui.Column().Style(style.Padding(6, 0, 0, 0)).Children(func() { a.makerRow(t, p, l, false) })
 			return
 		}
-		f := &l.files[row.Index]
-		r := ui.Row(c).Height(rowHeight).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(6).TextColor(t.Text)
-		muted := t.TextMuted
-		passing, gone := a.passing(r, f, t, now)
+		f := &file
+		r := ui.Row().Style(style.Height(rowHeight), style.Padding(0, 10), style.Gap(8), style.Align(style.Center), style.Radius(6), style.TextColor(t.Text))
 		draft := f.FsID == draftID
-		a.awaited(r, l, f, now)
-		if draft {
-			l.draftAt = r.Bounds()
+		entering(r, l, ui.Untrack(row.Index), now, rowStagger)
+		a.bindFileMotion(r, l, f, t, false)
+		if f.IsDir && !draft && f.FsID > 0 {
+			a.dropTarget(r, l, f.Path)
 		}
-		switch {
-		case passing:
-			// Gone, the row closes up.
-			r.Height(rowHeight * (1 - smoothstep(0.7, 1, gone)))
-		case draft:
-			r.Background(t.Background.Mix(t.Accent, 0.08))
-		case row.Emphasized():
-			r.Background(t.Accent).TextColor(t.AccentText)
-			muted = t.AccentText.Alpha(0.8)
-		case row.Selected():
-			r.Background(t.Background.Mix(t.Text, 0.09))
-		case r.Hovered():
-			r.Background(t.Background.Mix(t.Text, 0.05))
-		case row.Index%2 == 1:
-			r.Background(t.Background.Mix(t.Text, 0.028))
-		default:
-			r.Background(t.Background) // opaque, over the list's own fill
-		}
-		if in := entering(r, l, row.Index, now, rowStagger); in < 1 {
-			r.Opacity(in).Translate(0, (1-in)*10).Scale(0.97+0.03*in, 0.97+0.03*in)
+		emphasized := func() bool { return row.Selected() && l.list != nil && l.list.Focused() }
+		r.Style(style.Dynamic(func() style.Attr {
+			switch {
+			case draft:
+				return style.Background(t.Background.Mix(t.Accent, 0.08))
+			case l.target.Get() == f.Path || emphasized():
+				return style.Of(style.Background(t.Accent), style.TextColor(t.AccentText))
+			case row.Selected():
+				return style.Background(t.Background.Mix(t.Text, 0.09))
+			}
+			bg := t.Background
+			if row.Index()%2 == 1 {
+				bg = bg.Mix(t.Text, 0.028)
+			}
+			return style.Of(style.Background(bg), style.Hover(style.Background(t.Background.Mix(t.Text, 0.05))))
+		}))
+		muted := func() style.Color {
+			if emphasized() || l.target.Get() == f.Path {
+				return t.AccentText.Alpha(0.8)
+			}
+			return t.TextMuted
 		}
 		r.Children(func() {
-			a.fileIcon(c, t, p, f, 18)
-			if draft {
-				a.makerField(c, t, l, false)
-			} else if a.renamingIn(l, f) {
-				a.nameField(c, t, l, f, false)
-			} else {
-				a.clickName(l, f, wholeOnHover(ui.Text(c, f.Name).Grow(1).Shrink(1).SingleLine(), f.Name))
-			}
+			a.fileIcon(t, p, f, 18)
+			a.fileName(t, l, f, false)
 			size := "—"
 			if !f.IsDir {
 				size = humanSize(f.Size)
 			}
-			ui.Text(c, kindLabel(f)).Width(colType).TextColor(muted).SingleLine()
-			figure(c, size).Width(colSize).TextAlign(ui.End).TextColor(muted)
+			ui.Text(kindLabel(f)).Style(style.Width(colType), style.TextColor(muted), style.SingleLine(true))
+			figure(size).Style(style.Width(colSize), style.TextAlign(style.End), style.TextColor(muted))
 			when := stampTime(f.Mtime, now)
 			if draft {
 				when = ""
 			}
-			if g := a.gathers[f.Path]; g != nil && f.FsID < 0 {
-				when = uploadLabel(g)
-			}
-			figure(c, when).Width(colTime).TextAlign(ui.End).TextColor(muted)
+			ui.Text(func() string {
+				if f.FsID < 0 {
+					a.revision.Get()
+					if g := a.gathers[f.Path]; g != nil {
+						return uploadLabel(g)
+					}
+				}
+				return when
+			}).Style(style.Width(colTime), style.TextAlign(style.End), style.TextColor(muted))
 		})
-		if !passing && !draft {
-			a.fileMenu(r, l, row.Index)
+		if f.FsID >= 0 {
+			a.fileMenu(row.Element(), l, file)
+		}
+	}).Select(l.lead).SelectMany(l.sel).DragSelect().MoveAnimation(motionPanel).Header(func(f baidu.File) bool { return f.FsID == makerID }).RowLabel(func(f baidu.File) string { return f.Name }).OnActivate(a.open)
+	l.list = list
+	list.TrackScroll(l.scroll).Style(style.Grow(1), style.Padding(0, 10, 16, 10))
+	ui.Effect(func() {
+		id := l.lead.Get()
+		l.items.Get()
+		if id != 0 {
+			l.selected = l.index(id)
 		}
 	})
-	if l.refocus {
-		l.refocus = false
-		l.list.Focus(c)
+	if enterRenames {
+		list.OnShortcut(0, ui.KeyEnter, func() {
+			if files := l.chosen(); len(files) == 1 {
+				a.rename(l, files[0])
+			}
+		})
 	}
-	if list.Submitted() && l.selected >= 0 && l.selected < len(l.files) {
-		a.open(l.files[l.selected])
-	}
+}
+
+func (a *App) fileName(t *ui.Theme, l *listing, f *baidu.File, grid bool) {
+	ui.DynamicOn(func() bool { a.revision.Get(); return a.renamingIn(l, f) }, func(editing bool) {
+		if editing || f.FsID == draftID {
+			field := func() {
+				if editing {
+					a.nameField(t, l, f, grid)
+				} else if a.creatingIn(l) != nil {
+					a.makerField(t, l, grid)
+				}
+			}
+			if grid {
+				ui.Row().Style(style.Width(tileNameWidth)).Children(field)
+			} else {
+				field()
+			}
+			return
+		}
+		var name ui.Element
+		if grid {
+			shown := a.tileName(f.Name)
+			name = ui.Text(shown).Style(style.NoWrap(true), style.TextAlign(style.Center), style.LineHeight(1.25))
+			if strings.Count(shown, "…") > strings.Count(f.Name, "…") && (!kindOf(f).hasThumb() || f.Thumb == "") {
+				name.Tooltip(f.Name)
+			}
+		} else {
+			name = ui.Text(f.Name).Style(style.Grow(1), style.Shrink(1), style.SingleLine(true))
+			if !kindOf(f).hasThumb() || f.Thumb == "" {
+				wholeOnHover(name, f.Name)
+			}
+		}
+		a.clickName(l, f, name)
+		if kindOf(f).hasThumb() && f.FsID > 0 && (f.Thumb != "" || kindOf(f) == kindVideo) {
+			a.fileCard(name, t, f)
+		}
+	})
 }
 
 // List columns, in the header and the rows.
@@ -235,37 +351,37 @@ const (
 
 // listHeader names the columns, sorting by the one clicked: the column
 // sorted by in the text color, with a chevron of its direction.
-func (a *App) listHeader(c *ui.Context, t *ui.Theme, p *palette) {
-	ui.Row(c).Height(28).Shrink(0).PaddingX(20).Gap(8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.Hairline).FontSize(12).Children(func() {
+func (a *App) listHeader(t *ui.Theme, p *palette) {
+	ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 20, 0, 20), style.Gap(8), style.Align(style.Center), style.BorderColor(p.Hairline), style.FontSize(12), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		col := func(label, by string, width float32) {
-			h := ui.ButtonBase(c).Label("按" + label + "排序").Gap(3).AlignItems(ui.Center).TextColor(t.TextMuted)
+			h := ui.ButtonBase().Label("按"+label+"排序").Style(style.Gap(3), style.Align(style.Center), style.TextColor(t.TextMuted))
 			if width > 0 {
-				h.Width(width).Justify(ui.End)
+				h.Style(style.Width(width), style.Justify(style.End))
 			} else {
-				h.Grow(1).Justify(ui.Start).MarginStart(26)
+				h.Style(style.Grow(1), style.Justify(style.Start), style.Margin(0, 0, 0, 26))
 			}
 			if a.order.By == by {
-				h.TextColor(t.Text).FontWeight(600)
-			} else if h.Hovered() {
-				h.TextColor(t.Text)
+				h.Style(style.TextColor(t.Text), style.FontWeight(600))
+			} else {
+				h.Style(style.Hover(style.TextColor(t.Text)))
 			}
 			h.Children(func() {
-				ui.Text(c, label)
+				ui.Text(label)
 				if a.order.By == by {
-					ui.Icon(c, icon(map[bool]string{true: "chevron-down", false: "chevron-up"}[a.order.Desc])).FontSize(11)
+					ui.Icon(icon(map[bool]string{true: "chevron-down", false: "chevron-up"}[a.order.Desc])).Style(style.FontSize(11))
 				}
 			})
-			if h.Clicked() {
+			h.OnClick(func() {
+				defer a.refresh()
 				if a.order.By == by {
 					a.order.Desc = !a.order.Desc
 				} else {
 					a.order = baidu.Order{By: by, Desc: by != "name"}
 				}
-			}
+			})
 		}
 		col("名称", "name", 0)
-		ui.Text(c, "种类").Width(colType).TextColor(t.TextMuted)
+		ui.Text("种类").Style(style.Width(colType), style.TextColor(t.TextMuted))
 		col("大小", "size", colSize)
 		col("修改日期", "time", colTime)
 	})
@@ -273,101 +389,71 @@ func (a *App) listHeader(c *ui.Context, t *ui.Theme, p *palette) {
 
 // statusBar is the line under the browser: how many items, and what the
 // transfers are doing.
-func (a *App) statusBar(c *ui.Context, t *ui.Theme, p *palette, l *listing) {
-	ui.Row(c).Height(28).Shrink(0).PaddingX(20).Gap(14).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(p.Hairline).
-		FontSize(11).TextColor(t.TextMuted).Children(func() {
+func (a *App) statusBar(t *ui.Theme, p *palette, l *listing) {
+	ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 20, 0, 20), style.Gap(14), style.Align(style.Center), style.BorderColor(p.Hairline), style.FontSize(11), style.TextColor(t.TextMuted), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		n := len(l.files)
 		if l.index(draftID) >= 0 {
 			n--
 		}
 		label := itoa(n) + " 项"
-		if n := l.sel.Len(); n > 1 {
+		if n := ui.Untrack(l.sel.Len); n > 1 {
 			label = "已选 " + itoa(n) + " 项，共 " + label
 		}
-		figure(c, label)
-		ui.Spacer(c)
+		figure(label)
+		ui.Spacer()
 		if n, speed := a.transferPulse(); n > 0 {
-			statusDot(c, t.Accent, itoa(n)+" 个传输")
-			statusDot(c, t.Success, humanSpeed(speed))
+			statusDot(t.Accent, itoa(n)+" 个传输")
+			statusDot(t.Success, humanSpeed(speed))
 		}
 	})
 }
 
 // statusDot is a reading of the status bar after a dot of its color.
-func statusDot(c *ui.Context, color ui.Color, label string) {
-	ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(color)
-		figure(c, label)
+func statusDot(color style.Color, label string) {
+	ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(color))
+		figure(label)
 	})
 }
 
-func (a *App) fileGrid(c *ui.Context, t *ui.Theme, p *palette, l *listing) {
-	now := c.Now()
-	a.tileGrid(c, l, func(e ui.Element) { a.makerTile(c, t, p, l, e) }, func(i int, tile ui.Element) {
-		f := &l.files[i]
-		tile.Padding(10).Gap(8).AlignItems(ui.Center).Radius(t.Radius).TextColor(t.Text)
-		draft := f.FsID == draftID
-		a.awaited(tile, l, f, now)
-		if draft {
-			l.draftAt = tile.Bounds()
+func (a *App) fileGrid(t *ui.Theme, p *palette, l *listing) {
+	a.tileGrid(l, func(e ui.Element) { a.makerTile(t, p, l, e) }, func(file baidu.File, i int, tile ui.Element) {
+		f := &file
+		tile.Style(style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(t.Radius), style.TextColor(t.Text))
+		if f.IsDir && f.FsID > 0 {
+			a.dropTarget(tile, l, f.Path)
 		}
-		passing, _ := a.passing(tile, f, t, now)
-		fill := t.Background
-		switch {
-		case passing:
-			fill = ui.Transparent
-		case l.sel.Has(f.FsID):
-			fill = t.Background.Mix(t.Accent, 0.16)
-		case tile.Hovered():
-			fill = t.Background.Mix(t.Text, 0.05)
-		}
-		tile.Background(tile.AnimateColor("fill", fill, motionHover))
-		in := entering(tile, l, i, now, tileStagger)
-		tile.AnimatePose(ui.Pose{Y: (1 - in) * 14, Scale: 0.9 + 0.1*in, Fade: 1 - in}, motionPanel)
+		tile.Style(style.Dynamic(func() style.Attr {
+			if l.target.Get() == f.Path || l.sel.Has(f.FsID) {
+				return style.Background(t.Background.Mix(t.Accent, 0.16))
+			}
+			return style.Hover(style.Background(t.Background.Mix(t.Text, 0.05)))
+		}), ui.Animate(&ui.Transition{Colors: true, Animation: motionHover}))
+		entering(tile, l, i, ui.Current().Now(), tileStagger)
+		a.bindFileMotion(tile, l, f, t, true)
 		tile.Children(func() {
-			box := ui.Box(c).Width(124).Height(112).Radius(8).Center().Clip()
-			k := kindOf(f)
-			if bmp := a.thumb(f, 124); bmp != nil {
-				box.Children(func() {
-					if a.previewing(f) {
-						return // the preview shows it, grown from here
-					}
-					ui.Image(c, bmp).Fill().Fit(ui.Cover).
-						Transition(ui.ElementTransition{Enter: &ui.Motion{Opacity: 0}, Animation: &motionPanel, Match: thumbMatch{f.FsID}})
-					if k == kindVideo {
-						ui.Box(c).Absolute().Bottom(6).Right(6).Size(22, 22).Radius(11).Center().
-							Background(ui.RGBA(0, 0, 0, 0.55)).TextColor(ui.Hex("#ffffff")).Children(func() {
-							ui.Icon(c, icon("play")).FontSize(11)
+			ui.Box().Style(style.Width(124), style.Height(112), style.Radius(8), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip)).Children(func() {
+				k := kindOf(f)
+				ui.Dynamic(func() {
+					if bmp := a.visibleThumb(f, 124); bmp != nil {
+						a.thumbImage(f, bmp)
+						if k == kindVideo {
+							ui.Box().Style(style.Position(style.Absolute), style.Bottom(6), style.Right(6), style.Width(22), style.Height(22), style.Radius(11), style.Align(style.Center), style.Justify(style.Center), style.Background(style.RGBA(0, 0, 0, 0.55)), style.TextColor(style.Hex("#ffffff"))).Children(func() { ui.Icon(icon("play")).Style(style.FontSize(11)) })
+						}
+					} else if k == kindFolder {
+						folderGlyph(p, 72)
+					} else {
+						ui.Column().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							ui.Icon(icon(k.look(p).icon)).Style(style.FontSize(44), style.TextColor(p.Faint))
+							ui.Text(typeLabel(f)).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(t.TextMuted))
 						})
 					}
 				})
-			} else {
-				box.Children(func() {
-					if k == kindFolder {
-						folderGlyph(c, p, 72)
-						return
-					}
-					ui.Column(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icon(k.look(p).icon)).FontSize(44).TextColor(p.Faint)
-						ui.Text(c, typeLabel(f)).FontSize(10).FontWeight(600).TextColor(t.TextMuted)
-					})
-				})
-			}
-			if draft {
-				ui.Row(c).Width(tileNameWidth).Children(func() { a.makerField(c, t, l, true) })
-			} else if a.renamingIn(l, f) {
-				ui.Row(c).Width(tileNameWidth).Children(func() { a.nameField(c, t, l, f, true) })
-			} else {
-				shown := a.tileName(c, f.Name)
-				name := ui.Text(c, shown).NoWrap().TextAlign(ui.Center).LineHeight(1.25)
-				if strings.Count(shown, "…") > strings.Count(f.Name, "…") {
-					name.Tooltip(f.Name) // its middle cut out
-				}
-				a.clickName(l, f, name)
-			}
+			})
+			a.fileName(t, l, f, true)
 		})
-		if !passing && !draft {
-			a.fileMenu(tile, l, i)
+		if f.FsID >= 0 {
+			a.fileMenu(tile, l, file)
 		}
 	})
 }
@@ -382,12 +468,12 @@ const tileNameWidth = 132
 // name, extension and all, cutting from its middle what does not fit.
 // Release names have no spaces, so wrapping alone runs them over the
 // tiles beside them or ends them before the episode and extension.
-func (a *App) tileName(c *ui.Context, name string) string {
+func (a *App) tileName(name string) string {
 	if s, ok := a.tileNames[name]; ok {
 		return s
 	}
 	fits := func(r []rune) bool {
-		w, _ := c.MeasureText(0, ui.Span{Text: string(r)})
+		w := ui.ShapeText(string(r), style.Attr{}, 0).Width
 		return w <= tileNameWidth
 	}
 	// longest is the most runes, at least one, that fit of those f takes.
@@ -432,34 +518,101 @@ func (a *App) tileName(c *ui.Context, name string) string {
 
 // fileIcon shows a file's thumbnail, else a solid folder, else its kind's
 // icon in a single quiet color.
-func (a *App) fileIcon(c *ui.Context, t *ui.Theme, p *palette, f *baidu.File, size float32) {
+func (a *App) fileIcon(t *ui.Theme, p *palette, f *baidu.File, size float32) {
 	k := kindOf(f)
-	if k.hasThumb() {
-		if bmp := a.thumb(f, size); bmp != nil {
-			ui.Box(c).Size(size, size).Radius(3).Clip().Children(func() {
-				if a.previewing(f) {
-					return
-				}
-				ui.Image(c, bmp).Fill().Fit(ui.Cover).
-					Transition(ui.ElementTransition{Enter: &ui.Motion{Opacity: 0}, Animation: &motionPanel, Match: thumbMatch{f.FsID}})
-			})
-			return
-		}
-	}
 	if k == kindFolder {
-		folderGlyph(c, p, size)
+		folderGlyph(p, size)
 		return
 	}
-	ui.Box(c).Size(size, size).Center().Children(func() {
-		ui.Icon(c, icon(k.look(p).icon)).FontSize(size * 0.92).TextColor(t.TextMuted)
+	ui.Box().Style(style.Width(size), style.Height(size), style.Radius(3), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Dynamic(func() {
+			if k.hasThumb() {
+				if bmp := a.visibleThumb(f, size); bmp != nil {
+					a.thumbImage(f, bmp)
+					return
+				}
+			}
+			ui.Icon(icon(k.look(p).icon)).Style(style.FontSize(size*0.92), style.TextColor(t.TextMuted))
+		})
 	})
+}
+
+func (a *App) thumbImage(f *baidu.File, bmp *ui.Bitmap) {
+	ui.Show(func() bool { a.revision.Get(); return !a.previewing(f) }, func() {
+		ui.Image(bmp).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill), style.Enter(style.Opacity(0)), ui.Animate(&ui.Transition{Animation: motionPanel, Opacity: true, Match: thumbMatch{f.FsID}}))
+	})
+}
+
+// The netdisk's poster is cheap. Start a muted scrub preview only after
+// the user asks for one, and close the decoder when the card disappears.
+func (a *App) fileCard(name ui.Element, t *ui.Theme, f *baidu.File) {
+	ui.PreviewCard(name, func(panel ui.Element) {
+		panel.Style(style.Width(264))
+		var player *ui.VideoPlayer
+		var release func()
+		ui.OnCleanup(func() {
+			if player != nil {
+				player.Close()
+				release()
+			}
+		})
+		active := ui.NewSignal(false)
+		ui.Dynamic(func() {
+			if active.Get() && player.Err() == nil {
+				var last time.Time
+				v := ui.Video(player).Fit(ui.Contain).Style(style.Width(240), style.Height(150), style.Background(style.Hex("#111111")))
+				v.OnPointerMove(func(x, y float32) {
+					if d := player.Duration(); d > 0 && time.Since(last) > 60*time.Millisecond {
+						last = time.Now()
+						player.Seek(time.Duration(float64(d) * float64(min(max(x/240, 0), 0.999))))
+					}
+				})
+				return
+			}
+			if bmp := a.visibleThumb(f, 240); bmp != nil {
+				ui.Image(bmp).Fit(ui.Contain).Style(style.Width(240), style.Height(150))
+			}
+		})
+		if f.Thumb != "" && (a.gridView || ui.ShapeText(f.Name, style.FontSize(t.FontSize), 0).Width > name.Bounds().W) {
+			ui.Text(f.Name).Style(style.FontWeight(600))
+		}
+		ui.Text(kindLabel(f) + " · " + humanSize(f.Size)).Style(style.TextColor(t.TextMuted))
+		if kindOf(f) == kindVideo && a.stream != nil {
+			ui.Dynamic(func() {
+				if active.Get() {
+					if player.Err() != nil {
+						ui.Text("系统无法预览此视频")
+					} else {
+						ui.Text("左右移动指针预览画面")
+					}
+					return
+				}
+				ui.Button("预览视频画面").OnClick(func() {
+					if a.stream == nil {
+						return
+					}
+					u, done := a.stream.PreviewURL(f.Path, f.Size)
+					v, err := video.OpenURL(u)
+					if err != nil {
+						done()
+						a.toast("系统无法预览此视频", "error")
+						return
+					}
+					release = done
+					player = v.SetMuted(true)
+					player.Pause()
+					active.Set(true)
+				})
+			})
+		}
+	}, ui.PreviewCardOptions{Delay: 850 * time.Millisecond})
 }
 
 // folderGlyph is a folder, solid in the folder color: the one color a
 // file list shows, as it is what tells folders apart.
-func folderGlyph(c *ui.Context, p *palette, size float32) ui.Element {
+func folderGlyph(p *palette, size float32) ui.Element {
 	color := p.Folder
-	return ui.Box(c).Size(size, size).Draw(func(pt *ui.Painter, r ui.Rect) {
+	return ui.Box().Style(style.Width(size), style.Height(size)).Draw(func(pt *ui.Painter, r ui.Rect) {
 		s := r.W / 24
 		at := func(x, y float32) (float32, float32) { return r.X + x*s, r.Y + y*s }
 		var path ui.Path
@@ -512,52 +665,68 @@ func kindLabel(f *baidu.File) string {
 
 // fileMenu gives a file's row its context menu, acting on the files
 // chosen when the row is one of them, else on the row's.
-func (a *App) fileMenu(e ui.Element, l *listing, i int) {
-	f := l.files[i]
+func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
 	contextMenu(e, func(m *ui.Menu) {
 		files := []baidu.File{f}
 		if l.sel.Has(f.FsID) {
 			files = l.chosen()
 		}
 		one := len(files) == 1
-		if one && m.Item("打开").Chosen() {
-			a.open(f)
+		if one {
+			m.Item("打开").OnClick(func() {
+				a.open(f)
+				a.refresh()
+			})
 		}
 		if k := kindOf(&f); one && (k == kindVideo || k == kindAudio) {
-			if m.Item("用 mpv 播放").Chosen() {
+			m.Item("用 mpv 播放").OnClick(func() {
 				a.playInMPV(f)
-			}
+			})
 		}
 		m.Separator()
-		if m.Item("下载").Chosen() {
+		m.Item("下载").OnClick(func() {
 			a.download(files)
-		}
-		if m.Item("分享").Chosen() {
+		})
+		m.Item("分享").OnClick(func() {
 			a.share(files)
-		}
+			a.refresh()
+		})
 		m.Separator()
-		if one && m.Item("重命名").Shortcut(0, ui.KeyF2).Chosen() {
-			a.rename(l, f)
+		if one {
+			m.Item("重命名").Shortcut(0, ui.KeyF2).OnClick(func() {
+				a.rename(l, f)
+				a.refresh()
+			})
 		}
-		if m.Item("移动到…").Chosen() {
+		m.Item("移动到…").OnClick(func() {
 			a.ask(dlgMove, l.dir, files)
-		}
-		if m.Item("复制到…").Chosen() {
+			a.refresh()
+		})
+		m.Item("复制到…").OnClick(func() {
 			a.ask(dlgCopy, l.dir, files)
+			a.refresh()
+		})
+		if one {
+			m.Item("复制路径").OnClick(func() {
+				a.copy(f.Path, "已复制路径")
+				a.refresh()
+			})
 		}
-		if one && m.Item("复制路径").Chosen() {
-			a.copy(f.Path, "已复制路径")
+		if one && kindOf(&f) == kindImage {
+			m.Item("复制图片").OnClick(func() {
+				a.copyImage(f, nil)
+				a.refresh()
+			})
 		}
-		if one && kindOf(&f) == kindImage && m.Item("复制图片").Chosen() {
-			a.copyImage(f, nil)
-		}
-		if m.Item("显示详情").Shortcut(ui.Cmd, ui.KeyI).Chosen() {
+		m.Item("显示详情").Shortcut(ui.Cmd, ui.KeyI).OnClick(func() {
 			a.showInfo(l.dir, files)
-		}
+			a.refresh()
+		})
 		m.Separator()
-		if m.Item("删除").Shortcut(0, ui.KeyDelete).Chosen() {
+		m.Item("删除").Shortcut(0, ui.KeyDelete).OnClick(func() {
 			a.remove(l.dir, files)
-		}
+			a.refresh()
+		})
 	})
 }
 
@@ -568,51 +737,64 @@ func (a *App) fileMenu(e ui.Element, l *listing, i int) {
 // folds the folders above into "…" from the top down, as Finder's path
 // bar does, so the folder's own name goes last: "…" opens a menu of those
 // it folded, and only a name too long for the room alone shortens.
-func (a *App) breadcrumbs(c *ui.Context, t *ui.Theme, p *palette, dir string) {
+func (a *App) breadcrumbs(t *ui.Theme, p *palette, dir string) {
 	parts := []string{"/"}
 	if dir != "/" {
 		parts = append(parts, strings.Split(strings.TrimPrefix(dir, "/"), "/")...)
 	}
 	labels := slices.Clone(parts)
 	labels[0] = "我的文件"
-	row := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).AlignItems(ui.Center).ClipX()
-	widths := crumbWidths(c, labels)
-	room := row.Bounds().W
-	a.compact = a.foldTools(crumbsWidth(widths), room)
-	from, root := fitCrumbs(c, widths, room)
+	row := ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(1), style.Align(style.Center), style.Overflow(style.ClipX))
+	widths := crumbWidths(labels)
 	target := func(i int) string { return "/" + path.Join(parts[1:i+1]...) }
-	row.Children(func() {
-		chevron := func() { ui.Icon(c, icon("chevron-right")).FontSize(12).TextColor(p.Faint) }
-		for i := range parts {
-			if i < from && !(i == 0 && root) {
-				continue
-			}
-			if i > 0 && (i != from || root) {
-				chevron()
-			}
-			if i == from && from > 0 {
-				a.foldedCrumbs(c, t, labels, from, root, target)
-				chevron()
-			}
-			label := labels[i]
-			last := i == len(parts)-1
-			// The tip tells the whole path, as the name may be cut short.
-			tip := strings.Join(labels[:i+1], " / ")
-			crumb := ui.ButtonBase(c.Key(i)).Label(label).Tooltip(tip).PaddingX(3).Radius(4).Shrink(0).FontSize(14).
-				Transition(ui.ElementTransition{Animation: &motionPanel, Enter: &ui.Motion{X: 6, Opacity: 0}, Exit: &ui.Motion{Opacity: 0}})
-			if last {
-				crumb.FontWeight(700).Shrink(1).MinWidth(0)
-			} else {
-				crumb.FontWeight(500).TextColor(t.TextMuted)
-				if crumb.Hovered() {
-					crumb.TextColor(t.Text)
-				}
-			}
-			crumb.Children(func() { ui.Text(c, label).SingleLine() })
-			if crumb.Clicked() && !last {
-				a.router.Push(filesRoute(target(i)))
-			}
+	size := row.Size()
+	ui.Watch(size.Get, func(v, _ ui.Size) {
+		room := v.Width
+		if room <= 0 && !a.compact && ui.Untrack(a.currentDir) == dir && a.toolsWidth[0] > 0 {
+			a.folded.Set(true)
+			return
 		}
+		if next := a.foldTools(crumbsWidth(widths), room); next != a.compact && ui.Untrack(a.currentDir) == dir {
+			a.compact = next
+			a.folded.Set(next)
+		}
+	})
+	row.Children(func() {
+		type fit struct {
+			from int
+			root bool
+		}
+		ui.DynamicOn(func() fit { from, root := fitCrumbs(widths, size.Get().Width); return fit{from, root} }, func(v fit) {
+			from, root := v.from, v.root
+			chevron := func() {
+				ui.Icon(icon("chevron-right")).Style(style.FontSize(12), style.TextColor(p.Faint))
+			}
+			for i := range parts {
+				if i < from && !(i == 0 && root) {
+					continue
+				}
+				if i > 0 && (i != from || root) {
+					chevron()
+				}
+				if i == from && from > 0 {
+					a.foldedCrumbs(t, labels, from, root, target)
+					chevron()
+				}
+				label := labels[i]
+				last := i == len(parts)-1
+				// The tip tells the whole path, as the name may be cut short.
+				tip := strings.Join(labels[:i+1], " / ")
+				crumb := ui.ButtonBase().Key(i).Label(label).Tooltip(tip).Style(style.Padding(0, 3, 0, 3), style.Radius(4), style.NoShrink(true), style.FontSize(14)).
+					Style(rowEnter)
+				if last {
+					crumb.Style(style.FontWeight(700), style.Shrink(1), style.MinWidth(0))
+				} else {
+					crumb.Style(style.FontWeight(500), style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text)))
+					crumb.OnClick(func() { a.router.Push(filesRoute(target(i))) })
+				}
+				crumb.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
+			}
+		})
 	})
 }
 
@@ -638,22 +820,20 @@ func (a *App) foldTools(path, room float32) bool {
 // foldedCrumbs is the "…" standing for the folders the path folded, those
 // before from (but the top one when root keeps it out): a menu of them,
 // the nearest first, as Finder lists a folder's parents.
-func (a *App) foldedCrumbs(c *ui.Context, t *ui.Theme, labels []string, from int, root bool, target func(int) string) {
+func (a *App) foldedCrumbs(t *ui.Theme, labels []string, from int, root bool, target func(int) string) {
 	first := 0
 	if root {
 		first = 1
 	}
-	b := ui.ButtonBase(c.Key("folded")).Label("上层文件夹").Tooltip(strings.Join(labels[first:from], " / ")).
-		PaddingX(4).Radius(4).Shrink(0).FontSize(14).FontWeight(500).TextColor(t.TextMuted)
-	if b.Hovered() {
-		b.TextColor(t.Text)
-	}
-	b.Children(func() { ui.Text(c, "…") })
+	b := ui.ButtonBase().Key("folded").Label("上层文件夹").Tooltip(strings.Join(labels[first:from], " / ")).
+		Style(style.Padding(0, 4, 0, 4), style.Radius(4), style.NoShrink(true), style.FontSize(14), style.FontWeight(500), style.TextColor(t.TextMuted))
+	b.Style(style.Hover(style.TextColor(t.Text)))
+	b.Children(func() { ui.Text("…") })
 	menuButton(b, func(m *ui.Menu) {
 		for i := from - 1; i >= first; i-- {
-			if m.Item(labels[i]).Chosen() {
+			m.Item(labels[i]).OnClick(func() {
 				a.router.Push(filesRoute(target(i)))
-			}
+			})
 		}
 	})
 }
@@ -662,7 +842,7 @@ func (a *App) foldedCrumbs(c *ui.Context, t *ui.Theme, labels []string, from int
 const crumbChevron = 13
 
 // crumbWidths measures the crumbs of a path, each with its padding.
-func crumbWidths(c *ui.Context, labels []string) []float32 {
+func crumbWidths(labels []string) []float32 {
 	const pad = 6
 	widths := make([]float32, len(labels))
 	for i, l := range labels {
@@ -670,7 +850,7 @@ func crumbWidths(c *ui.Context, labels []string) []float32 {
 		if i == len(labels)-1 {
 			weight = 700
 		}
-		w, _ := c.MeasureText(0, ui.Span{Text: l, Size: 14, Weight: weight})
+		w := ui.ShapeText(l, style.Of(style.FontSize(14), style.FontWeight(style.Weight(weight))), 0).Width
 		widths[i] = w + pad
 	}
 	return widths
@@ -691,12 +871,12 @@ func crumbsWidth(widths []float32) float32 {
 // with root the top one kept before the "…". It folds from the top down,
 // keeping the top while it can, and at worst shows "…" and the last, which
 // then shortens. No room yet (the first frame) shows them all.
-func fitCrumbs(c *ui.Context, widths []float32, room float32) (from int, root bool) {
+func fitCrumbs(widths []float32, room float32) (from int, root bool) {
 	if room <= 0 {
 		return 0, true
 	}
 	const chevron = crumbChevron
-	ellipsis, _ := c.MeasureText(0, ui.Span{Text: "…", Size: 14, Weight: 500})
+	ellipsis := ui.ShapeText("…", style.Of(style.FontSize(14), style.FontWeight(500)), 0).Width
 	ellipsis += 8 + chevron
 	tail := func(i int) float32 { return crumbsWidth(widths[i:]) }
 	last := len(widths) - 1
@@ -718,39 +898,42 @@ func fitCrumbs(c *ui.Context, widths []float32, room float32) (from int, root bo
 }
 
 // filesToolbar is the title bar's controls while browsing.
-func (a *App) filesToolbar(c *ui.Context, t *ui.Theme, p *palette, dir string) {
-	ui.Row(c).Gap(0).Children(func() {
-		if iconButton(c, t, p, "chevron-left", "后退").Disabled(!a.router.CanGoBack()).Clicked() {
+func (a *App) filesToolbar(t *ui.Theme, p *palette, dir string) {
+	ui.Row().Style(style.Gap(0)).Children(func() {
+		iconButton(t, p, "chevron-left", "后退").Disabled(func() bool { return !a.router.CanGoBack() }).OnClick(func() {
 			a.router.Back()
-		}
-		if iconButton(c, t, p, "chevron-right", "前进").Disabled(!a.router.CanGoForward()).Clicked() {
+		})
+		iconButton(t, p, "chevron-right", "前进").Disabled(func() bool { return !a.router.CanGoForward() }).OnClick(func() {
 			a.router.Forward()
-		}
+		})
 	})
-	a.breadcrumbs(c, t, p, dir)
-	a.searchField(c, t, p)
-	if a.gridView {
-		a.sortMenu(c, t, p)
-	}
+	a.breadcrumbs(t, p, dir)
+	a.searchField(t, p)
+	ui.Show(func() bool { a.revision.Get(); return a.gridView }, func() { a.sortMenu(t, p) })
 	// Those that fold, together so that their width, open and folded,
 	// tells foldTools what opening them takes from the path.
-	tools := ui.Row(c.Key("folding-tools")).Gap(8).AlignItems(ui.Center).Shrink(0)
-	if w := tools.Bounds().W; w > 0 {
-		folded := 0
-		if a.toolsFolded {
-			folded = 1
-		}
-		a.toolsWidth[folded] = w
-	}
-	a.toolsFolded = a.compact
-	tools.Children(func() {
-		a.viewSwitch(c, t, p)
-		if toolButton(c, t, p, "refresh-cw", "刷新").Clicked() {
-			a.reload(dir)
-		}
-		if up := pillOf(c, t, p, "upload", "上传", true, a.compact); up.Clicked() {
-			a.pickUpload(dir, up.Bounds())
-		}
+	ui.DynamicOn(a.folded.Get, func(folded bool) {
+		tools := ui.Row().Key("folding-tools").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true))
+		a.compact = folded
+		a.toolsFolded = folded
+		ui.Effect(func() {
+			if w := tools.Size().Get().Width; w > 0 {
+				if folded {
+					a.toolsWidth[1] = w
+				} else {
+					a.toolsWidth[0] = w
+				}
+			}
+		})
+		tools.Children(func() {
+			ui.DynamicOn(func() bool { a.revision.Get(); return a.gridView }, func(bool) { a.viewSwitch(t, p) })
+			toolButton(t, p, "info", "显示详情栏").OnClick(a.toggleInspector)
+			toolButton(t, p, "refresh-cw", "刷新").OnClick(func() {
+				a.reload(dir)
+			})
+			up := pillOf(t, p, "upload", "上传", true, a.compact)
+			up.OnClick(func() { a.pickUpload(dir, up.Bounds()) })
+		})
 	})
 }
 
@@ -759,39 +942,44 @@ var sortOrders = []struct{ by, label string }{{"name", "名称"}, {"size", "大�
 
 // sortMenu is the grid's button choosing the order, which the list
 // chooses by its columns: what to sort by, then which way.
-func (a *App) sortMenu(c *ui.Context, t *ui.Theme, p *palette) {
-	menuButton(toolButton(c, t, p, "arrow-down-wide-narrow", "排序方式"), func(m *ui.Menu) {
+func (a *App) sortMenu(t *ui.Theme, p *palette) {
+	menuButton(toolButton(t, p, "arrow-down-wide-narrow", "排序方式"), func(m *ui.Menu) {
 		for _, o := range sortOrders {
-			if m.Item(o.label).Radio(a.order.By == o.by).Chosen() && a.order.By != o.by {
-				a.order = baidu.Order{By: o.by, Desc: o.by != "name"}
-			}
+			m.Item(o.label).Radio(a.order.By == o.by).OnClick(func() {
+				if a.order.By != o.by {
+					a.order = baidu.Order{By: o.by, Desc: o.by != "name"}
+					a.refresh()
+				}
+			})
 		}
 		m.Separator()
-		if m.Item("升序").Radio(!a.order.Desc).Chosen() {
+		m.Item("升序").Radio(!a.order.Desc).OnClick(func() {
 			a.order.Desc = false
-		}
-		if m.Item("降序").Radio(a.order.Desc).Chosen() {
+			a.refresh()
+		})
+		m.Item("降序").Radio(a.order.Desc).OnClick(func() {
 			a.order.Desc = true
-		}
+			a.refresh()
+		})
 	})
 }
 
 // viewSwitch toggles between the list and the grid.
-func (a *App) viewSwitch(c *ui.Context, t *ui.Theme, p *palette) {
+func (a *App) viewSwitch(t *ui.Theme, p *palette) {
 	chosen := 0
 	if a.gridView {
 		chosen = 1
 	}
 	labels, icons := []string{"列表", "网格"}, []string{"list", "layout-grid"}
+	change := func() { a.gridView = chosen == 1; a.refresh() }
 	if a.compact {
-		popUp(c, t, p, &chosen, labels, icons).Label("视图")
+		popUp(t, p, &chosen, labels, icons, change).Label("视图")
 	} else {
-		segmentedOf(c, t, p, &chosen, 2, func(i int, s ui.Element) {
-			s.Width(34).Label(labels[i])
-			s.Children(func() { ui.Icon(c, icon(icons[i])).FontSize(14) })
-		}).Label("视图")
+		segmentedOf(t, p, &chosen, 2, func(i int, s ui.Element) {
+			s.Style(style.Width(34)).Label(labels[i])
+			s.Children(func() { ui.Icon(icon(icons[i])).Style(style.FontSize(14)) })
+		}, change).Label("视图")
 	}
-	a.gridView = chosen == 1
 }
 
 // previewing reports whether the preview shows f.

@@ -1,10 +1,15 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"path"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -18,8 +23,7 @@ type searchState struct {
 	more    bool // there were more results than it read
 	loading bool
 	err     string
-	list    ui.ListState
-	scope   int // what the scope switch shows: the whole netdisk, or the folder
+	serial  uint64
 }
 
 // search starts in the current folder or keeps the scope of the current search.
@@ -27,6 +31,7 @@ func (a *App) search(q string) {
 	if q == "" {
 		return
 	}
+	a.rememberSearch(q)
 	v := url.Values{"q": {q}}
 	if dir := a.currentDir(); dir != "" && dir != "/" {
 		v.Set("from", dir)
@@ -40,21 +45,37 @@ func (a *App) search(q string) {
 	}
 	a.found.query = "" // searched again, even for the same words
 	a.router.Push("/search?" + v.Encode())
+	a.refresh()
 }
 
-func (a *App) searchPage(c *ui.Context, t *ui.Theme, p *palette, q string) {
+func (a *App) searchPage(t *ui.Theme, p *palette) {
+	type params struct{ q, from, in string }
+	ui.DynamicOn(func() params {
+		if a.router.Path() != "/search" {
+			return params{}
+		}
+		return params{a.router.Query("q"), a.router.Query("from"), a.router.Query("in")}
+	}, func(v params) {
+		if v.q != "" {
+			a.searchResults(t, p, v.q, v.from, v.in)
+		}
+	})
+}
+func (a *App) searchResults(t *ui.Theme, p *palette, q, from, in string) {
+	c := ui.Current()
 	s := &a.found
-	from, in := a.router.Query("from"), a.router.Query("in")
 	if in == "" {
 		in = "/"
 	}
 	if (s.query != q || s.in != in) && a.sess != nil {
 		s.query, s.in, s.results, s.more, s.loading, s.err = q, in, nil, false, true, ""
-		client := a.sess.client
+		s.serial++
+		id, session := s.serial, a.sess
+		client := session.client
 		go func() {
 			res, more, err := client.Search(context.Background(), in, q)
 			a.update(func() {
-				if s.query != q || s.in != in {
+				if s.serial != id || session != a.sess || s.query != q || s.in != in {
 					return
 				}
 				s.loading = false
@@ -68,139 +89,166 @@ func (a *App) searchPage(c *ui.Context, t *ui.Theme, p *palette, q string) {
 		}()
 	}
 	if from != "" {
-		s.scope = 0
+		initial := 0
 		if in != "/" {
-			s.scope = 1
+			initial = 1
 		}
-		was := s.scope
-		ui.Row(c).Padding(8, 10, 0).Children(func() {
-			segmented(c, t, p, &s.scope, "整个网盘", "「"+dirLabel(from)+"」").Width(260)
-		})
-		if s.scope != was {
+		scope := ui.NewSignal(initial)
+		ui.Row().Style(style.Padding(8, 10, 0, 10)).Children(func() { segmented(t, p, scope, "整个网盘", "「"+dirLabel(from)+"」").Style(style.Width(260)) })
+		ui.Watch(scope.Get, func(i, _ int) {
+			if i == initial {
+				return
+			}
 			v := url.Values{"q": {q}, "from": {from}}
-			if s.scope == 1 {
+			if i == 1 {
 				v.Set("in", from)
 			}
 			a.router.Replace("/search?" + v.Encode())
-		}
+		})
 	}
-	ui.Column(c).Grow(1).Children(func() {
-		switch {
-		case s.loading:
-			skeletonRows(c, t, p)
-		case s.err != "":
-			emptyState(c, t, p, "triangle-alert", "搜索失败", s.err, nil)
-		case len(s.results) == 0:
-			emptyState(c, t, p, "search", "没有找到「"+q+"」", "换个关键词试试", nil)
-		default:
-			now := c.Now()
-			list := ui.List(c, &s.list, len(s.results), func(i int) {
-				f := s.results[i]
-				row := stripe(ui.Row(c.Key(f.FsID)).Height(44).PaddingX(10).Gap(10).AlignItems(ui.Center), p, i)
-				row.Children(func() {
-					a.fileIcon(c, t, p, &f, 28)
-					ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
-						wholeOnHover(ui.RichText(c, highlight(f.Name, q, t)...).SingleLine(), f.Name)
-						wholeOnHover(ui.Text(c, path.Dir(f.Path)).FontSize(11).TextColor(t.TextMuted).SingleLine().TruncateStart(), path.Dir(f.Path))
+	ui.DynamicOn(func() bool { a.revision.Get(); return s.loading }, func(bool) {
+		ui.Column().Style(style.Grow(1)).Children(func() {
+			switch {
+			case s.loading:
+				skeletonRows(t, p)
+			case s.err != "":
+				emptyState(t, p, "triangle-alert", "搜索失败", s.err, nil)
+			case len(s.results) == 0:
+				emptyState(t, p, "search", "没有找到「"+q+"」", "换个关键词试试", nil)
+			default:
+				now := c.Now()
+				list := ui.List(s.results, func(f baidu.File) int64 { return f.FsID }, func(f baidu.File, r ui.ListRow) {
+					i := r.Index()
+					row := stripe(ui.Row().Key(f.FsID).Style(style.Height(44), style.Padding(0, 10, 0, 10), style.Gap(10), style.Align(style.Center)), p, i)
+					row.Children(func() {
+						a.fileIcon(t, p, &f, 28)
+						ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
+							wholeOnHover(ui.Text(f.Name).Style(style.SingleLine(true)).HighlightText(&ui.TextHighlight{Terms: func() []string { return []string{q} }, Color: t.Accent.Alpha(0.25)}), f.Name)
+							wholeOnHover(ui.Text(path.Dir(f.Path)).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true)).TruncateStart(), path.Dir(f.Path))
+						})
+						if !f.IsDir {
+							figure(humanSize(f.Size)).Style(style.Width(90), style.TextAlign(style.End), style.TextColor(t.TextMuted))
+						}
+						figure(humanTime(f.Mtime, now)).Style(style.Width(140), style.TextAlign(style.End), style.TextColor(t.TextMuted))
 					})
-					if !f.IsDir {
-						figure(c, humanSize(f.Size)).Width(90).TextAlign(ui.End).TextColor(t.TextMuted)
-					}
-					figure(c, humanTime(f.Mtime, now)).Width(140).TextAlign(ui.End).TextColor(t.TextMuted)
+					contextMenu(row, func(m *ui.Menu) {
+						m.Item("打开").OnClick(func() {
+							a.open(f)
+						})
+						m.Item("在所在文件夹中显示").OnClick(func() {
+							a.router.Push(filesRoute(path.Dir(f.Path)))
+						})
+						m.Item("显示详情").OnClick(func() {
+							a.showInfo(path.Dir(f.Path), []baidu.File{f})
+						})
+						m.Separator()
+						m.Item("复制路径").OnClick(func() {
+							a.copy(f.Path, "已复制路径")
+						})
+						if kindOf(&f) == kindImage {
+							m.Item("复制图片").OnClick(func() { a.copyImage(f, nil) })
+						}
+					})
 				})
-				if row.DoubleClicked() {
-					a.open(f)
-				}
-				contextMenu(row, func(m *ui.Menu) {
-					if m.Item("打开").Chosen() {
-						a.open(f)
-					}
-					if m.Item("在所在文件夹中显示").Chosen() {
-						a.router.Push(filesRoute(path.Dir(f.Path)))
-					}
-					if m.Item("显示详情").Chosen() {
-						a.showInfo(path.Dir(f.Path), []baidu.File{f})
-					}
-					m.Separator()
-					if m.Item("复制路径").Chosen() {
-						a.copy(f.Path, "已复制路径")
-					}
-					if kindOf(&f) == kindImage && m.Item("复制图片").Chosen() {
-						a.copyImage(f, nil)
-					}
-				})
-			})
-			list.Grow(1).Padding(4, 10, 20)
-		}
+				list.OnActivate(a.open).Style(style.Grow(1), style.Padding(4, 10, 20, 10))
+			}
+		})
 	})
 }
 
-// highlight marks where q is in name.
-func highlight(name, q string, t *ui.Theme) []ui.Span {
-	i := indexFold(name, q)
-	if i < 0 || q == "" {
-		return []ui.Span{{Text: name}}
+// Only show suggestions belonging to the active account.
+func (a *App) searchHistory() []string {
+	if a.sess == nil || a.sess.user == nil || a.sess.user.UK == 0 || a.sess.user.UK != a.settings.SearchUK {
+		return nil
 	}
-	return []ui.Span{
-		{Text: name[:i]},
-		{Text: name[i : i+len(q)], Weight: 650, Color: t.Accent},
-		{Text: name[i+len(q):]},
+	return a.settings.SearchHistory
+}
+
+func (a *App) rememberSearch(q string) {
+	if a.sess == nil || a.sess.user == nil || a.sess.user.UK == 0 || len(q) > 512 {
+		return
 	}
+	history := []string{q}
+	for _, prev := range a.searchHistory() {
+		if !strings.EqualFold(prev, q) {
+			history = append(history, prev)
+		}
+		if len(history) >= 10 {
+			break
+		}
+	}
+	a.settings.SearchUK = a.sess.user.UK
+	a.settings.SearchHistory = history
+	if !a.fake {
+		a.settings.save()
+	}
+}
+
+func (a *App) suggestions() []string {
+	words := slices.Clone(a.searchHistory())
+	var recent []*listing
+	for _, l := range a.listings {
+		if l.dir != "/" && l.loaded {
+			recent = append(recent, l)
+		}
+	}
+	slices.SortFunc(recent, func(l, r *listing) int { return cmp.Compare(r.used, l.used) })
+	for _, l := range recent[:min(len(recent), 5)] {
+		name := path.Base(l.dir)
+		if !slices.Contains(words, name) {
+			words = append(words, name)
+		}
+	}
+	return words
 }
 
 // searchWidth and searchFolded are how wide the search field is closed,
 // in a wide title bar and folded into a button.
 const searchWidth, searchFolded = 170, 28
 
-// searchField searches the netdisk for what is typed, growing as it takes
-// the focus. It is built of a bare text input, not ui.SearchField, so that
-// Cmd-F can put the cursor in it.
-
-func (a *App) searchField(c *ui.Context, t *ui.Theme, p *palette) {
-	f := ui.Row(c.Key("search")).Height(28).Radius(14).PaddingStart(9).PaddingEnd(5).Gap(5).AlignItems(ui.Center).Background(p.Control)
-	var in ui.Element
-	f.Children(func() {
-		ui.Icon(c, icon("search")).FontSize(13).TextColor(t.TextMuted)
-		in = ui.TextInputBase(c, &a.query).Bind(&a.searchInput).Label("搜索网盘").Placeholder("搜索").Grow(1).MinWidth(0)
-		if a.query != "" {
-			x := ui.ButtonBase(c).Label("清除").Size(16, 16).Radius(8).Center().Background(t.TextMuted.Alpha(0.5)).TextColor(t.Background)
-			x.Children(func() { ui.Icon(c, icon("x")).FontSize(10) })
-			if x.Clicked() {
-				a.query = ""
-				in.Focus()
-			}
+// The same field stays mounted when folded so Cmd-F can focus it.
+func (a *App) searchField(t *ui.Theme, p *palette) {
+	value := ui.NewSignal(a.query)
+	in := ui.Autocomplete(value, func() []string { a.revision.Get(); return a.suggestions() }, ui.AutocompleteOptions{OpenOnClick: true})
+	in.Label("搜索网盘")
+	open := ui.NewMemo(func() bool { return value.Get() != "" || in.Focused() })
+	fold := func() bool { return a.currentDir() != "" && a.folded.Get() && !open.Get() }
+	in.Placeholder(func() string {
+		if fold() {
+			return ""
 		}
+		return "搜索"
 	})
-	// In a narrow title bar it folds into a round button, as Finder's
-	// does, which opens it, leaving the room to the path.
-	w := float32(searchWidth)
-	a.searchOpen = in.Focused() || a.query != ""
-	if a.searchOpen {
-		w = 240
-	} else if a.compact {
-		w = searchFolded
-		f.Tooltip("搜索")
-		if f.Hovered() {
-			f.Background(t.SurfaceHover)
+	ui.Effect(func() { a.query = value.Get(); a.searchOpen = open.Get() })
+	in.OnSubmit(func() { a.search(value.Peek()) })
+	in.OnShortcut(0, ui.KeyEscape, func() { value.Set("") })
+	in.Style(style.MinWidth(0), style.Height(28), style.Radius(14), style.Padding(4, 0, 4, 26), style.PaddingEnd(func() float32 {
+		if fold() {
+			return 0
 		}
-		if f.Clicked() {
-			in.Focus()
+		return 24
+	}), style.BorderWidth(0), style.NoShrink(true), style.Background(p.Control), style.Hover(style.Background(t.SurfaceHover)), style.Width(func() float32 {
+		if open.Get() {
+			if a.folded.Get() && a.currentDir() != "" {
+				return 130
+			}
+			return 240
 		}
-	}
-	f.Width(f.AnimateTo("w", w, motionPanel))
-	if in.Focused() && in.Shortcut(0, ui.KeyEscape) {
-		a.query = ""
-	}
-	// Cmd-F selects the previous query so typing replaces it.
-	if a.finding {
-		a.searchInput.SelectAll(c)
-		a.finding = false
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyF) {
-		a.finding = true
-		c.Invalidate()
-	}
-	if in.Submitted() {
-		a.search(a.query)
-	}
+		if fold() {
+			return searchFolded
+		}
+		return searchWidth
+	}), ui.Animate(&ui.Transition{Animation: motionPanel, Width: true}))
+	in.Children(func() {
+		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(8), style.Justify(style.Center)).PassThrough(true).Children(func() {
+			ui.Icon(icon("search")).Style(style.FontSize(13), style.TextColor(t.TextMuted))
+		})
+		ui.Show(func() bool { return value.Get() != "" }, func() {
+			ui.ButtonBase().Label("清除").Style(style.Position(style.Absolute), style.Right(6), style.Top(6), style.Width(16), style.Height(16), style.Radius(8), style.Align(style.Center), style.Justify(style.Center), style.Background(t.TextMuted.Alpha(0.5)), style.TextColor(t.Background)).OnClick(func() { value.Set(""); in.Focus() }).Children(func() { ui.Icon(icon("x")).Style(style.FontSize(10)) })
+		})
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+		in.Focus()
+		in.SetTextSelection(0, utf8.RuneCountInString(value.Peek()))
+	})
 }

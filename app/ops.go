@@ -4,6 +4,7 @@ import (
 	"context"
 	"path"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -50,6 +51,7 @@ func (l *listing) chosen() []baidu.File {
 }
 
 func (a *App) ask(kind dialogKind, dir string, files []baidu.File) {
+	defer a.refresh()
 	a.dlg = dialog{kind: kind, open: true, dir: dir, files: files}
 	switch kind {
 	case dlgMove, dlgCopy:
@@ -65,6 +67,7 @@ func (a *App) run(op func(ctx context.Context, c *baidu.Client) error, dirs []st
 		return
 	}
 	a.dlg.busy, a.dlg.err = true, ""
+	a.refresh()
 	go func() {
 		err := op(context.Background(), s.client)
 		a.update(func() {
@@ -145,38 +148,45 @@ func (a *App) remove(dir string, files []baidu.File) {
 }
 
 // dialogs builds the dialog open, if any.
-func (a *App) dialogs(c *ui.Context, t *ui.Theme, p *palette) {
+func (a *App) dialogs(t *ui.Theme, p *palette) {
 	d := &a.dlg
-	if d.kind == dlgNone {
+	if !d.open || d.kind == dlgNone {
 		return
 	}
-	open := d.open
-	ui.DialogBase(c, &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(p.Scrim)
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if shown {
+			return
+		}
+		if d.busy {
+			open.Set(true)
+			return
+		}
+		d.open = false
+		a.refresh()
+	})
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(p.Scrim))
 		width := float32(420)
 		if d.kind == dlgSaveLink {
 			width = 480
 		}
-		panel.Width(width).Padding(20).Gap(14).Radius(14).Background(p.Card).Border(1, p.Hairline).
-			Shadow(0, 16, 40, -12, p.Shadow).Transition(popIn)
+		panel.Style(style.Width(width), style.Padding(20), style.Gap(14), style.Radius(14), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{Y: 16, Blur: 40, Spread: -12, Color: p.Shadow}), popIn)
 		switch d.kind {
 		case dlgMove, dlgCopy:
-			a.pickerDialog(c, t, p)
+			a.pickerDialog(t, p)
 		case dlgShare:
-			a.shareDialog(c, t, p)
+			a.shareDialog(t, p)
 		case dlgSaveLink:
-			a.saveLinkDialog(c, t, p)
+			a.saveLinkDialog(t, p)
 		case dlgOffline:
-			a.offlineDialog(c, t, p)
+			a.offlineDialog(t, p)
 		case dlgInfo:
-			a.infoDialog(c, t, p)
+			a.infoDialog(t, p)
 		case dlgConflict:
-			a.conflictDialog(c, t, p)
+			a.conflictDialog(t, p)
 		}
 	})
-	if open && !d.open && d.busy {
-		d.open = true // keep it while the netdisk works
-	}
 }
 
 func dirLabel(dir string) string {
@@ -186,170 +196,149 @@ func dirLabel(dir string) string {
 	return path.Base(dir)
 }
 
-func dialogTitle(c *ui.Context, t *ui.Theme, title, detail string) {
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Text(c, title).FontSize(15).FontWeight(600)
+func dialogTitle(t *ui.Theme, title, detail string) {
+	ui.Column().Style(style.Gap(4)).Children(func() {
+		ui.Text(title).Style(style.FontSize(15), style.FontWeight(600))
 		if detail != "" {
-			ui.Text(c, detail).TextColor(t.TextMuted).SingleLine()
+			ui.Text(detail).Style(style.TextColor(t.TextMuted), style.SingleLine(true))
 		}
 	})
 }
 
-// dialogButtons are the dialog's buttons, the main one last; it reports
-// whether the main one was pressed.
-func (a *App) dialogButtons(c *ui.Context, t *ui.Theme, p *palette, label string, danger, disabled bool) bool {
-	d := &a.dlg
-	if d.err != "" {
-		ui.Text(c, d.err).TextColor(t.Danger).Transition(rowEnter)
-	}
-	pressed := false
-	ui.Row(c).Gap(8).Justify(ui.End).Margin(4, 0, 0).Children(func() {
-		if pill(c, t, p, "", "取消", false).Disabled(d.busy).Clicked() {
-			d.open = false
+func (a *App) dialogError(t *ui.Theme) {
+	ui.DynamicOn(func() string { a.revision.Get(); return a.dlg.err }, func(err string) {
+		if err != "" {
+			ui.Text(err).Style(style.TextColor(t.Danger), rowEnter)
 		}
-		b := pill(c, t, p, "", label, true).Disabled(disabled || d.busy)
-		if d.kind == dlgMove || d.kind == dlgCopy || d.kind == dlgShare {
-			b.AutoFocus() // Enter presses it
-		}
-		if danger {
-			b.Background(t.Danger).TextColor(ui.Hex("#ffffff"))
-		}
-		if d.busy {
-			b.Children(func() { ui.Spinner(c).TextColor(t.AccentText) })
-		}
-		pressed = b.Clicked()
 	})
-	return pressed
 }
 
-// fileActions handles the browser's keys on the files chosen.
-func (a *App) fileActions(c *ui.Context, l *listing) {
-	if a.dlg.open || a.pv != nil || a.renaming != nil || a.creating != nil {
-		return
-	}
-	files := l.chosen()
-	if l.dir != "/" && (c.Shortcut(ui.Alt, ui.KeyUp) || c.Shortcut(ui.Cmd, ui.KeyUp)) {
-		a.router.Push(filesRoute(path.Dir(l.dir)))
-	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
-		a.newFolder(l, l.makerAt)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyR) {
-		a.reload(l.dir)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyV) {
-		if text := c.ReadClipboard(); len(text) < 4096 {
-			if _, _, ok := baidu.ParseShareLink(text); ok {
-				a.openLink(text, false)
-			}
+func (a *App) dialogBusy() bool { a.revision.Get(); return a.dlg.busy }
+
+func (a *App) cancelDialog() {
+	a.dlg.open = false
+	a.refresh()
+}
+
+// dialogButtons keeps the field and the main button mounted as validation
+// changes, so typing never loses focus.
+func (a *App) dialogButtons(t *ui.Theme, p *palette, label string, disabled func() bool, submit func()) {
+	a.dialogError(t)
+	ui.Row().Style(style.Gap(8), style.Justify(style.End), style.MarginTop(4)).Children(func() {
+		pill(t, p, "", "取消", false).Disabled(a.dialogBusy).OnClick(a.cancelDialog)
+		b := pill(t, p, "", label, true).Disabled(func() bool { return a.dialogBusy() || disabled() })
+		if a.dlg.kind == dlgMove || a.dlg.kind == dlgCopy || a.dlg.kind == dlgShare {
+			b.AutoFocus()
 		}
-	}
-	if c.Shortcut(ui.Cmd, ui.Key1) {
-		a.gridView = false
-	}
-	if c.Shortcut(ui.Cmd, ui.Key2) {
-		a.gridView = true
-	}
-	if len(files) == 0 {
-		return
-	}
-	// Space looks at the file chosen, as Quick Look does; Cmd-Down opens
-	// it, a folder too.
-	if len(files) == 1 && !files[0].IsDir && c.Shortcut(0, ui.KeySpace) {
-		a.open(files[0])
-	}
-	if len(files) == 1 && c.Shortcut(ui.Cmd, ui.KeyDown) {
-		a.open(files[0])
-	}
-	if c.Shortcut(0, ui.KeyF2) && len(files) == 1 {
-		a.rename(l, files[0])
-	}
-	if c.Shortcut(0, ui.KeyDelete) || c.Shortcut(ui.Cmd, ui.KeyBackspace) {
-		a.remove(l.dir, files)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyI) {
-		a.showInfo(l.dir, files)
-	}
-	if c.Shortcut(0, ui.KeyEscape) {
-		l.sel.Clear()
-	}
+		b.Children(func() {
+			ui.Show(a.dialogBusy, func() {
+				ui.Spinner().Style(style.TextColor(t.AccentText))
+			})
+		})
+		b.OnClick(submit)
+	})
 }
 
-// selBarLabels is the page's width under which the selection bar's
-// actions drop their labels and keep only their icons.
-const selBarLabels = 660
-
-// selectionBar floats over the browser while files are chosen, with what
-// can be done to them. On a page narrower than selBarLabels (last frame's
-// width) the actions show only their icons, so the bar never squeezes the
-// count into a column. The labels fold away and open out over motionPanel
-// through an animated value, not a Transition: they change as the window
-// resizes, and MyGo skips layout transitions on those frames.
-func (a *App) selectionBar(c *ui.Context, t *ui.Theme, p *palette, l *listing, width float32) {
-	files := l.chosen()
-	if len(files) == 0 {
-		return
-	}
-	labels := width == 0 || width >= selBarLabels
-	bar := ui.Row(c).Key("selbar").Absolute().Bottom(40).Attach(ui.AnchorBottom, ui.AnchorBottom).
-		Padding(4, 4, 4, 14).Gap(2).Radius(12).AlignItems(ui.Center).
-		Background(p.Card).Border(1, p.Hairline).Shadow(0, 8, 24, -10, p.Shadow).
-		Transition(ui.ElementTransition{Animation: &motionFade, Enter: &ui.Motion{Y: 8, Opacity: 0}, Exit: &ui.Motion{Opacity: 0}})
-	shown := bar.AnimateTo("labels", map[bool]float32{true: 1, false: 0}[labels], motionPanel)
-	bar.Children(func() {
-		ui.Text(c, "已选 "+itoa(len(files))+" 项").FontWeight(500).Margin(0, 10, 0, 0).FontFeatures("tnum").
-			SingleLine().Shrink(0).ContentTransition(ui.ContentTransition{Numeric: true})
-		button := func(ic, label string) ui.Element {
-			b := ui.ButtonBase(c).Label(label).Height(28).PaddingX(7 + 3*shown).Radius(7).Gap(6 * shown).AlignItems(ui.Center).Shrink(0)
-			if !labels {
-				b.Tooltip(label)
+// fileActions registers the page's keys once. Look up the selection at
+// the time of the shortcut, even when a row was just chosen.
+func (a *App) fileActions(l *listing) {
+	c := ui.Current()
+	ui.Show(func() bool {
+		a.revision.Get()
+		return !a.dlg.open && a.pv == nil && a.renaming == nil && a.creating == nil && a.currentDir() == l.dir
+	}, func() {
+		if l.dir != "/" {
+			up := func() { a.router.Push(filesRoute(path.Dir(l.dir))) }
+			ui.Shortcut(ui.Alt, ui.KeyUp, up)
+			ui.Shortcut(ui.Cmd, ui.KeyUp, up)
+		}
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, func() { a.newFolder(l, l.makerAt); a.refresh() })
+		ui.Shortcut(ui.Cmd, ui.KeyR, func() { a.reload(l.dir) })
+		ui.Shortcut(ui.Cmd, ui.KeyV, func() {
+			if text := c.Clipboard().Text(); len(text) < 4096 {
+				if _, _, ok := baidu.ParseShareLink(text); ok {
+					a.openLink(text, false)
+				}
 			}
-			b.Children(func() {
-				ui.Icon(c, icon(ic)).FontSize(15)
-				if shown > 0 {
-					w, _ := c.MeasureText(0, ui.Span{Text: label})
-					ui.Box(c).Width(w * shown).Shrink(0).Clip().Opacity(shown).Children(func() {
-						ui.Text(c, label).SingleLine().Width(w).Shrink(0)
-					})
+		})
+		ui.Shortcut(ui.Cmd, ui.Key1, func() { a.gridView = false; a.refresh() })
+		ui.Shortcut(ui.Cmd, ui.Key2, func() { a.gridView = true; a.refresh() })
+		ui.Show(func() bool { return l.sel.Len() > 0 }, func() {
+			ui.Shortcut(0, ui.KeySpace, func() {
+				if files := l.chosen(); len(files) == 1 && !files[0].IsDir {
+					a.open(files[0])
+					a.refresh()
 				}
 			})
-			return b
-		}
-		action := func(ic, label string) bool {
-			b := button(ic, label)
-			if b.Hovered() {
-				b.Background(p.Hover)
+			ui.Shortcut(ui.Cmd, ui.KeyDown, func() {
+				if files := l.chosen(); len(files) == 1 {
+					a.open(files[0])
+					a.refresh()
+				}
+			})
+			ui.Shortcut(0, ui.KeyF2, func() {
+				if files := l.chosen(); len(files) == 1 {
+					a.rename(l, files[0])
+					a.refresh()
+				}
+			})
+			remove := func() { a.remove(l.dir, l.chosen()); a.refresh() }
+			ui.Shortcut(0, ui.KeyDelete, remove)
+			ui.Shortcut(ui.Cmd, ui.KeyBackspace, remove)
+			ui.Shortcut(ui.Cmd, ui.KeyI, func() { a.showInfo(l.dir, l.chosen()) })
+			ui.Shortcut(0, ui.KeyEscape, func() { l.sel.Clear() })
+		})
+	})
+}
+
+// On narrow pages the selection bar keeps only the icons. Animate the
+// space for each label explicitly, including during a window resize.
+const selBarLabels = 660
+
+func (a *App) selectionBar(t *ui.Theme, p *palette, l *listing, page ui.Element) {
+	size := page.Size()
+	ui.Show(func() bool { return l.sel.Len() > 0 }, func() {
+		labels := func() bool { w := size.Get().Width; return w == 0 || w >= selBarLabels }
+		shown := ui.AnimateTo(func() float32 {
+			if labels() {
+				return 1
 			}
-			return b.Clicked()
-		}
-		if action("download", "下载") {
-			a.download(files)
-		}
-		if action("share-2", "分享") {
-			a.share(files)
-		}
-		if action("move", "移动") {
-			a.ask(dlgMove, l.dir, files)
-		}
-		if action("copy", "复制") {
-			a.ask(dlgCopy, l.dir, files)
-		}
-		if len(files) == 1 && action("pencil", "重命名") {
-			a.rename(l, files[0])
-		}
-		if action("info", "详情") {
-			a.showInfo(l.dir, files)
-		}
-		del := button("trash-2", "删除").TextColor(t.Danger)
-		if del.Hovered() {
-			del.Background(t.Danger.Alpha(0.1))
-		}
-		if del.Clicked() {
-			a.remove(l.dir, files)
-		}
-		ui.Divider(c).Height(20).Margin(0, 4)
-		if iconButton(c, t, p, "x", "取消选择").Clicked() {
-			l.sel.Clear()
-		}
+			return 0
+		}, ui.Animation{Duration: motionPanel.Duration, Ease: ui.EaseInOut})
+		bar := ui.Row().Key("selbar").Style(style.Position(style.Absolute), style.Bottom(40), style.Attach(style.AnchorBottom, style.AnchorBottom), style.Padding(4, 4, 4, 14), style.Gap(2), style.Radius(12), style.Align(style.Center), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Spread: -10, Color: p.Shadow}), style.Enter(style.Y(8), style.Opacity(0)), style.Exit(style.Opacity(0)), ui.Animate(&ui.Transition{Animation: motionFade}))
+		bar.Children(func() {
+			ui.Text(func() string { return "已选 " + itoa(l.sel.Len()) + " 项" }).Style(style.FontWeight(500), style.MarginRight(10), style.FontFeatures("tnum"), style.SingleLine(true), style.NoShrink(true)).ContentTransition(ui.ContentTransition{Numeric: true})
+			action := func(ic, label string, run func([]baidu.File)) ui.Element {
+				b := ui.ButtonBase().Label(label).Style(style.Height(28), style.PaddingX(func() float32 { return 7 + 3*shown.Get() }), style.Radius(7), style.Gap(func() float32 { return 6 * shown.Get() }), style.Align(style.Center), style.NoShrink(true), style.Hover(style.Background(p.Hover)))
+				b.Tooltip(func() string {
+					if labels() {
+						return ""
+					}
+					return label
+				})
+				b.Children(func() {
+					ui.Icon(icon(ic)).Style(style.FontSize(15))
+					w := ui.ShapeText(label, style.FontSize(t.FontSize), 0).Width
+					ui.Box().Style(style.Width(func() float32 { return w * shown.Get() }), style.NoShrink(true), style.Overflow(style.Clip), ui.LiveOpacity(shown)).Children(func() {
+						ui.Text(label).Style(style.SingleLine(true), style.Width(w), style.NoShrink(true))
+					})
+				})
+				return b.OnClick(func() {
+					if files := l.chosen(); len(files) > 0 {
+						run(files)
+						a.refresh()
+					}
+				})
+			}
+			action("download", "下载", a.download)
+			action("share-2", "分享", a.share)
+			action("move", "移动", func(files []baidu.File) { a.ask(dlgMove, l.dir, files) })
+			action("copy", "复制", func(files []baidu.File) { a.ask(dlgCopy, l.dir, files) })
+			ui.Show(func() bool { return l.sel.Len() == 1 }, func() { action("pencil", "重命名", func(files []baidu.File) { a.rename(l, files[0]) }) })
+			action("info", "详情", func(files []baidu.File) { a.showInfo(l.dir, files) })
+			action("trash-2", "删除", func(files []baidu.File) { a.remove(l.dir, files) }).Style(style.TextColor(t.Danger), style.Hover(style.Background(t.Danger.Alpha(0.1))))
+			ui.Divider().Style(style.Height(20), style.MarginX(4))
+			iconButton(t, p, "x", "取消选择").OnClick(func() { l.sel.Clear() })
+		})
 	})
 }

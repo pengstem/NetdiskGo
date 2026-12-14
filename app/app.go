@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/auth"
@@ -20,10 +21,13 @@ import (
 
 // App is the state of the window.
 type App struct {
+	folded          *ui.Signal[bool]
 	CheckForUpdates func() // nil when running without the updater plugin
 
-	win    *mygo.Window
-	router *ui.Router
+	win       *mygo.Window
+	router    *ui.Router
+	revision  *ui.Signal[uint64]
+	inspector *ui.Signal[bool]
 
 	store *auth.Store
 	// saveMu guards saving, the client whose session is kept, and saved,
@@ -40,8 +44,6 @@ type App struct {
 	listingTick uint64
 	order       baidu.Order
 	gridView    bool
-	finding     bool              // Cmd-F asks for the search field
-	searchInput ui.Handle         // focuses and selects the previous search query
 	askingQuit  bool              // the question whether to quit is showing
 	quitOK      atomic.Bool       // the user said to quit while transfers go on
 	tileNames   map[string]string // names laid out for grid tiles (tileName)
@@ -94,9 +96,6 @@ type App struct {
 	toolsWidth  [2]float32
 	toolsFolded bool
 	searchOpen  bool
-	profileOpen bool
-	navAt       string // the sidebar page shown, to notice a change
-	navRun      uint64 // counts changes, to replay the icon's gesture
 
 	queueMu sync.Mutex
 	queued  []func()
@@ -110,7 +109,7 @@ func New() *App {
 	}
 	r := ui.NewRouter(start)
 	r.Animation = &motionPanel
-	return &App{router: r, order: baidu.Order{By: "name"}, gridView: os.Getenv("BAIDUNETGO_GRID") != ""}
+	return &App{folded: ui.NewSignal(false), router: r, revision: ui.NewSignal(uint64(0)), inspector: ui.NewSignal(false), order: baidu.Order{By: "name"}, gridView: os.Getenv("BAIDUNETGO_GRID") != ""}
 }
 
 // Attach gives the app the window that shows it.
@@ -167,11 +166,11 @@ func (a *App) askToQuit() bool {
 }
 
 // copy puts text on the clipboard in the next frame, saying msg.
-func (a *App) copy(text, msg string) { a.copyText, a.copied = text, msg }
+func (a *App) copy(text, msg string) { a.copyText, a.copied = text, msg; a.refresh() }
 
 // copyPicture puts a PNG picture on the clipboard in the next frame,
 // saying msg.
-func (a *App) copyPicture(png []byte, msg string) { a.copyPNG, a.copied = png, msg }
+func (a *App) copyPicture(png []byte, msg string) { a.copyPNG, a.copied = png, msg; a.refresh() }
 
 // Shutdown saves what must outlast the app, as it quits.
 func (a *App) Shutdown() {
@@ -185,8 +184,16 @@ func (a *App) Shutdown() {
 }
 
 // update runs fn on the UI thread and redraws, from any goroutine. Without
-// a window, as in tests, it runs fn at once.
-func (a *App) update(fn func()) {
+// a window, tests drain the queued callbacks on the tester clock.
+func (a *App) update(fn func()) { a.post(func() { fn(); a.refresh() }) }
+
+func (a *App) refresh() {
+	if a.revision != nil {
+		a.revision.Set(a.revision.Peek() + 1)
+	}
+}
+
+func (a *App) post(fn func()) {
 	if a.win == nil {
 		a.queueMu.Lock()
 		a.queued = append(a.queued, fn)
@@ -198,7 +205,8 @@ func (a *App) update(fn func()) {
 
 // runQueued runs the updates queued without a window, in tests, which
 // build frames as a window would.
-func (a *App) runQueued(c *ui.Context) {
+func (a *App) runQueued() {
+	c := ui.Current()
 	a.queueMu.Lock()
 	q := a.queued
 	a.queued = nil
@@ -206,43 +214,56 @@ func (a *App) runQueued(c *ui.Context) {
 	for _, fn := range q {
 		fn()
 	}
-	c.After(16 * time.Millisecond)
+	c.After(16*time.Millisecond, a.runQueued)
 }
 
 // View builds the window's interface.
-func (a *App) View(c *ui.Context) {
+func (a *App) View() {
+	c := ui.Current()
 	if a.win == nil {
-		a.runQueued(c)
+		a.runQueued()
 	}
-	if a.thumbs != nil {
-		a.thumbs.frame.Add(1)
-	}
-	a.passTime(c.Now())
-	if a.moving() {
-		c.Invalidate()
-	}
+	c.SetThemes(lightTheme, darkTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
-	t, p := applyTheme(c)
-	switch a.phase {
-	case phaseBooting:
-		// Reading the saved session takes a moment: show the bare window,
-		// not a wait, until the netdisk or the sign-in screen comes in.
-		ui.Box(c).Fill().Background(t.Background)
-	case phaseLogin:
-		a.loginView(c, t, p)
-	default:
-		ui.Box(c).Key("shell").Fill().Transition(ui.ElementTransition{
-			Animation: &motionPanel,
-			Enter:     &ui.Motion{Scale: 0.97},
-		}).Children(func() { a.shell(c, t, p) })
-		if a.clipCheck && !a.dlg.open && a.pv == nil && a.renaming == nil && a.creating == nil {
-			a.clipCheck = false
-			a.checkClipboard(c)
+	ui.DynamicOn(func() bool { return c.Theme().Dark }, func(dark bool) {
+		t, p := lightTheme, &lightPalette
+		if dark {
+			t, p = darkTheme, &darkPalette
 		}
-		a.dialogs(c, t, p)
-		a.previewOverlay(c, t, p)
-	}
-	a.toasts(c, t, p)
+		ui.DynamicOn(func() phase { a.revision.Get(); return a.phase }, func(ph phase) {
+			switch ph {
+			case phaseBooting:
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(t.Background))
+			case phaseLogin:
+				ui.Dynamic(func() { a.revision.Get(); a.loginView(t, p) })
+			default:
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), popIn).Children(func() { a.shell(t, p) })
+				ui.DynamicOn(func() dialogKind {
+					a.revision.Get()
+					if a.dlg.open {
+						return a.dlg.kind
+					}
+					return dlgNone
+				}, func(k dialogKind) {
+					if k != dlgNone {
+						a.dialogs(t, p)
+					}
+				})
+				a.previewOverlay(t, p)
+			}
+		})
+		a.toasts(t, p)
+	})
+	ui.Watch(a.revision.Get, func(_, _ uint64) {
+		if a.phase == phaseReady && a.clipCheck && !a.dlg.open && a.pv == nil && a.renaming == nil && a.creating == nil {
+			a.clipCheck = false
+			a.checkClipboard()
+		}
+		a.flushClipboard(c)
+	})
+}
+
+func (a *App) flushClipboard(c *ui.Context) {
 	if a.copyText != "" || a.copyPNG != nil {
 		if a.copyText != "" {
 			c.WriteClipboard(a.copyText)
@@ -250,13 +271,13 @@ func (a *App) View(c *ui.Context) {
 				a.seenShare(link, pwd) // the app's own, not to open
 			}
 		} else {
-			writePNG(c, a.copyPNG)
+			writePNG(a.copyPNG)
 		}
 		msg := a.copied
 		if msg == "" {
 			msg = "已复制"
 		}
-		a.toast(msg, "success")
 		a.copyText, a.copyPNG, a.copied = "", nil, ""
+		a.toast(msg, "success")
 	}
 }

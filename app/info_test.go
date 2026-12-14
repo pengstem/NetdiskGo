@@ -12,8 +12,8 @@ import (
 func TestInfo(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	rightClickRow(t, tt, "照片")
-	if err := tt.ChooseMenuItem("显示详情"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := chooseMenu(tt, "显示详情"); err != nil {
+		t.Fatalf("%v; menu %q", err, menuLabels(tt))
 	}
 	waitFor(t, tt, "包含")
 	waitFor(t, tt, "个文件共")

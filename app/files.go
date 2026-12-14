@@ -23,23 +23,29 @@ type listing struct {
 	dir     string
 	files   []baidu.File
 	sorted  baidu.Order
+	dirty   bool // publish a new item snapshot after structural changes
 	loaded  bool
 	loading bool
 	err     string
 	shown   time.Time // when the files first showed, to stagger them in
 	read    time.Time // when the netdisk was last asked for them
 
-	list     ui.ListState
+	list     *ui.ListElement[baidu.File, int64]
+	scroll   *ui.ScrollState
+	lead     *ui.Signal[int64]
+	items    *ui.Signal[[]baidu.File]
+	target   *ui.Signal[string]
+	count    *ui.Signal[int]
 	grid     gridState
-	sel      ui.Selection[int64]
+	sel      *ui.Set[int64]
 	selected int
 	used     uint64
-	sole     int64   // the file chosen alone in the last frame, else 0
-	refocus  bool    // the files take the focus back, from a name edited
-	over     bool    // files dragged over the window, which light the maker
-	makerAt  ui.Rect // where the maker showed, in the window
-	draftAt  ui.Rect // where the folder being named showed
-	landing  string  // the path of the folder made, chosen once it lands
+	sole     int64 // the file chosen alone in the last frame, else 0
+	refocus  bool  // the files take the focus back, from a name edited
+
+	makerAt ui.Rect // where the maker showed, in the window
+	draftAt ui.Rect // where the folder being named showed
+	landing string  // the path of the folder made, chosen once it lands
 
 	loads       int      // counts the reads that came back
 	ghosts      []string // the uploads it shows that it does not list yet
@@ -86,7 +92,7 @@ func (a *App) listingFor(dir string) *listing {
 	a.listingTick++
 	l := a.listings[dir]
 	if l == nil {
-		l = &listing{dir: dir, selected: -1}
+		l = &listing{dir: dir, selected: -1, sel: ui.NewSet[int64](), lead: ui.NewSignal(int64(0)), scroll: ui.NewScrollState(), grid: gridState{scroll: ui.NewScrollState()}, items: ui.NewSignalFunc([]baidu.File(nil), slices.Equal[[]baidu.File]), target: ui.NewSignal(""), count: ui.NewSignal(0)}
 		a.listings[dir] = l
 		a.load(l)
 		a.trimListings()

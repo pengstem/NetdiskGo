@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -121,39 +122,36 @@ func freeName(name string, taken map[string]bool) string {
 
 // conflictDialog asks what to do with the items whose names the folder
 // already has.
-func (a *App) conflictDialog(c *ui.Context, t *ui.Theme, p *palette) {
+func (a *App) conflictDialog(t *ui.Theme, p *palette) {
 	d := &a.dlg
 	cl := d.clash
 	title := "「" + dirLabel(cl.dir) + "」中已有「" + cl.names[0] + "」"
 	if len(cl.names) > 1 {
 		title = "「" + dirLabel(cl.dir) + "」中已有 " + itoa(len(cl.names)) + " 个同名项目"
 	}
-	dialogTitle(c, t, title, "")
+	dialogTitle(t, title, "")
 	if len(cl.names) > 1 {
 		shown := cl.names[:min(len(cl.names), 4)]
 		more := strings.Join(shown, "、")
 		if len(cl.names) > len(shown) {
 			more += " 等"
 		}
-		ui.Text(c, more).TextColor(t.TextMuted).MaxLines(2)
+		ui.Text(more).Style(style.TextColor(t.TextMuted), style.MaxLines(2))
 	}
-	ui.Text(c, "要"+cl.verb+"的项目与已有的同名。替换会把已有的移到回收站。").TextColor(t.TextMuted)
-	if d.err != "" {
-		ui.Text(c, d.err).TextColor(t.Danger).Transition(rowEnter)
-	}
-	ui.Row(c).Gap(8).Justify(ui.End).Margin(4, 0, 0).Children(func() {
-		if pill(c, t, p, "", "取消", false).Disabled(d.busy).Clicked() {
-			d.open = false
-		}
-		ui.Spacer(c)
+	ui.Text("要" + cl.verb + "的项目与已有的同名。替换会把已有的移到回收站。").Style(style.TextColor(t.TextMuted))
+	a.dialogError(t)
+	ui.Row().Style(style.Gap(8), style.Justify(style.End), style.MarginTop(4)).Children(func() {
+		pill(t, p, "", "取消", false).Disabled(a.dialogBusy).OnClick(a.cancelDialog)
+		ui.Spacer()
 		choose := func(label string, r resolution, primary bool) {
-			b := pill(c, t, p, "", label, primary).Disabled(d.busy)
+			b := pill(t, p, "", label, primary).Disabled(a.dialogBusy)
 			if primary {
 				b.AutoFocus()
 			}
-			if b.Clicked() {
+			b.OnClick(func() {
 				cl.then(r)
-			}
+				a.refresh()
+			})
 		}
 		choose("跳过", skip, false)
 		choose("替换", replace, false)

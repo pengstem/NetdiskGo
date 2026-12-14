@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/loading"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/remote"
@@ -121,18 +122,20 @@ func (a *App) runTune(announce bool) {
 
 // tuneSection is the settings of transfers, chosen for the user or by
 // them.
-func (a *App) tuneSection(c *ui.Context, t *ui.Theme, p *palette) {
+func (a *App) tuneSection(t *ui.Theme, p *palette) {
 	s := &a.settings
 	cfg := a.transferConfig()
-	section(c, t, p, "传输", func() {
-		settingRow(c, t, p, "下载位置", "", tildePath(s.downloadDir()), func() {
-			if pill(c, t, p, "", "更改…", false).Clicked() {
+	section(t, p, "传输", func() {
+		settingRow(t, p, "下载位置", "", tildePath(s.downloadDir()), func() {
+			pill(t, p, "", "更改…", false).OnClick(func() {
 				a.pickDownloadDir()
-			}
+			})
 		})
 		auto := !s.Manual
-		settingRow(c, t, p, "自动优化传输", "", "", func() {
-			if ui.Switch(c, &auto).Label("自动优化传输").Changed() {
+		settingRow(t, p, "自动优化传输", "", "", func() {
+			on := ui.NewSignal(auto)
+			ui.Switch(on, "").Label("自动优化传输").OnChange(func() {
+				auto = on.Peek()
 				s.Manual = !auto
 				if !s.Manual {
 					s.Threads, s.Parallel, s.Upload = 0, 0, 0
@@ -143,20 +146,20 @@ func (a *App) tuneSection(c *ui.Context, t *ui.Theme, p *palette) {
 				if auto {
 					a.maybeTune()
 				}
-			}
+			})
 		})
 		// Shown either way: the host and block size stay measured when
 		// the counts are chosen by hand.
-		a.tuneResult(c, t, p, cfg)
+		a.tuneResult(t, p, cfg)
 		// Chosen by hand only: what auto-tuning chose shows in the
 		// measurement's details.
 		threads, parallel, upload := cfg.Threads, cfg.Parallel, cfg.Upload
 		count := func(name, detail string, v *int, presets []int) {
-			settingRow(c, t, p, name, "", detail, func() {
-				if numberChoice(c, t, p, v, presets, "", name) {
+			settingRow(t, p, name, "", detail, func() {
+				numberChoice(t, p, v, presets, "", name, func() {
 					s.Threads, s.Parallel, s.Upload = threads, parallel, upload
 					a.applySettings()
-				}
+				})
 			})
 		}
 		threadsDetail := ""
@@ -169,10 +172,10 @@ func (a *App) tuneSection(c *ui.Context, t *ui.Theme, p *palette) {
 			count("每个上传的连接数", "", &upload, []int{1, 2, 4, 8, 16, 32})
 		}
 		limit := func(name string, mbps *int) {
-			settingRow(c, t, p, name, "MB/s", "", func() {
-				if numberChoice(c, t, p, mbps, []int{0, 1, 2, 5, 10, 20, 50, 100}, "不限速", name) {
+			settingRow(t, p, name, "MB/s", "", func() {
+				numberChoice(t, p, mbps, []int{0, 1, 2, 5, 10, 20, 50, 100}, "不限速", name, func() {
 					a.applySettings()
-				}
+				})
 			})
 		}
 		limit("下载限速", &s.DownLimit)
@@ -200,7 +203,8 @@ type tuneCard struct {
 
 // tuneResult shows the last measurement and, unfolded, a card for each
 // setting with what was chosen.
-func (a *App) tuneResult(c *ui.Context, t *ui.Theme, p *palette, cfg tune.Config) {
+func (a *App) tuneResult(t *ui.Theme, p *palette, cfg tune.Config) {
+	c := ui.Current()
 	r := a.measured()
 	detail := "还没有测速"
 	switch {
@@ -213,43 +217,43 @@ func (a *App) tuneResult(c *ui.Context, t *ui.Theme, p *palette, cfg tune.Config
 	case r != nil:
 		detail = humanTime(r.At.Unix(), c.Now()) + " · 约 " + humanSpeed(r.Total(cfg))
 	}
-	ui.Column(c).Children(func() {
-		settingRow(c, t, p, "实测速度", "", detail, func() {
+	ui.Column().Children(func() {
+		settingRow(t, p, "实测速度", "", detail, func() {
 			if r != nil {
-				d := ui.ButtonBase(c).Label("详情").Height(28).PaddingX(8).Radius(7).Gap(3).AlignItems(ui.Center).TextColor(t.TextMuted)
-				if d.Hovered() {
-					d.Background(p.Hover).TextColor(t.Text)
-				}
-				turn := d.AnimateTo("turn", map[bool]float32{true: 1, false: 0}[a.tuneOpen], motionPanel)
+				d := ui.ButtonBase().Label("详情").Style(style.Height(28), style.Padding(0, 8, 0, 8), style.Radius(7), style.Gap(3), style.Align(style.Center), style.TextColor(t.TextMuted))
+				d.Style(style.Hover(style.Background(p.Hover), style.TextColor(t.Text)))
+				turn := map[bool]float32{true: 1}[a.tuneOpen]
 				d.Children(func() {
-					ui.Text(c, "详情").FontSize(12).SingleLine()
-					ui.Icon(c, icon("chevron-down")).FontSize(12).Rotate(turn * 180)
+					ui.Text("详情").Style(style.FontSize(12), style.SingleLine(true))
+					ui.Icon(icon("chevron-down")).Style(style.FontSize(12)).Style(style.Rotate(turn * 180))
 				})
-				if d.Clicked() {
+				d.OnClick(func() {
 					a.tuneOpen = !a.tuneOpen
-				}
+					a.refresh()
+				})
 			}
-			b := pill(c, t, p, "", "重测", false).Disabled(a.tuning)
+			b := pill(t, p, "", "重测", false).Disabled(a.tuning)
 			if a.tuning {
 				// A radar sweeps while the hosts and settings are measured.
-				b.Children(func() { loading.Radar(c, loading.Options{Size: 14, Color: t.Accent}).Label("测速中") })
+				b.Children(func() { loading.Radar(loading.Options{Size: 14, Color: t.Accent}).Label("测速中") })
 			}
-			if b.Clicked() {
+			b.OnClick(func() {
 				a.runTune(true)
-			}
+				a.refresh()
+			})
 		})
 		if r == nil || !a.tuneOpen {
 			return
 		}
 		cards := tuneCards(r, cfg)
-		ui.Column(c).Gap(10).Padding(2, 0, 12).Transition(rowEnter).Children(func() {
+		ui.Column().Style(style.Gap(10)).Style(style.Padding(2, 0, 12, 0), rowEnter).Children(func() {
 			for i := 0; i < len(cards); i += 2 {
-				ui.Row(c.Key(i)).Gap(10).AlignItems(ui.Stretch).Children(func() {
+				ui.Row().Key(i).Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
 					for j := i; j < i+2; j++ {
 						if j < len(cards) {
-							a.tuneCardView(c, t, p, cards[j], j, r.At)
+							a.tuneCardView(t, p, cards[j], j, r.At)
 						} else {
-							ui.Box(c.Key(j)).Grow(1).Basis(0)
+							ui.Box().Key(j).Style(style.Grow(1), style.Basis(0))
 						}
 					}
 				})
@@ -359,55 +363,64 @@ func shortHost(h string) string {
 // tuneCardView draws one card: the setting, the value chosen large with
 // its speed, and a column for each value tried growing in after those of
 // the cards before it, the chosen one in the accent color.
-func (a *App) tuneCardView(c *ui.Context, t *ui.Theme, p *palette, k tuneCard, i int, at time.Time) {
-	ui.Column(c.Key(k.title)).Grow(1).Basis(0).Shrink(1).Gap(10).Padding(12, 14).Radius(10).Background(p.Card).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, k.title).FontSize(11).FontWeight(500).TextColor(t.TextMuted).SingleLine()
-			ui.Row(c).Gap(8).AlignItems(ui.End).Children(func() {
-				ui.Row(c).Gap(3).AlignItems(ui.End).Shrink(1).Children(func() {
-					figure(c, k.value).FontSize(22).FontWeight(600).Shrink(1)
+func (a *App) tuneCardView(t *ui.Theme, p *palette, k tuneCard, i int, at time.Time) {
+	ui.Column().Key(k.title).Style(style.Grow(1), style.Basis(0), style.Shrink(1), style.Gap(10), style.Padding(12, 14), style.Radius(10), style.Background(p.Card)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Text(k.title).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(t.TextMuted), style.SingleLine(true))
+			ui.Row().Style(style.Gap(8), style.Align(style.End)).Children(func() {
+				ui.Row().Style(style.Gap(3), style.Align(style.End), style.Shrink(1)).Children(func() {
+					reveal := ui.Keyframes([]ui.Keyframe{{At: 0, Value: 0}, {At: motionPanel.Duration, Value: 1, Ease: easeStandard}}, ui.KeyframeOptions{Delay: time.Duration(i) * 35 * time.Millisecond})
+					ui.RichText(func() {
+						ui.Text(k.value).Style(style.Blur(func() float32 { return 3 * (1 - reveal.Get()) }), style.RotateX(func() float32 { return -45 * (1 - reveal.Get()) }))
+					}).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.FontSize(22), style.FontWeight(600), style.Shrink(1))
 					if k.unit != "" {
-						ui.Text(c, k.unit).FontSize(12).TextColor(t.TextMuted).SingleLine().Padding(0, 0, 3)
+						ui.Text(k.unit).Style(style.FontSize(12), style.TextColor(t.TextMuted), style.SingleLine(true)).Style(style.Padding(0, 0, 3, 0))
 					}
 				})
-				ui.Box(c).Grow(1)
+				ui.Box().Style(style.Grow(1))
 				if k.speed > 0 {
-					figure(c, humanSpeed(k.speed)).FontSize(12).FontWeight(600).TextColor(t.Accent).Padding(0, 0, 3)
+					figure(humanSpeed(k.speed)).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(t.Accent)).Style(style.Padding(0, 0, 3, 0))
 				}
 			})
 		})
 		if len(k.bars) > 0 {
-			a.tuneColumns(c, t, p, k.bars, i, at)
+			a.tuneColumns(t, p, k.bars, i, at)
 		} else {
 			// A card with nothing measured of its own shows what it is for.
-			ui.Box(c).Grow(1).MinHeight(48).Center().Children(func() {
-				ui.Box(c).Size(44, 44).Radius(22).Center().Background(t.Accent.Alpha(0.12)).Children(func() {
-					ui.Icon(c, icon("play")).FontSize(20).TextColor(t.Accent)
+			ui.Box().Style(style.Grow(1), style.MinHeight(48), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(44), style.Height(44), style.Radius(22), style.Align(style.Center), style.Justify(style.Center), style.Background(t.Accent.Alpha(0.12))).Children(func() {
+					ui.Icon(icon("play")).Style(style.FontSize(20), style.TextColor(t.Accent))
 				})
 			})
 		}
 		if k.note != "" {
-			ui.Text(c, k.note).FontSize(11).TextColor(t.Warning).SingleLine()
+			ui.Text(k.note).Style(style.FontSize(11), style.TextColor(t.Warning), style.SingleLine(true))
 		}
 	})
 }
 
 // tuneColumns draws the speed of each value tried as a column over its
 // label, all as tall as the fastest allows.
-func (a *App) tuneColumns(c *ui.Context, t *ui.Theme, p *palette, bars []tuneBar, card int, at time.Time) {
+func (a *App) tuneColumns(t *ui.Theme, p *palette, bars []tuneBar, card int, at time.Time) {
 	_, fastest := spread(bars)
 	const gap = 8
-	ui.Column(c).Gap(5).Children(func() {
-		chart := ui.Box(c).Height(48)
-		grown := make([]float32, len(bars))
+	ui.Column().Style(style.Gap(5)).Children(func() {
+		chart := ui.Box().Style(style.Height(48))
+		grown := make([]*ui.Animated, len(bars))
 		for j, b := range bars {
 			frac := float32(0)
 			if fastest > 0 {
 				frac = float32(b.speed / fastest)
 			}
-			grown[j] = chart.Keyframes("grow"+itoa(j), []ui.Keyframe{{At: 0, Value: 0}, {At: 420 * time.Millisecond, Value: frac, Ease: easeStandard}},
-				ui.KeyframeOptions{Delay: time.Duration(card*60+j*40) * time.Millisecond, Run: uint64(at.UnixNano())})
+			grown[j] = ui.Keyframes([]ui.Keyframe{{At: 0, Value: 0}, {At: 420 * time.Millisecond, Value: frac, Ease: easeStandard}},
+				ui.KeyframeOptions{Delay: time.Duration(card*60+j*40) * time.Millisecond})
 		}
+		ui.Effect(func() {
+			for _, g := range grown {
+				g.Get()
+			}
+			chart.Repaint()
+		})
 		rest := p.Faint.Alpha(0.3)
 		chart.Draw(func(pt *ui.Painter, r ui.Rect) {
 			n := float32(len(bars))
@@ -416,7 +429,7 @@ func (a *App) tuneColumns(c *ui.Context, t *ui.Theme, p *palette, bars []tuneBar
 			pt.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, p.Hairline, 0)
 			for j, b := range bars {
 				x := r.X + float32(j)*(slot+gap) + (slot-w)/2
-				h := (r.H - 2) * grown[j]
+				h := (r.H - 2) * grown[j].Peek()
 				if h <= 0 {
 					continue
 				}
@@ -430,20 +443,20 @@ func (a *App) tuneColumns(c *ui.Context, t *ui.Theme, p *palette, bars []tuneBar
 				pt.Fill(ui.Rect{X: x, Y: r.Y + r.H - 2 - h, W: w, H: h}, fill, min(4, w/2))
 			}
 		})
-		ui.Row(c).Gap(gap).Children(func() {
+		ui.Row().Style(style.Gap(gap)).Children(func() {
 			for j, b := range bars {
-				l := ui.Column(c.Key(j)).Grow(1).Basis(0).Shrink(1).AlignItems(ui.Center).Gap(1)
+				l := ui.Column().Key(j).Style(style.Grow(1), style.Basis(0), style.Shrink(1), style.Align(style.Center), style.Gap(1))
 				if b.tip != "" {
 					l.Tooltip(b.tip)
 				}
 				l.Children(func() {
-					label := ui.Text(c, b.label).FontSize(11).FontFeatures("tnum").SingleLine().Shrink(1)
-					speed := figure(c, humanSpeed(b.speed)).FontSize(10).TextColor(p.Faint)
+					label := ui.Text(b.label).Style(style.FontSize(11), style.FontFeatures("tnum"), style.SingleLine(true), style.Shrink(1))
+					speed := figure(humanSpeed(b.speed)).Style(style.FontSize(10), style.TextColor(p.Faint))
 					if b.chosen {
-						label.FontWeight(600).TextColor(t.Text)
-						speed.TextColor(t.TextMuted)
+						label.Style(style.FontWeight(600), style.TextColor(t.Text))
+						speed.Style(style.TextColor(t.TextMuted))
 					} else {
-						label.TextColor(t.TextMuted)
+						label.Style(style.TextColor(t.TextMuted))
 					}
 				})
 			}

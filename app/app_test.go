@@ -50,7 +50,7 @@ func rightClickRow(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatalf("no visible file row %q", name)
 	}
 	r := row.Bounds
-	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 }
 
 func TestBrowse(t *testing.T) {
@@ -64,8 +64,8 @@ func TestBrowse(t *testing.T) {
 		t.Errorf("order %v", names(files))
 	}
 	r, _ := tt.Find("照片")
-	tt.ClickAt(r.X+5, r.Y+5)
-	tt.ClickAt(r.X+5, r.Y+5) // a double click opens it
+	tt.ClickAt(ui.Point{X: r.X + 5, Y: r.Y + 5})
+	tt.ClickCount(ui.Point{X: r.X + 5, Y: r.Y + 5}, 2) // a double click opens it
 	waitFor(t, tt, "IMG_2310.jpg")
 	if a.currentDir() != "/照片" {
 		t.Errorf("dir %q", a.currentDir())
@@ -92,7 +92,7 @@ func TestBreadcrumbTips(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %q", s)
 		}
-		tt.Move(r.X+min(r.W/2, 60), r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + min(r.W/2, 60), Y: r.Y + r.H/2})
 		tt.Advance(time.Second)
 	}
 	rest("照片")
@@ -135,22 +135,22 @@ func TestDragSelect(t *testing.T) {
 	l := a.listings["/"]
 	from, _ := tt.Find(l.files[0].Name)
 	to, _ := tt.Find(l.files[2].Name)
-	tt.Press(from.X+5, from.Y+5)
+	tt.Press(ui.Point{X: from.X + 5, Y: from.Y + 5}, 0)
 	for y := from.Y + 5; y < to.Y+5; y += 6 {
-		tt.Move(from.X+5, y)
+		tt.MoveTo(ui.Point{X: from.X + 5, Y: y})
 		tt.Frame()
 	}
-	tt.Release(from.X+5, to.Y+5)
+	tt.Release(ui.Point{X: from.X + 5, Y: to.Y + 5})
 	tt.Frame()
 	if l.sel.Len() != 3 || !l.sel.Has(l.files[0].FsID) || !l.sel.Has(l.files[2].FsID) {
 		t.Fatalf("drag chose %d", l.sel.Len())
 	}
 	rightClickRow(t, tt, l.files[4].Name)
 	tt.Frame()
-	if l.sel.Len() != 1 || !l.sel.Has(l.files[4].FsID) || len(tt.Menu()) == 0 {
-		t.Errorf("right-click chose %d, menu %q", l.sel.Len(), tt.Menu())
+	if l.sel.Len() != 1 || !l.sel.Has(l.files[4].FsID) || len(menuLabels(tt)) == 0 {
+		t.Errorf("right-click chose %d, menu %q", l.sel.Len(), menuLabels(tt))
 	}
-	tt.CloseMenu()
+	tt.Key(0, ui.KeyEscape)
 }
 
 func TestRoutes(t *testing.T) {
@@ -174,7 +174,7 @@ func TestCheckForUpdates(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	checks := 0
 	a.CheckForUpdates = func() { checks++ }
-	tt.SetSize(1180, 1500)
+	tt.Resize(1180, 1500)
 	a.router.Push("/settings")
 	waitFor(t, tt, "检查更新…")
 	tt.Advance(time.Second)
@@ -212,8 +212,8 @@ func TestSettingsNumbers(t *testing.T) {
 		if err := tt.Click(shown); err != nil {
 			t.Fatal(err)
 		}
-		if err := tt.ChooseMenuItem(item); err != nil {
-			t.Fatalf("%v; menu %q", err, tt.Menu())
+		if err := chooseMenu(tt, item); err != nil {
+			t.Fatalf("%v; menu %q", err, menuLabels(tt))
 		}
 		tt.Advance(100 * time.Millisecond)
 	}
@@ -225,7 +225,7 @@ func TestSettingsNumbers(t *testing.T) {
 	// The switch is at the end of its row, under 重测's.
 	row, _ := tt.Find("自动优化传输")
 	end, _ := tt.Find("重测")
-	tt.ClickAt(end.X+end.W-12, row.Y+row.H/2)
+	tt.ClickAt(ui.Point{X: end.X + end.W - 12, Y: row.Y + row.H/2})
 	tt.Advance(time.Second)
 	if !a.settings.Manual || !tt.HasText("每个文件的连接数") {
 		t.Fatalf("manual %v, counts not shown after the switch; texts %q", a.settings.Manual, tt.Texts())
@@ -246,7 +246,10 @@ func TestTuneFromSettings(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	a.router.Push("/settings")
 	waitFor(t, tt, "重测")
-	tt.Click("重测")
+	tt.Advance(300 * time.Millisecond)
+	if err := tt.Click("重测"); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, tt, "已根据测速优化")
 	for _, want := range []string{"下载线路", "每个文件的连接", "每次请求的块", "同时下载的文件", "每个上传的连接", "播放与预览"} {
 		if !tt.HasText(want) {
@@ -277,6 +280,7 @@ func TestGridLongNames(t *testing.T) {
 		srv.Add(fakepan.Node{Path: "/剧集/" + n, Category: 1, Size: 8 << 30})
 	}
 	a.gridView = true
+	a.refresh()
 	a.router.Push(filesRoute("/剧集"))
 	waitFor(t, tt, names[0])
 	tt.Advance(time.Second)
@@ -312,6 +316,7 @@ func TestFolderReadAgain(t *testing.T) {
 		t.Fatal("read again too soon")
 	}
 	l.read = time.Now().Add(-staleAfter - time.Second)
+	tt.Advance(6 * time.Second)
 	waitFor(t, tt, "从手机传的.txt")
 
 	srv.Add(fakepan.Node{Path: "/又一个.txt", Data: []byte("hi")})
@@ -328,7 +333,7 @@ func TestCutNamesShowWhole(t *testing.T) {
 	long := "Andor.S01E03.Reckoning.ITA.ENG.2160p.UHD.BluRay.DDP.MeM.GP.mkv"
 	srv.Add(fakepan.Node{Path: "/剧集/" + long, Category: 1, Size: 8 << 30})
 	srv.Add(fakepan.Node{Path: "/剧集/短.mkv", Category: 1, Size: 1 << 20})
-	tt.SetSize(760, 600)
+	tt.Resize(760, 600)
 	a.router.Push(filesRoute("/剧集"))
 	waitFor(t, tt, long)
 	tt.Advance(time.Second)
@@ -348,10 +353,10 @@ func TestCutNamesShowWhole(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s not shown; texts %q", name, tt.Texts())
 		}
-		tt.Move(1, 1)
+		tt.MoveTo(ui.Point{X: 1, Y: 1})
 		tt.Advance(time.Second)
 		before := count(name)
-		tt.Move(r.X+min(r.W/2, 60), r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + min(r.W/2, 60), Y: r.Y + r.H/2})
 		tt.Advance(time.Second)
 		return count(name) > before
 	}
@@ -363,9 +368,37 @@ func TestCutNamesShowWhole(t *testing.T) {
 		t.Error("a name shown whole in the list shows a tooltip")
 	}
 	a.gridView = true
+	a.refresh()
 	tt.Advance(time.Second)
 	if !tipped(long, a.tileNames[long]) {
 		t.Error("a name cut short in a tile shows no tooltip")
 	}
 	save(t, tt, "cut-name-tile")
+}
+
+// Menus are drawn in the window. The tester's Menu API sees system menus only.
+func menuLabels(tt *ui.Tester) []string {
+	tt.Advance(200 * time.Millisecond)
+	var labels []string
+	for _, it := range tt.AccessAll() {
+		switch it.Role {
+		case ui.RoleMenuItem, ui.RoleMenuItemRadio, ui.RoleMenuItemCheckBox:
+			labels = append(labels, it.Name)
+		}
+	}
+	return labels
+}
+func chooseMenu(tt *ui.Tester, label string) error {
+	tt.Advance(200 * time.Millisecond)
+	for _, it := range tt.AccessAll() {
+		switch it.Role {
+		case ui.RoleMenuItem, ui.RoleMenuItemRadio, ui.RoleMenuItemCheckBox:
+			if it.Name == label {
+				tt.ClickAt(it.Bounds.Center())
+				tt.Advance(200 * time.Millisecond)
+				return nil
+			}
+		}
+	}
+	return tt.Click(label)
 }

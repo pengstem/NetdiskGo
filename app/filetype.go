@@ -4,7 +4,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
 )
@@ -80,7 +80,7 @@ func kindOf(f *baidu.File) kind {
 // look is how a kind of file shows.
 type look struct {
 	icon  string
-	color ui.Color
+	color s.Color
 	label string
 }
 
@@ -89,27 +89,27 @@ func (k kind) look(p *palette) look {
 	case kindFolder:
 		return look{"folder", p.Folder, "文件夹"}
 	case kindImage:
-		return look{"file-image", ui.Oklch(0.68, 0.16, 330), "图片"}
+		return look{"file-image", s.Oklch(0.68, 0.16, 330), "图片"}
 	case kindVideo:
-		return look{"file-video", ui.Oklch(0.64, 0.19, 25), "视频"}
+		return look{"file-video", s.Oklch(0.64, 0.19, 25), "视频"}
 	case kindAudio:
-		return look{"file-music", ui.Oklch(0.66, 0.16, 300), "音频"}
+		return look{"file-music", s.Oklch(0.66, 0.16, 300), "音频"}
 	case kindText:
-		return look{"file-text", ui.Oklch(0.62, 0.05, 260), "文本"}
+		return look{"file-text", s.Oklch(0.62, 0.05, 260), "文本"}
 	case kindCode:
-		return look{"file-code", ui.Oklch(0.66, 0.14, 160), "代码"}
+		return look{"file-code", s.Oklch(0.66, 0.14, 160), "代码"}
 	case kindMarkdown:
-		return look{"file-text", ui.Oklch(0.62, 0.13, 230), "Markdown"}
+		return look{"file-text", s.Oklch(0.62, 0.13, 230), "Markdown"}
 	case kindPDF:
-		return look{"file-type", ui.Oklch(0.6, 0.2, 27), "PDF"}
+		return look{"file-type", s.Oklch(0.6, 0.2, 27), "PDF"}
 	case kindArchive:
-		return look{"file-archive", ui.Oklch(0.7, 0.13, 70), "压缩包"}
+		return look{"file-archive", s.Oklch(0.7, 0.13, 70), "压缩包"}
 	case kindDoc:
-		return look{"file-text", ui.Oklch(0.58, 0.16, 255), "文档"}
+		return look{"file-text", s.Oklch(0.58, 0.16, 255), "文档"}
 	case kindSheet:
-		return look{"file-spreadsheet", ui.Oklch(0.62, 0.15, 150), "表格"}
+		return look{"file-spreadsheet", s.Oklch(0.62, 0.15, 150), "表格"}
 	}
-	return look{"file", ui.Oklch(0.62, 0.02, 260), "文件"}
+	return look{"file", s.Oklch(0.62, 0.02, 260), "文件"}
 }
 
 // hasThumb says whether the netdisk makes thumbnails of a kind.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -18,10 +19,10 @@ import (
 
 // transfersState is the transfers page.
 type transfersState struct {
-	tab     int // 0 going, 1 done
-	tasks   []transfer.Task
-	gen     int // counts changes of tasks
-	list    ui.ListState
+	tab   int // 0 going, 1 done
+	tasks []transfer.Task
+	gen   int // counts changes of tasks
+
 	speeds  []float64 // the total speed each second, the latest last
 	sampled time.Time // when speeds last took a sample
 }
@@ -95,6 +96,7 @@ func (a *App) download(files []baidu.File) {
 		return
 	}
 	a.xfer.AddDownloads(files, a.settings.downloadDir())
+	defer a.refresh()
 	a.pendingToasts = append(a.pendingToasts, ui.Toast{
 		Title: "已加入下载：" + countLabel(files), Type: "success", Action: "查看", Timeout: briefToast,
 		OnAction: func() { a.router.Push("/transfers") },
@@ -153,6 +155,7 @@ func (a *App) queueUploads(locals []string, dir string, names map[string]string)
 	if len(locals) == 1 {
 		n = "「" + names[locals[0]] + "」"
 	}
+	defer a.refresh()
 	a.pendingToasts = append(a.pendingToasts, ui.Toast{
 		Title: "正在上传" + n + "到「" + dirLabel(dir) + "」", Type: "success", Action: "查看", Timeout: briefToast,
 		OnAction: func() { a.router.Push("/transfers") },
@@ -222,13 +225,12 @@ const speedHistory = 120
 
 // sampleSpeed notes the transfers' speed once a second while any runs,
 // for the chart of the transfers page.
-func (a *App) sampleSpeed(c *ui.Context) {
+func (a *App) sampleSpeed(now time.Time) {
 	n, speed := a.transferPulse()
 	x := &a.transfers
 	if n == 0 && len(x.speeds) == 0 {
 		return
 	}
-	now := c.Now()
 	if now.Sub(x.sampled) >= time.Second {
 		x.sampled = now
 		x.speeds = append(x.speeds, speed)
@@ -239,103 +241,178 @@ func (a *App) sampleSpeed(c *ui.Context) {
 			x.speeds = nil // idle for the whole chart: start afresh next time
 		}
 	}
-	c.After(time.Second)
+
 }
 
-func (a *App) transfersPage(c *ui.Context, t *ui.Theme, p *palette) {
+func (a *App) transfersPage(t *ui.Theme, p *palette) {
 	x := &a.transfers
-	var going, done []transfer.Task
-	for _, task := range x.tasks {
-		if task.State == transfer.Done {
-			done = append(done, task)
-		} else {
-			going = append(going, task)
-		}
+	// A row owns the same signal as its task changes. Progress changes
+	// neither remount that row nor interrupt the list's move animations.
+	type row struct {
+		id   int64
+		task *ui.Signal[transfer.Task]
 	}
-	shown := going
-	if x.tab == 1 {
-		shown = done
-	}
-	reading := a.xfer != nil && a.xfer.Reading() > 0 && x.tab == 0
-	if len(shown) == 0 && reading {
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c).Label("正在读取文件夹") })
-		return
-	}
-	if len(shown) == 0 {
-		if x.tab == 0 {
-			emptyState(c, t, p, "arrow-up-down", "没有正在进行的传输", "下载或上传的文件会出现在这里", nil)
-		} else {
-			emptyState(c, t, p, "circle-check", "还没有完成的传输", "", nil)
+	rows := ui.NewSignalFunc([]row(nil), slices.Equal[[]row])
+	ui.Watch(func() [2]int { a.revision.Get(); return [2]int{x.gen, x.tab} }, func(_, _ [2]int) {
+		prev := make(map[int64]*ui.Signal[transfer.Task])
+		for _, r := range rows.Peek() {
+			prev[r.id] = r.task
 		}
-		return
+		var next []row
+		for _, v := range x.tasks {
+			if (v.State == transfer.Done) != (x.tab == 1) {
+				continue
+			}
+			sig := prev[v.ID]
+			if sig == nil {
+				sig = ui.NewSignalFunc(v, func(x, y transfer.Task) bool {
+					return x.State == y.State && x.Done == y.Done && x.Speed == y.Speed && x.Size == y.Size && x.Err == y.Err && x.Verifying == y.Verifying && x.RetryAt == y.RetryAt && x.Name == y.Name && x.Local == y.Local
+				})
+			} else {
+				sig.Set(v)
+			}
+			next = append(next, row{v.ID, sig})
+		}
+		rows.Set(next)
+	})
+	type page struct {
+		empty, reading bool
+		tab            int
 	}
-	x.list.Key = func(i int) any { return shown[i].ID }
-	x.list.MoveAnimation = &motionPanel
-	ui.Column(c).Grow(1).Children(func() {
-		if x.tab == 0 {
-			a.speedCard(c, t, p)
+	ui.DynamicOn(func() page {
+		a.revision.Get()
+		return page{len(rows.Get()) == 0, a.xfer != nil && a.xfer.Reading() > 0 && x.tab == 0, x.tab}
+	}, func(v page) {
+		reading := v.reading
+		if v.empty && reading {
+			ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner().Label("正在读取文件夹") })
+			return
 		}
-		if reading {
-			ui.Row(c).Gap(8).PaddingX(20).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, "正在读取文件夹，其中的文件会陆续加入").FontSize(12).TextColor(t.TextMuted)
-			})
+		if v.empty {
+			if x.tab == 0 {
+				emptyState(t, p, "arrow-up-down", "没有正在进行的传输", "下载或上传的文件会出现在这里", nil)
+			} else {
+				emptyState(t, p, "circle-check", "还没有完成的传输", "", nil)
+			}
+			return
 		}
-		ui.List(c, &x.list, len(shown), func(i int) {
-			a.transferRow(c, t, p, shown[i], i)
-		}).Grow(1).Padding(4, 10, 20)
+		ui.Column().Style(style.Grow(1)).Children(func() {
+			if x.tab == 0 {
+				a.speedCard(t, p)
+			}
+			if reading {
+				ui.Row().Style(style.Gap(8), style.Padding(0, 20, 0, 20), style.Align(style.Center)).Children(func() {
+					ui.Spinner()
+					ui.Text("正在读取文件夹，其中的文件会陆续加入").Style(style.FontSize(12), style.TextColor(t.TextMuted))
+				})
+			}
+			ui.List(rows, func(r row) int64 { return r.id }, func(r row, _ ui.ListRow) { a.transferRow(t, p, r.task) }).MoveAnimation(motionPanel).OnActivate(func(r row) {
+				task := r.task.Peek()
+				if task.State == transfer.Done && task.Kind == transfer.Download {
+					mygo.Shell.OpenPath(task.Local)
+				}
+			}).Style(style.Grow(1), style.Padding(4, 10, 20, 10))
+		})
+	})
+}
+
+// Run the sampler for the lifetime of the shell, including while the
+// transfer page is hidden. The clock stops once all samples are idle.
+func (a *App) sampleTransfers() {
+	c := ui.Current()
+	ui.DynamicOn(func() bool { a.revision.Get(); n, _ := a.transferPulse(); return n > 0 || len(a.transfers.speeds) > 0 }, func(active bool) {
+		if !active {
+			return
+		}
+		var cancel func()
+		var tick func()
+		tick = func() {
+			a.sampleSpeed(c.Now())
+			if len(a.transfers.speeds) > 0 {
+				cancel = c.After(time.Second, tick)
+			}
+			a.refresh()
+		}
+		tick()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
 	})
 }
 
 // speedCard is what the transfers do together, as Pulse's power card: the
 // speed in large figures, the tasks and connections beside it, and the
 // last two minutes of speed in dots.
-func (a *App) speedCard(c *ui.Context, t *ui.Theme, p *palette) {
-	down, up, queued, speed := a.transferCounts()
+func (a *App) speedCard(t *ui.Theme, p *palette) {
+	type stats struct {
+		down, up, queued int
+		speed            float64
+	}
+	totals := ui.NewMemo(func() stats { a.revision.Get(); d, u, q, s := a.transferCounts(); return stats{d, u, q, s} })
 	cfg := a.transferConfig()
 	green := navItems[1].tile
-	group(c, p).Margin(4, 20, 8).Padding(16, 18).Gap(12).Transition(popIn).Children(func() {
-		ui.Row(c).Gap(36).AlignItems(ui.End).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "当前速度").FontSize(12).TextColor(t.TextMuted)
-				ui.Row(c).Gap(5).AlignItems(ui.Baseline).Children(func() {
-					n, unit := "0", "B/s"
-					if speed > 0 {
-						v, u, _ := strings.Cut(humanSpeed(speed), " ")
-						n, unit = v, u
-					}
-					figure(c, n).FontSize(36).FontWeight(700).ContentTransition(ui.ContentTransition{Numeric: true})
-					ui.Text(c, unit).FontSize(16).FontWeight(600).TextColor(t.TextMuted)
+	group(p).Style(style.Margin(4, 20, 8, 20), style.Padding(16, 18), style.Gap(12), popIn).Children(func() {
+		ui.Row().Style(style.Gap(36), style.Align(style.End)).Children(func() {
+			ui.Column().Style(style.Gap(2)).Children(func() {
+				ui.Text("当前速度").Style(style.FontSize(12), style.TextColor(t.TextMuted))
+				ui.Row().Style(style.Gap(5), style.Align(style.Baseline)).Children(func() {
+					parts := ui.NewMemo(func() [2]string {
+						if speed := totals.Get().speed; speed > 0 {
+							n, unit, _ := strings.Cut(humanSpeed(speed), " ")
+							return [2]string{n, unit}
+						}
+						return [2]string{"0", "B/s"}
+					})
+					ui.Text(func() string { return parts.Get()[0] }).Style(style.FontSize(36), style.FontWeight(700), style.FontFeatures("tnum")).ContentTransition(ui.ContentTransition{Numeric: true})
+					ui.Text(func() string { return parts.Get()[1] }).Style(style.FontSize(16), style.FontWeight(600), style.TextColor(t.TextMuted))
 				})
 			})
-			stat := func(label, value string) {
-				ui.Column(c).Gap(2).Padding(0, 0, 6).Children(func() {
-					ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
-					figure(c, value).FontWeight(600).ContentTransition(ui.ContentTransition{Numeric: true})
+			stat := func(label string, value func() string) {
+				ui.Column().Style(style.Gap(2), style.PaddingBottom(6)).Children(func() {
+					ui.Text(label).Style(style.FontSize(12), style.TextColor(t.TextMuted))
+					ui.Text(value).Style(style.FontWeight(600), style.FontFeatures("tnum")).ContentTransition(ui.ContentTransition{Numeric: true})
 				})
 			}
-			stat("下载", itoa(down))
-			stat("上传", itoa(up))
-			stat("排队", itoa(queued))
-			stat("连接", itoa(cfg.Threads)+" × "+itoa(cfg.Parallel))
+			stat("下载", func() string { return itoa(totals.Get().down) })
+			stat("上传", func() string { return itoa(totals.Get().up) })
+			stat("排队", func() string { return itoa(totals.Get().queued) })
+			stat("连接", func() string { return itoa(cfg.Threads) + " × " + itoa(cfg.Parallel) })
 		})
-		speeds := a.transfers.speeds
-		ui.Box(c).Height(64).FillWidth().Radius(8).Background(green.Alpha(0.07)).Draw(func(pt *ui.Painter, r ui.Rect) {
-			dotChart(pt, ui.Rect{X: r.X + 10, Y: r.Y + 8, W: r.W - 20, H: r.H - 16}, speeds, green)
+		chart := ui.Box().Style(style.Height(64), style.Width(style.Fill), style.Radius(8), style.Background(green.Alpha(0.07))).Draw(func(pt *ui.Painter, r ui.Rect) {
+			dotChart(pt, ui.Rect{X: r.X + 10, Y: r.Y + 8, W: r.W - 20, H: r.H - 16}, a.transfers.speeds, green)
 		})
-		ui.Row(c).Margin(-6, 10, 0).FontSize(10).TextColor(p.Faint).Children(func() {
-			ui.Text(c, "2 分钟前")
-			ui.Spacer(c)
-			ui.Text(c, "1 分钟前")
-			ui.Spacer(c)
-			ui.Text(c, "现在")
+		sample := ui.NewMemo(func() time.Time { a.revision.Get(); return a.transfers.sampled })
+		ui.Effect(func() { sample.Get(); chart.Repaint() })
+		pointerTip(chart, func(f float32) string {
+			sample.Get()
+			values := a.transfers.speeds
+			width := chart.Size().Get().Width
+			f = clamp((f*width-10)/max(1, width-20), 0, 1)
+			ago := int((1-f)*(speedHistory-1) + 0.5)
+			if ago >= len(values) {
+				return ""
+			}
+			label := "现在"
+			if ago > 0 {
+				label = itoa(ago) + " 秒前"
+			}
+			return label + " · " + humanSpeed(values[len(values)-1-ago])
+		})
+		ui.Row().Style(style.Margin(-6, 10, 0, 10)).Style(style.FontSize(10), style.TextColor(p.Faint)).Children(func() {
+			ui.Text("2 分钟前")
+			ui.Spacer()
+			ui.Text("1 分钟前")
+			ui.Spacer()
+			ui.Text("现在")
 		})
 	})
 }
 
 // dotChart draws values as columns of dots, the latest at the right, each
 // as tall as its share of the largest, on a grid of faint dots.
-func dotChart(pt *ui.Painter, r ui.Rect, values []float64, color ui.Color) {
+func dotChart(pt *ui.Painter, r ui.Rect, values []float64, color style.Color) {
 	const d, step = 3.5, 6
 	cols, rows := int((r.W+step-d)/step), int((r.H+step-d)/step)
 	if cols <= 0 || rows <= 0 {
@@ -348,7 +425,7 @@ func dotChart(pt *ui.Painter, r ui.Rect, values []float64, color ui.Color) {
 	}
 	faint := color.Alpha(0.18)
 	for col := range cols {
-		i := len(values) - cols + col // the sample this column shows
+		i := len(values) - 1 - int(float64(cols-1-col)*(speedHistory-1)/float64(max(1, cols-1))+0.5)
 		lit := 0
 		if i >= 0 && top > 0 && values[i] > 0 {
 			lit = max(1, int(values[i]/top*float64(rows)+0.5))
@@ -365,63 +442,65 @@ func dotChart(pt *ui.Painter, r ui.Rect, values []float64, color ui.Color) {
 
 // transferRow is one task, as the rows of Pulse's lists of apps: its name
 // and how it goes on a line, a slim bar of its progress under them.
-func (a *App) transferRow(c *ui.Context, t *ui.Theme, p *palette, task transfer.Task, i int) {
-	col := ui.Column(c.Key(task.ID)).Padding(8, 10).Gap(6).Radius(8)
-	if col.Hovered() {
-		col.Background(p.Hover)
-	}
-	f := baidu.File{Name: task.Name, Path: task.Remote}
-	col.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.fileIcon(c, t, p, &f, 18)
-			wholeOnHover(ui.Text(c, task.Name).SingleLine().Shrink(1), task.Name)
-			arrow, color := "↓", t.Accent
-			if task.Kind == transfer.Upload {
-				arrow, color = "↑", t.Success
-			}
-			if task.State != transfer.Running {
-				color = p.Faint
-			}
-			ui.Text(c, arrow).FontSize(12).FontWeight(700).TextColor(color)
-			ui.Spacer(c)
-			detail := figure(c, transferDetail(task)).FontSize(12).TextColor(t.TextMuted).Shrink(1)
-			if task.State == transfer.Failed {
-				detail.TextColor(t.Danger)
-			} else if task.State == transfer.Queued && task.Retries > 0 {
-				detail.TextColor(t.Warning)
-			}
-			ui.Row(c).Gap(0).Children(func() { a.transferActions(c, t, p, task) })
-		})
-		if task.State != transfer.Done {
-			frac := float32(0)
-			if task.Size > 0 {
-				frac = float32(float64(task.Done) / float64(task.Size))
-			}
-			fill := t.Accent
-			switch task.State {
-			case transfer.Paused, transfer.Queued:
-				fill = p.Faint
-			case transfer.Failed:
-				fill = t.Danger
-			}
-			if task.Kind == transfer.Upload && task.State == transfer.Running {
-				fill = t.Success
-			}
-			ui.Row(c).Gap(10).AlignItems(ui.Center).PaddingStart(26).Children(func() {
-				bar := ui.Box(c).Grow(1).Height(5).Radius(3).Background(p.Control)
-				shown := bar.AnimateTo("p", frac, motionPanel)
-				bar.Draw(func(pt *ui.Painter, r ui.Rect) {
-					if w := r.W * shown; w > 0 {
-						pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(w, r.H), H: r.H}, fill, r.H/2)
-					}
-				})
-				figure(c, itoa(int(frac*100))+"%").Width(34).FontSize(11).TextAlign(ui.End).TextColor(t.TextMuted)
+func (a *App) transferRow(t *ui.Theme, p *palette, current *ui.Signal[transfer.Task]) {
+	ui.DynamicOn(func() transfer.State { return current.Get().State }, func(_ transfer.State) {
+		task := current.Peek()
+		col := ui.Column().Key(task.ID).Style(style.Padding(8, 10), style.Gap(6), style.Radius(8))
+		col.Style(style.Hover(style.Background(p.Hover)))
+		f := baidu.File{Name: task.Name, Path: task.Remote}
+		col.Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				a.fileIcon(t, p, &f, 18)
+				wholeOnHover(ui.Text(task.Name).Style(style.SingleLine(true), style.Shrink(1)), task.Name)
+				arrow, color := "↓", t.Accent
+				if task.Kind == transfer.Upload {
+					arrow, color = "↑", t.Success
+				}
+				if task.State != transfer.Running {
+					color = p.Faint
+				}
+				ui.Text(arrow).Style(style.FontSize(12), style.FontWeight(700), style.TextColor(color))
+				ui.Spacer()
+				detail := ui.Text(func() string { return transferDetail(current.Get()) }).Style(style.FontFeatures("tnum"), style.FontSize(12), style.TextColor(t.TextMuted), style.Shrink(1))
+				if task.State == transfer.Failed {
+					detail.Style(style.TextColor(t.Danger))
+				} else if task.State == transfer.Queued && task.Retries > 0 {
+					detail.Style(style.TextColor(t.Warning))
+				}
+				ui.Row().Style(style.Gap(0)).Children(func() { a.transferActions(t, p, task) })
 			})
-		}
+			if task.State != transfer.Done {
+				frac := ui.NewMemo(func() float32 {
+					v := current.Get()
+					if v.Size <= 0 {
+						return 0
+					}
+					return clamp(float32(float64(v.Done)/float64(v.Size)), 0, 1)
+				})
+				fill := t.Accent
+				switch task.State {
+				case transfer.Paused, transfer.Queued:
+					fill = p.Faint
+				case transfer.Failed:
+					fill = t.Danger
+				}
+				if task.Kind == transfer.Upload && task.State == transfer.Running {
+					fill = t.Success
+				}
+				ui.Row().Style(style.Gap(10), style.Align(style.Center), style.PaddingStart(26)).Children(func() {
+					bar := ui.Box().Style(style.Grow(1), style.Height(5), style.Radius(3), style.Background(p.Control))
+					shown := ui.AnimateTo(frac.Get, motionPanel)
+					ui.Effect(func() { shown.Get(); bar.Repaint() })
+					bar.Draw(func(pt *ui.Painter, r ui.Rect) {
+						if w := r.W * shown.Peek(); w > 0 {
+							pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(w, r.H), H: r.H}, fill, r.H/2)
+						}
+					})
+					ui.Text(func() string { return itoa(int(frac.Get()*100)) + "%" }).Style(style.FontFeatures("tnum"), style.Width(34), style.FontSize(11), style.TextAlign(style.End), style.TextColor(t.TextMuted))
+				})
+			}
+		})
 	})
-	if task.State == transfer.Done && col.DoubleClicked() && task.Kind == transfer.Download {
-		mygo.Shell.OpenPath(task.Local)
-	}
 }
 
 func transferDetail(task transfer.Task) string {
@@ -463,75 +542,87 @@ func humanDuration(d time.Duration) string {
 	return itoa(int(d.Hours())) + " 小时 " + itoa(int(d.Minutes())%60) + " 分"
 }
 
-func (a *App) transferActions(c *ui.Context, t *ui.Theme, p *palette, task transfer.Task) {
+func (a *App) transferActions(t *ui.Theme, p *palette, task transfer.Task) {
 	m := a.xfer
 	if m == nil {
 		return
 	}
 	switch task.State {
 	case transfer.Running, transfer.Queued:
-		if iconButton(c, t, p, "pause", "暂停").Clicked() {
+		iconButton(t, p, "pause", "暂停").OnClick(func() {
 			m.Pause(task.ID)
-		}
+		})
 	case transfer.Paused, transfer.Failed:
-		if iconButton(c, t, p, "play", "继续").Clicked() {
+		iconButton(t, p, "play", "继续").OnClick(func() {
 			m.Resume(task.ID)
-		}
+		})
 	case transfer.Done:
 		if task.Kind == transfer.Download {
-			if iconButton(c, t, p, "external-link", "打开").Clicked() {
+			iconButton(t, p, "external-link", "打开").OnClick(func() {
 				mygo.Shell.OpenPath(task.Local)
-			}
-			if iconButton(c, t, p, "folder-open", "在文件夹中显示").Clicked() {
+			})
+			iconButton(t, p, "folder-open", "在文件夹中显示").OnClick(func() {
 				mygo.Shell.ShowItemInFolder(task.Local)
-			}
-		} else if iconButton(c, t, p, "folder-open", "在网盘中显示").Clicked() {
-			a.router.Push(filesRoute(path.Dir(task.Remote)))
+			})
+		} else {
+			iconButton(t, p, "folder-open", "在网盘中显示").OnClick(func() { a.router.Push(filesRoute(path.Dir(task.Remote))) })
 		}
 	}
 	label := "取消"
 	if task.State == transfer.Done {
 		label = "移除记录"
 	}
-	if iconButton(c, t, p, "x", label).Clicked() {
+	iconButton(t, p, "x", label).OnClick(func() {
 		m.Remove(task.ID)
-	}
+	})
 }
 
 // transfersToolbar is the title bar's controls on the transfers page.
-func (a *App) transfersToolbar(c *ui.Context, t *ui.Theme, p *palette) {
+func (a *App) transfersToolbar(t *ui.Theme, p *palette) {
 	m := a.xfer
 	if m == nil {
 		return
 	}
-	stopped, going, done := 0, 0, 0
-	for _, task := range a.transfers.tasks {
-		if task.State == transfer.Paused || task.State == transfer.Failed {
-			stopped++
+	tab := ui.NewSignal(a.transfers.tab)
+	ui.Watch(tab.Get, func(i, _ int) {
+		if a.transfers.tab != i {
+			a.transfers.tab = i
+			a.refresh()
 		}
-		if task.State == transfer.Done {
-			done++
-		} else {
-			going++
+	})
+	type counts struct{ stopped, going, done int }
+	ui.DynamicOn(func() counts {
+		a.revision.Get()
+		stopped, going, done := 0, 0, 0
+		for _, task := range a.transfers.tasks {
+			if task.State == transfer.Paused || task.State == transfer.Failed {
+				stopped++
+			}
+			if task.State == transfer.Done {
+				done++
+			} else {
+				going++
+			}
 		}
-	}
-	tabs := choice(c, t, p, &a.transfers.tab, a.compact, "进行中 "+itoa(going), "已完成 "+itoa(done)).Label("传输")
-	if !a.compact {
-		tabs.Width(190)
-	}
-	if a.activeTransfers() > 0 {
-		if pill(c, t, p, "", "全部暂停", false).Clicked() {
-			m.PauseAll()
+		return counts{stopped, going, done}
+	}, func(n counts) {
+		stopped, going, done := n.stopped, n.going, n.done
+		tabs := choice(t, p, tab, a.compact, "进行中 "+itoa(going), "已完成 "+itoa(done)).Label("传输")
+		if !a.compact {
+			tabs.Style(style.Width(190))
 		}
-	} else if stopped > 0 && pill(c, t, p, "", "全部开始", false).Clicked() {
-		m.ResumeAll()
-	}
-	if a.transfers.tab == 1 && done > 0 && toolButton(c, t, p, "trash-2", "清除已完成").Clicked() {
-		m.ClearFinished()
-	}
-	if toolButton(c, t, p, "folder-open", "打开下载文件夹").Clicked() {
+		if a.activeTransfers() > 0 {
+			pill(t, p, "", "全部暂停", false).OnClick(func() {
+				m.PauseAll()
+			})
+		} else if stopped > 0 {
+			pill(t, p, "", "全部开始", false).OnClick(m.ResumeAll)
+		}
+		ui.Show(func() bool { return tab.Get() == 1 && done > 0 }, func() { toolButton(t, p, "trash-2", "清除已完成").OnClick(m.ClearFinished) })
+	})
+	toolButton(t, p, "folder-open", "打开下载文件夹").OnClick(func() {
 		dir := a.settings.downloadDir()
 		os.MkdirAll(dir, 0o755)
 		mygo.Shell.OpenPath(dir)
-	}
+	})
 }

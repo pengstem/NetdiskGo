@@ -1,0 +1,138 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestFolderDropAndHover(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	tt.Advance(time.Second)
+	r, ok := tt.Find("照片")
+	if !ok {
+		t.Fatal("missing photo folder")
+	}
+	at := r.Center()
+	path := filepath.Join(t.TempDir(), "直达.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.DragFiles(at) || !tt.HasText("到「照片」") {
+		t.Fatalf("folder target: %q", tt.Texts())
+	}
+	save(t, tt, "drop-folder")
+	if !tt.DropFiles(at, path) {
+		t.Fatal("drop rejected")
+	}
+	waitUntil(t, tt, "folder upload", func() bool { return srv.Exists("/照片/直达.txt") })
+	if a.currentDir() != "/" || srv.Exists("/直达.txt") {
+		t.Error("drop used parent or opened folder too soon")
+	}
+	tt.DragFiles(at)
+	tt.Advance(350 * time.Millisecond)
+	tt.DragFilesOut()
+	tt.Advance(time.Second)
+	if a.currentDir() != "/" {
+		t.Fatal("hover after leave")
+	}
+	tt.DragFiles(at)
+	tt.Advance(time.Second)
+	tt.DragFilesOut()
+	waitUntil(t, tt, "hovered listing", func() bool { return a.listings["/照片"] != nil && listed(a, "/照片", "直达.txt") })
+	if a.currentDir() != "/照片" {
+		t.Fatal(a.currentDir())
+	}
+}
+
+func TestInspectorAndSidebar(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	tt.Advance(time.Second)
+	for _, label := range []string{"显示详情栏", "README.md"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(400 * time.Millisecond)
+	}
+	if !tt.HasText("文件详情") || !tt.HasText("打开") {
+		t.Fatal(tt.Texts())
+	}
+	save(t, tt, "inspector")
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyS)
+	tt.Advance(300 * time.Millisecond)
+	if !a.sidebarCollapsed || !tt.HasText("显示侧栏") {
+		t.Fatal("sidebar shortcut")
+	}
+	if err := tt.Click("显示侧栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Resize(780, 600)
+	tt.Advance(time.Second)
+	save(t, tt, "inspector-narrow")
+	if err := tt.Click("关闭详情栏"); err != nil {
+		t.Fatal(err)
+	}
+	if a.inspector.Peek() {
+		t.Error("still open")
+	}
+}
+
+func TestMarkdownFindAndSearchHistory(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	a.rememberSearch("示例")
+	a.rememberSearch("Go")
+	a.rememberSearch("go")
+	if got := a.searchHistory(); len(got) != 2 || got[0] != "go" {
+		t.Fatalf("%q", got)
+	}
+	a.settings.SearchUK++
+	if len(a.searchHistory()) != 0 {
+		t.Fatal("another account's search")
+	}
+	a.open(fileNamed(t, a, "/", "README.md"))
+	waitFor(t, tt, "查找")
+	tt.Advance(time.Second)
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("旅行")
+	tt.Advance(300 * time.Millisecond)
+	save(t, tt, "markdown-find")
+	if tt.HasText("无匹配项") || !a.pv.finding.Peek() || a.query != "" {
+		t.Fatal("find leaked to search")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.pv == nil || a.pv.finding.Peek() {
+		t.Error("Escape must close only find")
+	}
+}
+
+func TestSettingsShortcutRecorder(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Advance(time.Second)
+	if err := tt.Click("打开设置快捷键"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	if a.settings.SettingsKey != nil {
+		t.Fatal("search shortcut stolen")
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyK)
+	tt.Advance(time.Second)
+	if a.settings.keys().Settings.Key != ui.KeyK {
+		t.Fatalf("binding: %+v", a.settings.keys())
+	}
+	a.router.Push("/files")
+	tt.Advance(time.Second)
+	tt.Key(ui.Cmd, ui.KeyComma)
+	if a.router.Path() != "/files" {
+		t.Error("old binding remained active")
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyK)
+	if a.router.Path() != "/settings" {
+		t.Error("new binding inactive")
+	}
+}

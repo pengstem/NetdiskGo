@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -14,6 +15,9 @@ import (
 // showInfo opens the details of files, as Finder's Get Info: a folder's
 // listing is read for what it holds.
 func (a *App) showInfo(dir string, files []baidu.File) {
+	if len(files) == 0 {
+		return
+	}
 	a.ask(dlgInfo, dir, files)
 	if len(files) == 1 && files[0].IsDir {
 		a.listingFor(files[0].Path)
@@ -23,39 +27,51 @@ func (a *App) showInfo(dir string, files []baidu.File) {
 // infoDialog shows what the netdisk knows of the files in the dialog: of
 // one, its kind, size, place, times and checksum; of several, how many and
 // how large.
-func (a *App) infoDialog(c *ui.Context, t *ui.Theme, p *palette) {
-	d := &a.dlg
-	files := d.files
+func (a *App) infoDialog(t *ui.Theme, p *palette) {
+	files := a.dlg.files
+	a.infoDetails(t, p, files)
+	ui.Row().Style(style.Gap(8), style.Justify(style.End), style.MarginTop(4)).Children(func() {
+		if len(files) == 1 {
+			pill(t, p, "copy", "复制路径", false).OnClick(func() { a.copy(files[0].Path, "已复制路径"); a.refresh() })
+		}
+		pill(t, p, "", "完成", true).AutoFocus().OnClick(a.cancelDialog)
+	})
+}
+
+func (a *App) infoDetails(t *ui.Theme, p *palette, files []baidu.File) {
+	if len(files) == 0 {
+		return
+	}
 	one := len(files) == 1
 	f := files[0]
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(48, 48).Center().Shrink(0).Children(func() {
+	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Box().Style(style.Width(48), style.Height(48), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
 			if one {
-				a.fileIcon(c, t, p, &f, 48)
+				a.fileIcon(t, p, &f, 48)
 			} else {
-				ui.Icon(c, icon("layers")).FontSize(36).TextColor(t.TextMuted)
+				ui.Icon(icon("layers")).Style(style.FontSize(36), style.TextColor(t.TextMuted))
 			}
 		})
-		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(3)).Children(func() {
 			title := itoa(len(files)) + " 项"
 			kind := countKinds(files)
 			if one {
 				title, kind = f.Name, kindLabel(&f)
 			}
-			ui.Text(c, title).FontSize(15).FontWeight(600).Selectable()
-			ui.Text(c, kind).TextColor(t.TextMuted).SingleLine()
+			ui.Text(title).Style(style.FontSize(15), style.BreakAll(true), style.FontWeight(600)).Selectable()
+			ui.Text(kind).Style(style.TextColor(t.TextMuted), style.SingleLine(true))
 		})
 	})
-	ui.Column(c).Padding(4, 12).Radius(10).Background(p.Group).Dividers(1, p.Hairline).Children(func() {
+	ui.Column().Style(style.Padding(4, 12), style.Radius(10), style.Background(p.Group)).Dividers(style.Rule{Width: 1, Color: p.Hairline}).Children(func() {
 		row := func(label, value string) {
-			ui.Row(c).Padding(7, 0).Gap(12).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, label).Width(64).Shrink(0).TextColor(t.TextMuted)
-				ui.Text(c, value).Grow(1).Shrink(1).FontFeatures("tnum").Selectable()
+			ui.Row().Style(style.Padding(7, 0), style.Gap(12), style.Align(style.Start)).Children(func() {
+				ui.Text(label).Style(style.Width(64), style.NoShrink(true), style.TextColor(t.TextMuted))
+				ui.Text(value).Style(style.Grow(1), style.Shrink(1), style.BreakAll(label == "MD5" || label == "位置"), style.FontFeatures("tnum")).Selectable()
 			})
 		}
 		switch {
 		case one && f.IsDir:
-			row("包含", a.folderHolds(f.Path))
+			ui.DynamicOn(func() string { a.revision.Get(); return a.folderHolds(f.Path) }, func(contents string) { row("包含", contents) })
 		case one:
 			row("大小", exactSize(f.Size))
 		default:
@@ -76,14 +92,6 @@ func (a *App) infoDialog(c *ui.Context, t *ui.Theme, p *palette) {
 			if !f.IsDir && f.MD5 != "" {
 				row("MD5", f.MD5)
 			}
-		}
-	})
-	ui.Row(c).Gap(8).Justify(ui.End).Margin(4, 0, 0).Children(func() {
-		if one && pill(c, t, p, "copy", "复制路径", false).Clicked() {
-			a.copy(f.Path, "已复制路径")
-		}
-		if pill(c, t, p, "", "完成", true).AutoFocus().Clicked() {
-			d.open = false
 		}
 	})
 }

@@ -1,21 +1,19 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-// Context menus and toolbar menus share the theme, spacing and motion.
-// Keep MyGo's item highlights and keyboard navigation intact.
-func menuPanel(panel ui.Element) {
-	panel.Radius(10).Padding(4).Transition(popIn)
+func styledMenu(build func(*ui.Menu)) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		m.Style(s.Radius(10), s.Padding(4), popIn).ItemStyle(s.Padding(5, 10), s.Radius(6))
+		build(m)
+	}
 }
-
-func menuItem(item ui.Element) {
-	item.Padding(5, 10).Radius(6)
-}
-
 func contextMenu(e ui.Element, build func(*ui.Menu)) ui.Element {
-	return e.PopoverMenu(build, ui.PopoverMenuOptions{Panel: menuPanel, Item: menuItem})
+	return e.PopoverMenu(styledMenu(build))
 }
-
 func menuButton(e ui.Element, build func(*ui.Menu)) ui.Element {
-	return e.PopoverMenuButton(build, ui.PopoverMenuButtonOptions{Panel: menuPanel, Item: menuItem})
+	return e.PopoverMenuButton(styledMenu(build))
 }

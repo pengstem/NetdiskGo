@@ -222,6 +222,10 @@ func (a *App) loadProfile(c *baidu.Client, u *baidu.User) {
 
 // signOut forgets the session.
 func (a *App) signOut() {
+	defer a.refresh()
+	a.settings.SearchHistory, a.settings.SearchUK = nil, 0
+	a.query, a.found = "", searchState{}
+	a.inspector.Set(false)
 	if a.store != nil && !a.fake {
 		a.saveMu.Lock()
 		a.store.Clear()

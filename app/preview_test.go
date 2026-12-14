@@ -146,6 +146,7 @@ func TestPreviewMarkdownAndPDF(t *testing.T) {
 
 func TestPreviewPDFZoom(t *testing.T) {
 	a, tt, _ := signedIn(t)
+	tt.SetScale(2)
 	a.router.Push(filesRoute("/文档"))
 	waitFor(t, tt, "年度报告.pdf")
 	a.open(fileNamed(t, a, "/文档", "年度报告.pdf"))
@@ -177,8 +178,8 @@ func TestPreviewPDFZoom(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.Key0)
 	tt.Advance(100 * time.Millisecond)
-	if pv.zoom != 1 || pv.pdfScroll.X != 0 {
-		t.Errorf("Cmd0: zoom %v, scrolled %v", pv.zoom, pv.pdfScroll.X)
+	if pv.zoom != 1 || pv.pdfScroll.X() != 0 {
+		t.Errorf("Cmd0: zoom %v, scrolled %v", pv.zoom, pv.pdfScroll.X())
 	}
 	tt.Key(ui.Cmd, ui.KeyEqual)
 	tt.Advance(100 * time.Millisecond)
@@ -196,12 +197,12 @@ func TestPreviewPDFZoom(t *testing.T) {
 	x, y := v.W/2+150, v.H/2
 	where := func() (int, float32, float32) {
 		l := pv.pdfLayout()
-		cx, cy := pv.pdfScroll.X+x, pv.pdfScroll.Y+y
+		cx, cy := pv.pdfScroll.X()+x, pv.pdfScroll.Y()+y
 		i := l.pageAt(cy)
 		return i, (cx - l.left()) / l.w, (cy - l.tops[i]) / l.heights[i]
 	}
 	i0, fx0, fy0 := where()
-	tt.Pinch(v.X+x, v.Y+y, 3)
+	tt.Pinch(ui.Point{X: v.X + x, Y: v.Y + y}, 3)
 	tt.Advance(100 * time.Millisecond)
 	i1, fx1, fy1 := where()
 	if pv.zoom != 3 || i1 != i0 || abs(fx1-fx0) > 0.002 || abs(fy1-fy0) > 0.002 {
@@ -232,10 +233,10 @@ func TestPreviewPDFZoom(t *testing.T) {
 	}
 
 	// The wheel alone scrolls the pages, rather than zoom them.
-	tt.Wheel(v.X+x, v.Y+y, 0, 200)
+	tt.Wheel(ui.Point{X: v.X + x, Y: v.Y + y}, 0, 200, false, 0)
 	tt.Advance(500 * time.Millisecond)
-	if pv.zoom != 1 || pv.pdfScroll.Y == 0 {
-		t.Errorf("wheel: zoom %v, scrolled %v", pv.zoom, pv.pdfScroll.Y)
+	if pv.zoom != 1 || pv.pdfScroll.Y() == 0 {
+		t.Errorf("wheel: zoom %v, scrolled %v", pv.zoom, pv.pdfScroll.Y())
 	}
 }
 
@@ -249,6 +250,7 @@ func abs(f float32) float32 {
 func TestPreviewImage(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	a.gridView = true
+	a.refresh()
 	a.router.Push(filesRoute("/照片"))
 	waitFor(t, tt, "IMG_2310.jpg")
 	a.open(fileNamed(t, a, "/照片", "IMG_2312.jpg"))
@@ -330,10 +332,10 @@ func TestPreviewCopyImage(t *testing.T) {
 		t.Errorf("Cmd0 left zoom %v", a.pv.zoom)
 	}
 	tt.Advance(300 * time.Millisecond)
-	tt.RightClickAt(1180/2, 760/2)
+	tt.RightClickAt(ui.Point{X: 1180 / 2, Y: 760 / 2})
 	tt.Advance(100 * time.Millisecond)
-	if err := tt.ChooseMenuItem("复制路径"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
+	if err := chooseMenu(tt, "复制路径"); err != nil {
+		t.Fatalf("%v: %q", err, menuLabels(tt))
 	}
 	tt.Advance(100 * time.Millisecond)
 	if got := tt.Clipboard(); got != "/照片/IMG_2311.jpg" {
@@ -359,28 +361,28 @@ func TestPreviewPinchAndPan(t *testing.T) {
 	cx, cy := v.X+v.W/2, v.Y+v.H/2
 
 	// Two fingers on the picture as it fits move nothing.
-	tt.Scroll(cx, cy, 0, 40)
+	tt.Scroll(ui.Point{X: cx, Y: cy}, 0, 40)
 	if a.pv.zoom != 1 || a.pv.pan != (ui.Point{}) {
 		t.Errorf("scrolling at fit: zoom %v, pan %v", a.pv.zoom, a.pv.pan)
 	}
 	// A pinch 100 DIPs right of the center keeps that point under it.
-	tt.Pinch(cx+100, cy, 2)
+	tt.Pinch(ui.Point{X: cx + 100, Y: cy}, 2)
 	tt.Advance(100 * time.Millisecond)
 	if a.pv.zoom != 2 || a.pv.pan != (ui.Point{X: -100}) {
 		t.Errorf("pinch: zoom %v, pan %v", a.pv.zoom, a.pv.pan)
 	}
-	tt.Scroll(cx, cy, 30, 40)
+	tt.Scroll(ui.Point{X: cx, Y: cy}, 30, 40)
 	tt.Advance(100 * time.Millisecond)
 	if a.pv.zoom != 2 || a.pv.pan != (ui.Point{X: -130, Y: -40}) {
 		t.Errorf("pan: zoom %v, pan %v", a.pv.zoom, a.pv.pan)
 	}
-	tt.Pinch(cx, cy, 0.25)
+	tt.Pinch(ui.Point{X: cx, Y: cy}, 0.25)
 	tt.Advance(100 * time.Millisecond)
 	if a.pv.zoom != 1 || a.pv.pan != (ui.Point{}) {
 		t.Errorf("pinch back: zoom %v, pan %v", a.pv.zoom, a.pv.pan)
 	}
 	// A mouse wheel's notches still zoom.
-	tt.Wheel(cx, cy, 0, -100)
+	tt.Wheel(ui.Point{X: cx, Y: cy}, 0, -100, false, 0)
 	tt.Advance(300 * time.Millisecond)
 	if a.pv.zoom <= 1 {
 		t.Errorf("wheel left zoom %v", a.pv.zoom)
@@ -394,8 +396,8 @@ func TestCopyImageFromList(t *testing.T) {
 	tt.Advance(time.Second)
 	rightClickRow(t, tt, "kyoto-1.png")
 	tt.Advance(100 * time.Millisecond)
-	if err := tt.ChooseMenuItem("复制图片"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
+	if err := chooseMenu(tt, "复制图片"); err != nil {
+		t.Fatalf("%v: %q", err, menuLabels(tt))
 	}
 	if b := clipboardPicture(t, tt).Bounds(); b.Dx() != 800 || b.Dy() != 600 {
 		t.Errorf("copied %v", b)

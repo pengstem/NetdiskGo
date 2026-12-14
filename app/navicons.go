@@ -3,6 +3,7 @@ package app
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,7 +13,7 @@ import (
 
 // navGlyph draws the icon of a sidebar page into r, ms milliseconds into
 // its gesture; from navIconRun on it is at rest.
-func navGlyph(pt *ui.Painter, r ui.Rect, page string, ms float32, color ui.Color) {
+func navGlyph(pt *ui.Painter, r ui.Rect, page string, ms float32, color style.Color) {
 	size := min(r.W, r.H)
 	g := glyph{pt: pt, x: r.X + (r.W-size)/2, y: r.Y + (r.H-size)/2, s: size / 24, color: color}
 	g.w = 2.2 * g.s
@@ -120,7 +121,7 @@ func (q pose) apply(x, y float32) (float32, float32) {
 type glyph struct {
 	pt         *ui.Painter
 	x, y, s, w float32
-	color      ui.Color
+	color      style.Color
 	q          pose
 	path       ui.Path
 }

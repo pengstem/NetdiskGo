@@ -54,8 +54,9 @@ func (a *App) copyImage(f baidu.File, data []byte) {
 }
 
 // writePNG puts a PNG picture on the clipboard.
-func writePNG(c *ui.Context, png []byte) {
-	c.Services().WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, png))))
+func writePNG(png []byte) {
+	c := ui.Current()
+	c.Clipboard().SetData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, png))))
 }
 
 func copyError(err error) string {
@@ -87,12 +88,7 @@ func clipPNG(data []byte) ([]byte, error) {
 		if float64(w)*float64(h)*4 > float64(imageLimit) {
 			return nil, remote.ErrTooLarge
 		}
-		theme := ui.LightTheme()
-		theme.Background = ui.RGBA(0, 0, 0, 0)
-		img = ui.Render(func(c *ui.Context) {
-			c.SetTheme(theme)
-			ui.Image(c, svg).Size(w, h)
-		}, int(w), int(h), 1)
+		img = svg.Image(int(w), int(h), nil)
 	}
 	if o := exifOrientation(data); o > 1 {
 		img = orient(img, o)
