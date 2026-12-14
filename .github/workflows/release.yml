@@ -102,7 +102,7 @@ jobs:
         include:
           - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
           - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
-          # Signing (ad hoc) and the disk image need macOS.
+          # Signing and the disk image need macOS.
           - { name: macOS, os: macos-latest, platform: "darwin/universal" }
     steps:
       - uses: actions/checkout@v7
@@ -114,6 +114,24 @@ jobs:
       - name: Install NSIS, for the Windows installers
         if: matrix.name == 'Windows'
         run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Import the macOS release identity into a temporary keychain
+        if: matrix.name == 'macOS'
+        env:
+          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+        run: |
+          set -eo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/baidunetgo.keychain-db"
+          cert="$RUNNER_TEMP/baidunetgo.p12"
+          trap 'rm -f "$cert"' EXIT
+          printf '%s' "${MACOS_SIGNING_P12:?Missing signing identity}" | base64 -D > "$cert"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$cert" -k "$keychain" -P "${MACOS_SIGNING_PASSWORD:?Missing signing password}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
       - name: Build
         env:
           GOFLAGS: -tags=mygo_nowebview
@@ -121,11 +139,25 @@ jobs:
           PLATFORMS: ${{ matrix.platform }}
         run: |
           : "${MYGO_UPDATER_PRIVATE_KEY:?Missing update signing key}"
-          go tool mygo build -platform "$PLATFORMS"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # Pin the leaf certificate so changing or losing it cannot silently reset Keychain access.
+            identity=B5583994E70631E172FAB342B2AF9BD0167DBF28
+            go tool mygo build -platform "$PLATFORMS" -sign "$identity"
+            codesign --verify --strict --all-architectures \
+              -R="identifier \"com.pengstem.baidunetgo\" and certificate leaf = H\"$identity\"" \
+              build/darwin-universal/BaiduNetGo.app
+          else
+            go tool mygo build -platform "$PLATFORMS"
+          fi
           for platform in ${PLATFORMS//,/ }; do
             target="${platform/\//-}"
             test -s "build/$target/update-$target.json"
           done
+      - name: Remove the temporary keychain
+        if: always() && matrix.name == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/baidunetgo.keychain-db"
+          if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
