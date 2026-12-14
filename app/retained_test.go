@@ -61,10 +61,14 @@ func TestInspectorAndSidebar(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	save(t, tt, "inspector")
+	before, found := tt.Find("隐藏侧栏")
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyS)
 	tt.Advance(300 * time.Millisecond)
 	if !a.sidebarCollapsed || !tt.HasText("显示侧栏") {
 		t.Fatal("sidebar shortcut")
+	}
+	if after, ok := tt.Find("显示侧栏"); !found || !ok || before != after {
+		t.Fatalf("sidebar toggle moved from %v to %v", before, after)
 	}
 	if err := tt.Click("显示侧栏"); err != nil {
 		t.Fatal(err)

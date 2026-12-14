@@ -142,10 +142,7 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 	ui.Dynamic(func() {
 		label := map[bool]string{true: "显示侧栏", false: "隐藏侧栏"}[hidden.Get()]
 		ui.ButtonBase().Style(style.Position(style.Absolute), style.Left(func() float32 {
-			if hidden.Get() {
-				return max(c.TitleBar().Get().Left, 0) + 4
-			}
-			return size.Get() - 40
+			return max(c.TitleBar().Get().Left, 0) + 4
 		}), style.Top((barHeight()-28)/2), style.Width(32), style.Height(28), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.TextMuted), style.Hover(style.Background(p.Hover), style.TextColor(t.Text))).Label(label).Tooltip(label).OnClick(toggle).Children(func() { ui.Icon(icon("panel-left")).Style(style.FontSize(16)) })
 	})
 }
