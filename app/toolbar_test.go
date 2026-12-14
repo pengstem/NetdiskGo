@@ -213,3 +213,16 @@ func firstWidth(lo, hi int, ok func(w int) bool) int {
 	}
 	return lo
 }
+
+func TestFoldToolsBeforeOpenMeasurement(t *testing.T) {
+	a := &App{toolsFolded: true, toolsWidth: [2]float32{0, 154}}
+	for _, open := range []bool{false, true} {
+		a.searchOpen = open
+		if !a.foldTools(465, 454) || !a.foldTools(465, 500) {
+			t.Errorf("tools reopened without enough room (search open %v)", open)
+		}
+		if a.foldTools(465, 800) {
+			t.Error("tools stayed folded in a wide window")
+		}
+	}
+}

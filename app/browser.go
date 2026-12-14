@@ -811,7 +811,15 @@ func (a *App) foldTools(path, room float32) bool {
 		return path > room
 	}
 	cost := a.toolsWidth[0] - a.toolsWidth[1]
-	if !a.searchOpen {
+	// On startup the first layout can fold before the open tools report
+	// their width. Allow for the larger view switch and upload label until
+	// both measurements are available.
+	if a.toolsWidth[0] == 0 || a.toolsWidth[1] == 0 {
+		cost = 72
+	}
+	if a.searchOpen {
+		cost += searchOpenWidth - searchOpenFolded
+	} else {
 		cost += searchWidth - searchFolded
 	}
 	return path > room-cost

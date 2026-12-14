@@ -205,6 +205,7 @@ func (a *App) suggestions() []string {
 // searchWidth and searchFolded are how wide the search field is closed,
 // in a wide title bar and folded into a button.
 const searchWidth, searchFolded = 170, 28
+const searchOpenWidth, searchOpenFolded = 240, 130
 
 // The same field stays mounted when folded so Cmd-F can focus it.
 func (a *App) searchField(t *ui.Theme, p *palette) {
@@ -230,9 +231,9 @@ func (a *App) searchField(t *ui.Theme, p *palette) {
 	}), style.BorderWidth(0), style.NoShrink(true), style.Background(p.Control), style.Hover(style.Background(t.SurfaceHover)), style.Width(func() float32 {
 		if open.Get() {
 			if a.folded.Get() && a.currentDir() != "" {
-				return 130
+				return searchOpenFolded
 			}
-			return 240
+			return searchOpenWidth
 		}
 		if fold() {
 			return searchFolded
