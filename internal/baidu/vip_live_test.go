@@ -16,6 +16,7 @@ import (
 	"github.com/pengstem/baidunetgo/internal/baidu"
 	"github.com/pengstem/baidunetgo/internal/pcsimport"
 	"github.com/pengstem/baidunetgo/internal/player"
+	"github.com/pengstem/baidunetgo/internal/stream"
 	"github.com/pengstem/baidunetgo/internal/tune"
 )
 
@@ -130,17 +131,18 @@ func TestLiveMPVBig(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	u, err := c.DownloadURL(ctx, f.Path)
+	srv, err := stream.Start(c, baidu.Expired)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mpv, err := player.Find("")
+	defer srv.Close()
+	mpv, err := player.MPV.Find("")
 	if err != nil {
 		t.Skip(err)
 	}
-	args := append([]string{"--ao=null", "--vo=null", "--no-config", "--length=3", "--msg-level=all=warn"}, player.Args(u, "t", c.Headers())...)
+	args := append([]string{"--ao=null", "--vo=null", "--no-config", "--length=3", "--msg-level=all=warn"}, player.MPV.Args(srv.URL(f.Path, f.Size), "t")...)
 	out, err := exec.Command(mpv, args...).CombinedOutput()
-	// mpv's output holds the signed link: report only whether it played.
+	// mpv's output holds the stream URL: report only whether it played.
 	if err != nil {
 		t.Errorf("mpv on %s: %v (%d bytes of output)", path.Ext(f.Name), err, len(out))
 	}

@@ -20,7 +20,7 @@ type settings struct {
 	SettingsKey *ui.KeyShortcut `json:"settings_key,omitempty"`
 	SidebarKey  *ui.KeyShortcut `json:"sidebar_key,omitempty"`
 
-	MPV         string `json:"mpv,omitempty"`          // mpv's path, found on its own when empty
+	playerSettings
 	DownloadDir string `json:"download_dir,omitempty"` // where downloads go, Downloads when empty
 	Threads     int    `json:"threads,omitempty"`      // connections per download
 	Parallel    int    `json:"parallel,omitempty"`     // downloads at once

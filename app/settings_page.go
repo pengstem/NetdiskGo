@@ -6,8 +6,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"github.com/pengstem/baidunetgo/internal/player"
 )
 
 // version is the app's version, which mygo build links in from mygo.json.
@@ -78,7 +76,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 				return tuneViewKey{a.tuneOpen, a.tuning, a.tuneStage, a.tuneErr, s.Tune, s.Manual, s.DownloadDir}
 			}, func(_ tuneViewKey) { a.tuneSection(t, p) })
 			a.shortcutSettings(t, p)
-			ui.DynamicOn(func() string { a.revision.Get(); return s.MPV }, func(string) {
+			ui.DynamicOn(func() playerSettings { a.revision.Get(); return s.playerSettings }, func(playerSettings) {
 				section(t, p, "预览", func() {
 					if s.PreviewMB == 0 {
 						s.PreviewMB = 50
@@ -88,22 +86,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 							a.applySettings()
 						})
 					})
-					path, err := player.Find(s.MPV)
-					detail := tildePath(path)
-					if err != nil {
-						detail = "未找到，视频无法播放"
-					}
-					settingRow(t, p, "mpv 播放器", "", detail, func() {
-						if s.MPV != "" {
-							pill(t, p, "", "自动查找", false).OnClick(func() {
-								s.MPV = ""
-								a.applySettings()
-							})
-						}
-						pill(t, p, "", "选择…", false).OnClick(func() {
-							a.pickMPV()
-						})
-					})
+					a.playerRows(t, p)
 				})
 			})
 			section(t, p, "关于", func() {
@@ -157,20 +140,6 @@ func (a *App) pickDownloadDir() {
 		}
 		a.update(func() {
 			a.settings.DownloadDir = dirs[0]
-			a.applySettings()
-		})
-	}()
-}
-
-func (a *App) pickMPV() {
-	win := a.win
-	go func() {
-		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "选择 mpv"})
-		if err != nil || len(files) == 0 {
-			return
-		}
-		a.update(func() {
-			a.settings.MPV = files[0]
 			a.applySettings()
 		})
 	}()

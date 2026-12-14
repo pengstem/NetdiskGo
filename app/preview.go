@@ -19,7 +19,6 @@ import (
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
 	"github.com/pengstem/baidunetgo/internal/pdf"
-	"github.com/pengstem/baidunetgo/internal/player"
 	"github.com/pengstem/baidunetgo/internal/remote"
 )
 
@@ -92,15 +91,15 @@ func (pv *previewState) close() {
 }
 
 // openPreview shows a file's content: in the overlay for what the app
-// shows itself, in mpv for video and audio it does not play.
+// shows itself, in the external player for video and audio it does not play.
 func (a *App) openPreview(f baidu.File) {
 	k := kindOf(&f)
 	switch {
 	case k == kindVideo:
-		a.playInMPV(f)
+		a.playExternal(f)
 		return
 	case k == kindAudio && !inAppAudio(f.Name):
-		a.playInMPV(f)
+		a.playExternal(f)
 		return
 	}
 	if a.pv != nil {
@@ -302,30 +301,6 @@ func (a *App) startAudio(ctx context.Context, pv *previewState) {
 	}()
 }
 
-// playInMPV streams a file in mpv.
-func (a *App) playInMPV(f baidu.File) {
-	s := a.sess
-	if s == nil {
-		return
-	}
-	mpv, err := player.Find(a.settings.MPV)
-	if err != nil {
-		a.toast(err.Error(), "error")
-		return
-	}
-	if a.stream == nil {
-		a.toast("本地串流服务没有启动", "error")
-		return
-	}
-	// mpv reads through the app's loopback server, which turns its
-	// open-ended ranges into the bounded ones the netdisk serves.
-	if err := player.Play(mpv, a.stream.URL(f.Path, f.Size), f.Name, nil); err != nil {
-		a.toast("播放失败："+err.Error(), "error")
-		return
-	}
-	a.toast("正在用 mpv 播放「"+f.Name+"」", "")
-}
-
 // step shows the picture before (-1) or after (+1) in its folder.
 func (a *App) step(d int) {
 	pv := a.pv
@@ -459,11 +434,11 @@ func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
 			})
 		}
 		if pv.kind == kindAudio || pv.kind == kindVideo {
-			glassButton("external-link", "在 mpv 中播放").OnClick(func() {
+			glassButton("external-link", "在 "+string(a.settings.selectedPlayer())+" 中播放").OnClick(func() {
 				if pv.player != nil {
 					pv.player.Pause()
 				}
-				a.playInMPV(pv.file)
+				a.playExternal(pv.file)
 			})
 		}
 		glassButton("download", "下载").OnClick(func() {

@@ -679,8 +679,8 @@ func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
 			})
 		}
 		if k := kindOf(&f); one && (k == kindVideo || k == kindAudio) {
-			m.Item("用 mpv 播放").OnClick(func() {
-				a.playInMPV(f)
+			m.Item("用 " + string(a.settings.selectedPlayer()) + " 播放").OnClick(func() {
+				a.playExternal(f)
 			})
 		}
 		m.Separator()

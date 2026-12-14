@@ -358,11 +358,11 @@ func (r *run) previews(files []local) {
 	}
 	defer srv.Close()
 	playMPV := func(p string, size int64, secs string) (string, error) {
-		mpv, err := player.Find("")
+		mpv, err := player.MPV.Find("")
 		if err != nil {
 			return "", err
 		}
-		args := append([]string{"--ao=null", "--vo=null", "--no-config", "--really-quiet", "--length=" + secs}, player.Args(srv.URL(p, size), "自检", nil)...)
+		args := append([]string{"--ao=null", "--vo=null", "--no-config", "--really-quiet", "--length=" + secs}, player.MPV.Args(srv.URL(p, size), "自检")...)
 		ctx, cancel := context.WithTimeout(r.ctx, 60*time.Second)
 		defer cancel()
 		out, err := exec.CommandContext(ctx, mpv, args...).CombinedOutput()
