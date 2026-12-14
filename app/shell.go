@@ -62,6 +62,14 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 		collapsed.Set(a.sidebarCollapsed)
 	}
 	a.bindShortcuts(toggle)
+	// Keep the page mounted. Reveal the fixed-width navigation from its
+	// right edge so that its contents never wrap during a reversal.
+	width := ui.AnimateTo(func() float32 {
+		if collapsed.Get() {
+			return 0
+		}
+		return sidebarWidth + 1
+	}, motionPanel)
 	a.sampleTransfers()
 	vibrant := ui.Untrack(c.Vibrancy().Get)
 	if vibrant {
@@ -70,16 +78,18 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 	row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
 	row.Draw(func(p *ui.Painter, _ ui.Rect) { a.gpu = p.Accelerated() })
 	row.Children(func() {
-		ui.Show(func() bool { return !collapsed.Get() }, func() {
-			side := ui.Column().Style(style.Width(sidebarWidth), style.Height(style.Fill), style.NoShrink(true))
-			if !vibrant {
-				side.Style(style.Background(p.Sidebar))
-			}
-			side.Children(func() { a.sidebar(t, p) })
-			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.NoShrink(true), style.Background(p.Hairline))
+		ui.Box().Style(style.Width(width.Get), style.Height(style.Fill), style.NoShrink(true), style.Overflow(style.Clip)).Children(func() {
+			ui.Show(func() bool { return width.Get() > 0 }, func() {
+				side := ui.Column().Style(style.Position(style.Absolute), style.Right(1), style.Width(sidebarWidth), style.Height(style.Fill), style.NoShrink(true))
+				if !vibrant {
+					side.Style(style.Background(p.Sidebar))
+				}
+				side.Children(func() { a.sidebar(t, p) })
+				ui.Box().Style(style.Position(style.Absolute), style.Right(0), style.Width(1), style.Height(style.Fill), style.Background(p.Hairline))
+			})
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(t.Background)).Children(func() {
-			a.titleBar(t, p, collapsed)
+			a.titleBar(t, p, width)
 			a.router.View(func(r *ui.Route) {
 				switch {
 				case r.Match("/files/{path...}"):
@@ -253,14 +263,11 @@ func (a *App) navValue(page string) string {
 // the page's title over a line of what it holds, then its tools. It keeps
 // clear of all of bar.Right: on Linux that is a GTK header bar wider than
 // its buttons, and its empty part, though transparent, takes the clicks.
-func (a *App) titleBar(t *ui.Theme, p *palette, hidden ui.Reader[bool]) {
+func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 	c := ui.Current()
 	bar := ui.Untrack(c.TitleBar().Get)
 	row := ui.Row().Style(style.Height(barHeight()), style.NoShrink(true), style.PaddingStart(func() float32 {
-		if hidden.Get() {
-			return 60 + max(0, c.TitleBar().Get().Left)
-		}
-		return 20
+		return max(20, 60+max(0, c.TitleBar().Get().Left)-sidebar.Get())
 	}), style.PaddingEnd(bar.Right+14), style.Align(style.Center), style.Gap(8)).DragWindow()
 	size := row.Size()
 	type toolbarKey struct {

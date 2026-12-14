@@ -71,6 +71,7 @@ func TestFixedSidebarKeepsBrowserStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, tt, "演示用户")
+	tt.Advance(300 * time.Millisecond)
 	file, ok := tt.Find("README.md")
 	if !ok {
 		t.Fatal("missing README.md")
@@ -88,6 +89,25 @@ func TestFixedSidebarKeepsBrowserStatus(t *testing.T) {
 		t.Fatalf("narrow window changed sidebar width or lost the status bar: %v -> %v", file, narrow)
 	}
 	save(t, tt, "sidebar-fixed-narrow")
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyS)
+	tt.Advance(60 * time.Millisecond)
+	mid, ok := tt.Find("README.md")
+	if !ok || mid.X >= file.X || mid.X <= file.X-sidebarWidth {
+		t.Fatalf("no intermediate position: %v -> %v", file, mid)
+	}
+	if err := tt.Click("显示侧栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if end, ok := tt.Find("README.md"); !ok || end.X != file.X {
+		t.Fatalf("reversal: %v", end)
+	}
+	tt.SetReduceMotion(true)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyS)
+	tt.Advance(16 * time.Millisecond)
+	if tt.HasText("演示用户") || !tt.HasText(status) {
+		t.Fatal("reduced motion should collapse immediately")
+	}
 }
 
 func TestMarkdownFindAndSearchHistory(t *testing.T) {
