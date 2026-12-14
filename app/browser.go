@@ -935,7 +935,6 @@ func (a *App) filesToolbar(t *ui.Theme, p *palette, dir string) {
 		})
 		tools.Children(func() {
 			ui.DynamicOn(func() bool { a.revision.Get(); return a.gridView }, func(bool) { a.viewSwitch(t, p) })
-			toolButton(t, p, "info", "显示详情栏").OnClick(a.toggleInspector)
 			toolButton(t, p, "refresh-cw", "刷新").OnClick(func() {
 				a.reload(dir)
 			})

@@ -24,10 +24,9 @@ type App struct {
 	folded          *ui.Signal[bool]
 	CheckForUpdates func() // nil when running without the updater plugin
 
-	win       *mygo.Window
-	router    *ui.Router
-	revision  *ui.Signal[uint64]
-	inspector *ui.Signal[bool]
+	win      *mygo.Window
+	router   *ui.Router
+	revision *ui.Signal[uint64]
 
 	store *auth.Store
 	// saveMu guards saving, the client whose session is kept, and saved,
@@ -109,7 +108,7 @@ func New() *App {
 	}
 	r := ui.NewRouter(start)
 	r.Animation = &motionPanel
-	return &App{folded: ui.NewSignal(false), router: r, revision: ui.NewSignal(uint64(0)), inspector: ui.NewSignal(false), order: baidu.Order{By: "name"}, gridView: os.Getenv("BAIDUNETGO_GRID") != ""}
+	return &App{folded: ui.NewSignal(false), router: r, revision: ui.NewSignal(uint64(0)), order: baidu.Order{By: "name"}, gridView: os.Getenv("BAIDUNETGO_GRID") != ""}
 }
 
 // Attach gives the app the window that shows it.
