@@ -2,10 +2,12 @@ package stream
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"math/rand"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
 	"github.com/pengstem/baidunetgo/internal/fakepan"
@@ -78,5 +80,48 @@ func TestPreviewURLLifetime(t *testing.T) {
 		if r.StatusCode != status {
 			t.Errorf("got %d, want %d", r.StatusCode, status)
 		}
+	}
+}
+
+type waitingSource struct {
+	started   chan int64
+	cancelled chan struct{}
+}
+
+func (s *waitingSource) DownloadURL(context.Context, string) (string, error) { return "link", nil }
+func (s *waitingSource) Fetch(ctx context.Context, _ string, _, n int64) (*http.Response, error) {
+	s.started <- n
+	<-ctx.Done()
+	s.cancelled <- struct{}{}
+	return nil, ctx.Err()
+}
+
+func TestPreviewReleaseCancelsRead(t *testing.T) {
+	src := &waitingSource{make(chan int64, 4), make(chan struct{}, 4)}
+	s, err := Start(src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	u, release := s.PreviewURL("/card.mp4", 10*chunk)
+	defer release()
+	go func() {
+		if r, err := http.Get(u); err == nil {
+			r.Body.Close()
+		}
+	}()
+	select {
+	case n := <-src.started:
+		if n > 256<<10 {
+			t.Fatalf("read %d bytes for a hover frame", n)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no preview request")
+	}
+	release()
+	select {
+	case <-src.cancelled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("release left a range request running")
 	}
 }

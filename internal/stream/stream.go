@@ -41,9 +41,10 @@ type Server struct {
 }
 
 type file struct {
-	path string
-	size int64
-	name string
+	path    string
+	size    int64
+	name    string
+	preview context.Context // cancelled when its hover card goes away
 
 	mu   sync.Mutex
 	link string
@@ -67,20 +68,31 @@ func (s *Server) Close() error { return s.srv.Close() }
 // URL registers a netdisk file and returns the address a player reads it
 // at. The address holds a random token: other programs cannot guess it.
 func (s *Server) URL(p string, size int64) string {
-	u, _ := s.PreviewURL(p, size)
+	u, _ := s.register(p, size, nil)
 	return u
 }
 
-// PreviewURL registers a short-lived player. Release prevents subsequent
-// requests using this URL without interrupting other players of the file.
+// PreviewURL registers a hover card. Release also cancels in-flight reads
+// for this card, without interrupting other players of the same file.
 func (s *Server) PreviewURL(p string, size int64) (address string, release func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	address, tok := s.register(p, size, ctx)
+	return address, func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.files, tok)
+		s.mu.Unlock()
+	}
+}
+
+func (s *Server) register(p string, size int64, preview context.Context) (string, string) {
 	b := make([]byte, 16)
 	rand.Read(b)
 	tok := hex.EncodeToString(b)
 	s.mu.Lock()
-	s.files[tok] = &file{path: p, size: size, name: path.Base(p)}
+	s.files[tok] = &file{path: p, size: size, name: path.Base(p), preview: preview}
 	s.mu.Unlock()
-	return "http://" + s.ln.Addr().String() + "/" + tok + "/" + url.PathEscape(path.Base(p)), func() { s.mu.Lock(); delete(s.files, tok); s.mu.Unlock() }
+	return "http://" + s.ln.Addr().String() + "/" + tok + "/" + url.PathEscape(path.Base(p)), tok
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -164,14 +176,21 @@ func (s *Server) copy(ctx context.Context, w io.Writer, f *file, start, end int6
 		data []byte
 		err  error
 	}
-	ahead := max(s.Ahead, 1)
+	ahead, block := max(s.Ahead, 1), int64(chunk)
+	if f.preview != nil {
+		stop := context.AfterFunc(f.preview, cancel)
+		defer stop()
+		// A seek often needs just the index and one keyframe. Avoid
+		// fetching a full playback buffer at each pointer position.
+		ahead, block = 1, 256<<10
+	}
 	var slots []chan result
 	next := start
 	launch := func() {
-		if next > end {
+		if next > end || ctx.Err() != nil {
 			return
 		}
-		off, n := next, min(chunk, end-next+1)
+		off, n := next, min(block, end-next+1)
 		next += n
 		ch := make(chan result, 1)
 		slots = append(slots, ch)

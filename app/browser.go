@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/video"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
 )
@@ -322,21 +321,22 @@ func (a *App) fileName(t *ui.Theme, l *listing, f *baidu.File, grid bool) {
 			}
 			return
 		}
+		card := f.FsID > 0 && (kindOf(f) == kindVideo || kindOf(f).hasThumb() && f.Thumb != "")
 		var name ui.Element
 		if grid {
 			shown := a.tileName(f.Name)
 			name = ui.Text(shown).Style(style.NoWrap(true), style.TextAlign(style.Center), style.LineHeight(1.25))
-			if strings.Count(shown, "…") > strings.Count(f.Name, "…") && (!kindOf(f).hasThumb() || f.Thumb == "") {
+			if strings.Count(shown, "…") > strings.Count(f.Name, "…") && !card {
 				name.Tooltip(f.Name)
 			}
 		} else {
 			name = ui.Text(f.Name).Style(style.Grow(1), style.Shrink(1), style.SingleLine(true))
-			if !kindOf(f).hasThumb() || f.Thumb == "" {
+			if !card {
 				wholeOnHover(name, f.Name)
 			}
 		}
 		a.clickName(l, f, name)
-		if kindOf(f).hasThumb() && f.FsID > 0 && (f.Thumb != "" || kindOf(f) == kindVideo) {
+		if card {
 			a.fileCard(name, t, f)
 		}
 	})
@@ -548,62 +548,24 @@ func (a *App) thumbImage(f *baidu.File, bmp *ui.Bitmap) {
 func (a *App) fileCard(name ui.Element, t *ui.Theme, f *baidu.File) {
 	ui.PreviewCard(name, func(panel ui.Element) {
 		panel.Style(style.Width(264))
-		var player *ui.VideoPlayer
-		var release func()
-		ui.OnCleanup(func() {
-			if player != nil {
-				player.Close()
-				release()
-			}
-		})
-		active := ui.NewSignal(false)
-		ui.Dynamic(func() {
-			if active.Get() && player.Err() == nil {
-				var last time.Time
-				v := ui.Video(player).Fit(ui.Contain).Style(style.Width(240), style.Height(150), style.Background(style.Hex("#111111")))
-				v.OnPointerMove(func(x, y float32) {
-					if d := player.Duration(); d > 0 && time.Since(last) > 60*time.Millisecond {
-						last = time.Now()
-						player.Seek(time.Duration(float64(d) * float64(min(max(x/240, 0), 0.999))))
-					}
-				})
-				return
-			}
+		isVideo := kindOf(f) == kindVideo
+		var controls func()
+		poster := func() {
 			if bmp := a.visibleThumb(f, 240); bmp != nil {
 				ui.Image(bmp).Fit(ui.Contain).Style(style.Width(240), style.Height(150))
 			}
-		})
-		if f.Thumb != "" && (a.gridView || ui.ShapeText(f.Name, style.FontSize(t.FontSize), 0).Width > name.Bounds().W) {
+		}
+		if isVideo {
+			controls = a.videoCard(*f, poster)
+		} else {
+			ui.Dynamic(poster)
+		}
+		if a.gridView || ui.ShapeText(f.Name, style.FontSize(t.FontSize), 0).Width > name.Bounds().W {
 			ui.Text(f.Name).Style(style.FontWeight(600))
 		}
 		ui.Text(kindLabel(f) + " · " + humanSize(f.Size)).Style(style.TextColor(t.TextMuted))
-		if kindOf(f) == kindVideo && a.stream != nil {
-			ui.Dynamic(func() {
-				if active.Get() {
-					if player.Err() != nil {
-						ui.Text("系统无法预览此视频")
-					} else {
-						ui.Text("左右移动指针预览画面")
-					}
-					return
-				}
-				ui.Button("预览视频画面").OnClick(func() {
-					if a.stream == nil {
-						return
-					}
-					u, done := a.stream.PreviewURL(f.Path, f.Size)
-					v, err := video.OpenURL(u)
-					if err != nil {
-						done()
-						a.toast("系统无法预览此视频", "error")
-						return
-					}
-					release = done
-					player = v.SetMuted(true)
-					player.Pause()
-					active.Set(true)
-				})
-			})
+		if controls != nil {
+			controls()
 		}
 	}, ui.PreviewCardOptions{Delay: 850 * time.Millisecond})
 }
