@@ -12,7 +12,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
+	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/pcserror"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/rio"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/uploader"
 )
@@ -20,29 +22,36 @@ import (
 // fakeDisk takes parts in memory. It stops taking them after stopAfter
 // parts, cancelling the upload, and refuses the ids in gone.
 type fakeDisk struct {
-	mu        sync.Mutex
-	ids       int
-	sent      []int // parts sent, in order
-	stopAfter int
-	cancel    context.CancelFunc
-	gone      map[string]bool
-	created   []string
-	data      []byte
+	mu                         sync.Mutex
+	ids                        int
+	preErr, partErr, createErr error
+	sent                       []int // parts sent, in order
+	stopAfter                  int
+	cancel                     context.CancelFunc
+	gone                       map[string]bool
+	created                    []string
+	data                       []byte
 }
 
 func (d *fakeDisk) precreate(f io.ReaderAt, r *Resume, id string) (bool, string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.ids++
+	if d.preErr != nil {
+		return false, "", d.preErr
+	}
 	return false, "u" + string(rune('0'+d.ids)), nil
 }
 
 func (d *fakeDisk) part(ctx context.Context, id string, seq int, off int64, r rio.ReaderLen64) (string, error) {
+	if d.partErr != nil {
+		return "", d.partErr
+	}
 	data, _ := io.ReadAll(r)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.gone[id] {
-		return "", &uploader.MultiError{Terminated: true, Err: errors.New("no such upload")}
+		return "", &uploader.MultiError{Terminated: true, Err: &pcserror.PCSErrInfo{ErrCode: 1, ErrMsg: "no such upload"}}
 	}
 	if d.stopAfter > 0 && len(d.sent) >= d.stopAfter {
 		d.cancel()
@@ -57,7 +66,10 @@ func (d *fakeDisk) create(id string, size int64, parts []string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.gone[id] {
-		return errors.New("no such upload")
+		return errUploadGone
+	}
+	if d.createErr != nil {
+		return d.createErr
 	}
 	d.created = parts
 	return nil
@@ -149,5 +161,35 @@ func TestUploadExpired(t *testing.T) {
 	}
 	if len(d.sent) != 3 || last.ID == "old" || len(d.created) != 3 {
 		t.Errorf("sent %v, id %q, joined %d", d.sent, last.ID, len(d.created))
+	}
+}
+
+func TestUploadRetryKeepsParts(t *testing.T) {
+	for name, d := range map[string]*fakeDisk{
+		"precreate": {preErr: io.ErrUnexpectedEOF},
+		"part":      {partErr: io.ErrUnexpectedEOF},
+		"refused":   {partErr: &uploader.MultiError{Terminated: true, Err: errors.New("HTTP 403")}},
+		"create":    {createErr: io.ErrUnexpectedEOF},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const block = 4 << 20
+				f := bytes.NewReader(make([]byte, block+1))
+				saved := Resume{Size: f.Size(), Mtime: 1, Blocks: []string{"a", "b"}, ID: "old", Parts: []string{"a", ""}}
+				note := func(r Resume) { saved = r }
+				var done int64
+				err := upload(t.Context(), d, f, f.Size(), 1, 1, func(n, _ int64) { done = n }, &saved, note)
+				if err == nil || d.ids != 1 || saved.ID != "old" || len(saved.Parts) != 2 || saved.Parts[0] != "a" || done < block {
+					t.Fatalf("after failure: err=%v attempts=%d resume=%+v done=%d", err, d.ids, saved, done)
+				}
+				d.preErr, d.partErr, d.createErr = nil, nil, nil
+				if err := upload(t.Context(), d, f, f.Size(), 1, 1, nil, &saved, note); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(d.sent, []int{1}) {
+					t.Errorf("sent %v, want only part 1 once", d.sent)
+				}
+			})
+		})
 	}
 }

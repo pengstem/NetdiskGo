@@ -99,12 +99,13 @@ func upload(ctx context.Context, nd disk, f io.ReaderAt, size, mtime int64, para
 	if note == nil {
 		note = func(Resume) {}
 	}
-	progress(0, size)
 	block := blockSizeFor(size)
 	var r Resume
 	if from != nil && from.Size == size && from.Mtime == mtime && (size == 0 || len(from.Blocks) > 0) {
 		r = from.clone()
+		progress(r.completed(block), size)
 	} else {
+		progress(0, size)
 		sum, err := checksums(ctx, f, size, block)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -118,15 +119,52 @@ func upload(ctx context.Context, nd disk, f io.ReaderAt, size, mtime int64, para
 	resumed := r.ID != ""
 	for {
 		err := send(ctx, nd, f, &r, block, parallel, progress, note)
-		if err == nil || !resumed || ctx.Err() != nil || errors.Is(err, ErrExists) || errors.Is(err, ErrNoSpace) {
+		if !resumed || ctx.Err() != nil || !uploadGone(err) {
 			return err
 		}
 		// The netdisk may have let go of an upload left too long: start
 		// it afresh, once.
 		resumed = false
 		r.ID, r.Parts = "", nil
+		progress(0, size)
 		note(r.clone())
 	}
+}
+
+var errUploadGone = errors.New("上传会话已失效")
+
+// MultiError marks a refused request but does not unwrap its cause.
+// Only a missing upload warrants discarding acknowledged parts.
+func uploadGone(err error) bool {
+	var me *uploader.MultiError
+	if errors.As(err, &me) {
+		err = me.Err
+	}
+	if errors.Is(err, errUploadGone) {
+		return true
+	}
+	var remote pcserror.Error
+	if !errors.As(err, &remote) {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(remote.GetRemoteErrMsg())) {
+	case "no such upload", "invalid uploadid", "uploadid expired", "uploadid not found", "uploadid不存在", "uploadid已过期":
+		return true
+	}
+	return false
+}
+
+func (r *Resume) completed(block int64) int64 {
+	if r.ID == "" || int64(len(r.Parts)) != (r.Size+block-1)/block {
+		return 0
+	}
+	var done int64
+	for i, p := range r.Parts {
+		if p != "" {
+			done += min(block, r.Size-int64(i)*block)
+		}
+	}
+	return done
 }
 
 // ErrNoSpace is what Upload returns when the netdisk is full.
@@ -163,12 +201,7 @@ func send(ctx context.Context, nd disk, f io.ReaderAt, r *Resume, block int64, p
 func sendParts(ctx context.Context, nd disk, f io.ReaderAt, r *Resume, block int64, parallel int, progress Progress, note func(Resume)) error {
 	partLen := func(i int) int64 { return min(block, r.Size-int64(i)*block) }
 	var sent atomic.Int64
-	for i, p := range r.Parts {
-		if p != "" {
-			sent.Add(partLen(i))
-		}
-	}
-	progress(sent.Load(), r.Size)
+	sent.Store(r.completed(block))
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
@@ -245,7 +278,7 @@ func sendPart(ctx context.Context, nd disk, f io.ReaderAt, id string, seq int, o
 		}
 		lastErr = err
 		var me *uploader.MultiError
-		if errors.As(err, &me) && me.Terminated {
+		if (errors.As(err, &me) && me.Terminated) || uploadGone(err) {
 			return "", err
 		}
 	}
@@ -353,6 +386,11 @@ func (pu *partUpload) TmpFile(ctx context.Context, uploadID, target string, seq 
 			return r.resp, r.err
 		}
 	})
+	// Only on this temporary part endpoint does a missing file mean
+	// the upload session is gone.
+	if perr != nil && perr.GetRemoteErrCode() == 31066 {
+		return "", errUploadGone
+	}
 	if hardErr != nil {
 		hardErr.Err = perr
 		return sum, hardErr

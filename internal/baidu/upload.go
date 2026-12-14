@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,13 +96,15 @@ func (c *Client) fakeUpload(ctx context.Context, local, remote string, progress 
 			note(UploadState{Size: r.Size, Mtime: r.Mtime, ID: r.ID, Parts: append([]string(nil), r.Parts...)})
 		}
 		err := c.fakePost(ctx, url.Values{"id": {r.ID}, "path": {remote}, "parts": {strconv.Itoa(n)}}, http.NoBody, 0, nil)
-		if err == nil || !resumed || ctx.Err() != nil {
+		if !resumed || ctx.Err() != nil || !errors.Is(err, errMissingPart) {
 			return err
 		}
 		// The netdisk let go of the parts: start afresh, once.
 		resumed, r.ID = false, ""
 	}
 }
+
+var errMissingPart = errors.New("上传分片已失效")
 
 // fakePost posts body to the pretend netdisk's /upload with q.
 func (c *Client) fakePost(ctx context.Context, q url.Values, body io.Reader, n int64, out any) error {
@@ -115,6 +118,9 @@ func (c *Client) fakePost(ctx context.Context, q url.Values, body io.Reader, n i
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusGone {
+		return errMissingPart
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("上传失败：HTTP %d", resp.StatusCode)
 	}

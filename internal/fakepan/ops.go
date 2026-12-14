@@ -64,7 +64,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	for i := range n {
 		part, ok := parts[i]
 		if !ok {
-			http.Error(w, "part missing", http.StatusBadRequest)
+			http.Error(w, "part missing", http.StatusGone)
 			return
 		}
 		whole = append(whole, part...)

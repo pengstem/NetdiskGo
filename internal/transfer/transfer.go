@@ -435,13 +435,17 @@ func (m *Manager) run(ctx context.Context, t *Task) {
 		m.mu.Unlock()
 		var (
 			pmu  sync.Mutex
-			sent int64
+			sent int64 = -1
 		)
 		err = m.nd.Upload(ctx, t.Local, t.Remote, m.Upload, func(done, total int64) {
 			t.done.Store(done)
 			// The upload reads on as this returns: holding it back
 			// holds the upload to the limit.
 			pmu.Lock()
+			// The first report includes parts already sent on earlier attempts.
+			if sent < 0 {
+				sent = done
+			}
 			d := done - sent
 			sent = max(sent, done)
 			pmu.Unlock()
