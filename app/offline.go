@@ -160,9 +160,7 @@ func (a *App) offlineDialog(t *ui.Theme, p *palette) {
 
 // offlineToolbar is the title bar's controls on the offline page.
 func (a *App) offlineToolbar(t *ui.Theme, p *palette) {
-	toolButton(t, p, "refresh-cw", "刷新").OnClick(func() {
-		a.loadOffline()
-	})
+	a.refreshButton(t, p, func() bool { return a.offline.loading }, a.loadOffline)
 	pill(t, p, "plus", "新建任务", true).OnClick(func() {
 		a.ask(dlgOffline, "/", nil)
 		a.offline.picker = picker{dir: "/"}

@@ -165,3 +165,31 @@ func TestSettingsShortcutRecorder(t *testing.T) {
 		t.Error("new binding inactive")
 	}
 }
+
+func TestRefreshButtonRecoversAfterFailure(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	tt.Advance(time.Second)
+	save(t, tt, "list")
+	l := a.listings["/"]
+	r, ok := tt.Find("刷新")
+	if !ok {
+		t.Fatal("missing refresh")
+	}
+	// Hold a request open across clicks, then simulate its error callback.
+	l.loading = true
+	a.refresh()
+	tt.Advance(time.Second)
+	reads := l.loads
+	tt.ClickAt(r.Center())
+	tt.ClickAt(r.Center())
+	if l.loads != reads {
+		t.Fatal("duplicate refresh")
+	}
+	l.loading, l.err = false, "网络错误"
+	a.refresh()
+	tt.Advance(time.Second)
+	if err := tt.Click("刷新"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, "retry", func() bool { return l.loads == reads+1 && !l.loading && l.err == "" })
+}

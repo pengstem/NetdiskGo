@@ -164,9 +164,7 @@ func (a *App) emptyRecycle() {
 
 // recycleToolbar is the title bar's controls on the recycle bin.
 func (a *App) recycleToolbar(t *ui.Theme, p *palette) {
-	toolButton(t, p, "refresh-cw", "刷新").OnClick(func() {
-		a.loadRecycle()
-	})
+	a.refreshButton(t, p, func() bool { return a.recycle.loading }, a.loadRecycle)
 	ui.Show(func() bool { a.revision.Get(); return len(a.recycle.items) > 0 }, func() {
 		pill(t, p, "trash-2", "清空回收站", false).OnClick(func() {
 			a.recycle.confirm.Set(true)

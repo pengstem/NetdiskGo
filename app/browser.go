@@ -935,9 +935,7 @@ func (a *App) filesToolbar(t *ui.Theme, p *palette, dir string) {
 		})
 		tools.Children(func() {
 			ui.DynamicOn(func() bool { a.revision.Get(); return a.gridView }, func(bool) { a.viewSwitch(t, p) })
-			toolButton(t, p, "refresh-cw", "刷新").OnClick(func() {
-				a.reload(dir)
-			})
+			a.refreshButton(t, p, func() bool { l := a.listings[dir]; return l != nil && l.loading }, func() { a.reload(dir) })
 			up := pillOf(t, p, "upload", "上传", true, a.compact)
 			up.OnClick(func() { a.pickUpload(dir, up.Bounds()) })
 		})

@@ -20,10 +20,39 @@ func iconButton(t *ui.Theme, p *palette, ic, label string) ui.Element {
 // toolButton is a round button of the title bar, on a gray disc as
 // Pulse's.
 func toolButton(t *ui.Theme, p *palette, ic, label string) ui.Element {
-	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.Width(28), style.Height(28), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.Text))
-	b.Style(buttonColors(p.Control, t.SurfaceHover, t.SurfacePressed))
+	b := toolBase(t, p, label)
 	b.Children(func() { ui.Icon(icon(ic)).Style(style.FontSize(14)) })
 	return b
+}
+
+func toolBase(t *ui.Theme, p *palette, label string) ui.Element {
+	return ui.ButtonBase().Label(label).Tooltip(label).Style(style.Width(28), style.Height(28), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.Text), buttonColors(p.Control, t.SurfaceHover, t.SurfacePressed))
+}
+
+// Let the press outlast a fast response. The loader owns the busy
+// state, so failures and route changes need no separate timer or reset.
+func (a *App) refreshButton(t *ui.Theme, p *palette, loading func() bool, load func()) {
+	busy := func() bool { a.revision.Get(); return loading() }
+	scale := ui.NewAnimated(1, motionPanel)
+	b := toolBase(t, p, "刷新").Disabled(busy).Style(style.Scale(scale.Get), style.Disabled(style.TextColor(t.Accent)))
+	b.OnClick(func() {
+		if loading() {
+			return
+		}
+		scale.Jump(.86)
+		scale.Set(1)
+		load()
+		a.refresh()
+	})
+	b.Children(func() {
+		ui.DynamicOn(busy, func(active bool) {
+			glyph := ui.Icon(icon("refresh-cw")).Style(style.FontSize(14))
+			if active {
+				spin := ui.Loop(850*time.Millisecond, ui.Linear)
+				glyph.Style(style.Rotate(func() float32 { return spin.Get() * 360 }))
+			}
+		})
+	})
 }
 
 // pill is a push button with an optional icon and a label: the main action

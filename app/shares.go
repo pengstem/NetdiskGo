@@ -282,9 +282,7 @@ func (a *App) cancelShare(it baidu.Share) {
 
 // sharesToolbar is the title bar's controls on the shares page.
 func (a *App) sharesToolbar(t *ui.Theme, p *palette) {
-	toolButton(t, p, "refresh-cw", "刷新").OnClick(func() {
-		a.loadShares()
-	})
+	a.refreshButton(t, p, func() bool { return a.shares.loading }, a.loadShares)
 	pill(t, p, "link", "转存链接", true).OnClick(func() {
 		a.openLink("", false)
 	})
