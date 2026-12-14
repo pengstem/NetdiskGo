@@ -109,9 +109,10 @@ func TestMakerInGridAndEmpty(t *testing.T) {
 // Enter, the menu or a slow second click start it, Enter or a click away
 // keeps the name, Escape goes back, and a double click still opens.
 func TestRenameInPlace(t *testing.T) {
-	a, tt, srv := signedIn(t)
+	// The retained list binds Enter when signedIn mounts it.
 	defer func(was bool) { enterRenames = was }(enterRenames)
 	enterRenames = true
+	a, tt, srv := signedIn(t)
 	editing := func() bool { on, _ := tt.TextInputActive(); return on }
 	tt.Advance(time.Second)
 	if err := tt.Click("README.md"); err != nil {
