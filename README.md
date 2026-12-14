@@ -1,120 +1,43 @@
-# BaiduNetGo
+<p align="center"><img src="resources/icon.png" width="96" alt="BaiduNetGo 图标"></p>
+<h1 align="center">BaiduNetGo</h1>
+<p align="center">一款适用于 macOS、Windows 和 Linux 的百度网盘桌面客户端，支持在线预览和断点续传。</p>
+<p align="center"><strong><a href="https://github.com/pengstem/baidunetgo/releases/latest">下载最新版</a></strong> · <a href="#安装与更新">安装指南</a> · <a href="CHANGELOG.md">更新日志</a></p>
 
-一个用纯 Go 写的百度网盘桌面客户端：界面由 [MyGo](https://github.com/egoist/mygo) 的原生 `ui` 包在 GPU 上绘制（没有 WebView、没有 cgo），网盘能力来自把 [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go) 当作库使用。外观照 macOS 原生应用来做：侧边栏透出窗口材质、彩色图标块、条纹列表、圆角分组。
+![浅色模式下的模拟网盘，左侧为导航和容量，右侧为文件列表、搜索和上传入口](docs/screenshots/list.png)
 
-![网格浏览](docs/screenshots/grid.png)
+| 原生界面 | 网盘预览 | 断点续传 |
+| --- | --- | --- |
+| 列表和网格随时切换，支持深浅色和快捷键。 | 直接查看图片、文档和视频画面，按需读取内容。 | 分块下载、分片上传，断网后保留进度。 |
 
-| | |
-|---|---|
-| ![列表](docs/screenshots/list.png) | ![预览 PDF](docs/screenshots/preview-pdf.png) |
-| ![传输](docs/screenshots/transfers.png) | ![分享](docs/screenshots/share.png) |
+## 安装与更新
 
-## 特性
+打开[最新版下载页](https://github.com/pengstem/baidunetgo/releases/latest)，在 **Assets** 中按系统选择文件。Intel 和 AMD 的 64 位电脑选 `amd64`，ARM 电脑选 `arm64`。
 
-- **登录**：百度网盘 App 扫码，或粘贴 Cookie / BDUSS+STOKEN；也能直接沿用本机百度网盘 Linux 客户端或 BaiduPCS-Go 的登录。凭据用 AES-GCM 加密保存，密钥放在系统钥匙串
-- **浏览**：列表 / 网格两种视图，按名称（拼音）、大小、日期排序，面包屑、前进后退、全盘搜索支持最近搜索词、最近访问的文件夹和结果高亮（`Ctrl/⌘F` 选中已有搜索词，输入即可替换）；文件详情（`⌘I`）显示类型、字节数、位置、时间和 MD5；窗口变窄时标题栏的分段控件收成弹出菜单
-- **侧栏与快捷键**：左侧栏宽度固定，按 `⌘⇧S` 收起或展开侧栏，按 `⌘,` 打开设置。这两组快捷键可在设置中修改
-- **不落盘预览**：文件只读进内存
-  - 图片：支持 SVG 矢量和 GIF 动画，从缩略图"长"出来的共享元素动画，滚轮缩放、拖拽平移、←/→ 切换；可复制图片（按 EXIF 方向摆正，SVG 转 PNG，GIF 取首帧）
-  - 文本与代码（语法高亮，UTF-8 / GB18030 自动识别）、Markdown 渲染，可一键复制全文，按 `Ctrl/⌘F` 在文内查找
-  - PDF：PDFium 编译成 WebAssembly 在 wazero 中运行，逐页渲染，高倍缩放时重绘视口内的页面区域以保持清晰，全平台无外部运行时依赖
-  - 音频：MP3 / OGG / WAV 边下边播
-  - 图片和视频：悬停文件名查看预览卡片，点击「预览视频画面」后左右移动指针可查看不同时间的画面
-  - 完整播放视频（及其它音频）：交给 **mpv**，经本地回环服务按块读取网盘直链。跳转进度时重新读取数据，避免回看时漏掉已播过的 PGS 字幕
-- **文件操作**：列表末尾或网格最后一格可新建文件夹，新文件夹在顶部直接输入名称；支持原地重命名、移动 / 复制（文件夹选择器）、删除（无需确认，提示条里可撤销）、回收站
-- **传输**：多连接分块下载、断点续传、过期链接自动刷新；上传支持秒传与分片；从文件管理器拖文件到浏览页可上传到当前目录，拖到文件夹上可直接传入，稍作停留可进入子目录，列表末尾或网格最后一格也可选择上传
-- **自动调优**：按实测依次选出下载线路、每个文件的连接数、块大小、同时传输的文件数和上传连接数，每种会员等级每周测一次；连接数也可以手动指定
-- **跟系统配合**：只运行一个实例，Dock 图标显示传输数和进度，传输时不让电脑休眠，完成后发通知（点开定位到文件），断网或睡眠时传输排队，恢复后接着传；网盘请求和扫码登录跟随系统代理与 PAC
-- **分享**：创建带提取码与有效期的链接、管理我的分享、粘贴整段分享文字打开预览，可浏览目录并勾选转存
-- **离线下载**：HTTP / 磁力链接交给网盘云端下载
-- **动效**：跟随系统深浅色；文件夹打开时文件依次浮现，文件和传输列表中的行平滑移位。删除的文件碎成光点飘散，上传中的文件由光点聚拢成行。拖入文件时，高亮显示目标文件夹或上传入口
+- **macOS**　下载通用版 `.dmg`，打开后将 BaiduNetGo 拖入「应用程序」。同时支持 Apple 芯片和 Intel。应用使用自签名证书，未经 Apple 公证。
+- **Windows**　下载 `baidunetgo-setup-*.exe` 安装，或下载 `BaiduNetGo-*-windows-*.zip`，完整解压后运行。
+- **Linux**　需要 GTK 4。Debian / Ubuntu 可下载 `.deb`，在下载目录运行 `sudo apt install ./文件名.deb`，将文件名替换为实际包名。其他发行版可解压 `*-linux-*.tar.gz` 后运行其中的程序。
+- **Arch Linux**　通过 AUR 安装 [baidunetgo-bin](https://aur.archlinux.org/packages/baidunetgo-bin)，支持 x86_64 和 aarch64。运行 `yay -S baidunetgo-bin` 安装，之后用 `yay -Syu` 升级，也可以使用 `paru`。从手动安装迁移时，先确认 `/usr/bin/baidunetgo` 能启动，再停用旧版更新任务并移除旧启动器。
 
-![深色设置](docs/screenshots/settings-dark.png)
+正式版启动后会自动检查更新，也可以打开「设置 → 关于 → 检查更新」。应用内安装更新需要安装目录可写。通过包管理器安装的版本请用包管理器升级。
 
-## Arch Linux 安装
+## 开始使用
 
-AUR 包 [baidunetgo-bin](https://aur.archlinux.org/packages/baidunetgo-bin) 使用 GitHub Releases 的预编译版本，支持 x86_64 和 aarch64。用 yay 安装和升级，也可以把命令中的 `yay` 换成 `paru`。
+1. 用百度网盘 App 扫码登录，也可以沿用本机百度网盘 Linux 客户端或 BaiduPCS-Go 的登录。
+2. 双击文件打开预览。查看 PDF 时可缩放页面，在文本中按 `Ctrl/⌘ F` 查找。将鼠标停在视频文件名上，点击「预览视频画面」后左右移动指针。可预览的格式取决于系统解码器。
+3. 把本地文件拖入当前目录或目标文件夹即可上传。在「传输」里查看进度。需要关窗后继续传输时，在「设置 → 通用」开启隐藏到系统托盘或菜单栏，通过状态图标恢复窗口或退出。
+
+完整播放视频需要另装 **mpv**（默认）、**VLC** 或 macOS 上的 **IINA**。在「设置 → 预览」中选择播放器或指定路径。播放期间请保持 BaiduNetGo 运行，播放器通过本机地址读取内容。音轨和字幕由播放器处理，回看 MKV 时若 PGS 字幕消失，建议切回 mpv。
+
+## 开发与贡献
+
+界面由 [MyGo](https://github.com/egoist/mygo) 原生 UI 绘制，网盘访问使用 [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go)。安装 Go 1.27.3 或更新版本后，在仓库根目录运行以下命令。
 
 ```bash
-yay -S baidunetgo-bin  # 安装
-yay -Syu               # 随系统一起升级
-```
-
-需要播放视频时，另装 `mpv`。如果之前手动安装过用户版，确认 `/usr/bin/baidunetgo` 能正常启动后，再停用旧版的更新任务，移除旧的启动器和可执行文件。用 `command -v baidunetgo` 确认当前使用的是 `/usr/bin/baidunetgo`。
-
-## 检查更新
-
-每次启动约 10 秒后，客户端会在后台检查 [GitHub Releases](https://github.com/pengstem/baidunetgo/releases/latest) 上的最新正式版。有新版时可查看更新说明，选择安装、稍后提醒或跳过。也可以在「设置 → 关于」或 macOS 的 BaiduNetGo 菜单中点「检查更新…」。
-
-自动更新需要安装目录可写。开发版不检查更新，通过系统包管理器安装的版本请用包管理器更新。
-
-## 开发
-
-```bash
-go tool mygo dev                     # 带热重载运行
-BAIDUNETGO_FAKE=1 go run .           # 连接内置的假网盘，不需要账号
-BAIDUNETGO_FAKE=1 MYGO_AUTOMATION=/tmp/baidunetgo.sock go run -tags e2e .   # 用 socket 驱动真实窗口
+BAIDUNETGO_FAKE=1 go run .  # 使用内置模拟网盘，无需账号
+go tool mygo dev            # 热重载开发，默认连接真实网盘
 go test ./...
-go vet ./... && gofmt -l .
-GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 纯原生界面打包，Windows 无需 WebView2
-go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证书签名，钥匙串的“始终允许”不会每次重新询问
 ```
 
-依赖：Go 1.27.3+、MyGo v1.0.0-beta.13；Linux 需要 GTK 4；播放视频需要安装 mpv（或在设置中指定路径）。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
+欢迎[反馈问题](https://github.com/pengstem/baidunetgo/issues)或提交 Pull Request。请附上系统、版本和复现步骤，截图前遮住账号、私人文件和分享链接。界面改动可用模拟网盘演示。
 
-调试用的环境变量：
-
-| 变量 | 作用 |
-|---|---|
-| `BAIDUNETGO_FAKE=1` | 登录内置假网盘 `internal/fakepan` |
-| `BAIDUNETGO_ROUTE=/files/照片` | 启动后打开的页面 |
-| `BAIDUNETGO_GRID=1` | 以网格视图启动 |
-| `BAIDUNETGO_CAPTURE=out.png` | 窗口打开几秒后截图并退出（`BAIDUNETGO_CAPTURE_AFTER=4s` 调等待时间） |
-| `BAIDUNETGO_SELFTEST=report.json` | 用真实账号无界面地自检每项功能（在临时文件夹里进行，结束后删除）；加 `BAIDUNETGO_PROBE=1` 再测一次下载速度 |
-| `BAIDUNETGO_SNAPSHOTS=dir` | 配合 `go test ./app`，把界面测试的画面存成 PNG |
-| `MYGO_AUTOMATION=/tmp/baidunetgo.sock` | 配合 `go run -tags e2e .`，开放仅当前用户可访问的窗口自动化 socket；正式版不包含此入口 |
-
-窗口自动化可读取控件、点击、输入、选择菜单并截图，协议见 [MyGo automation](https://github.com/egoist/mygo/blob/v1.0.0-beta.13/docs/plugins/automation.md)。例如列出窗口：
-
-```bash
-echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
-```
-
-真实网盘的接口测试：`go test -tags live ./internal/baidu -run Live -v`（使用 BaiduPCS-Go 的登录）。
-
-### 发布
-
-推送代码变更到 `main` 会触发自动发版（`.github/workflows/release.yml`）：跑测试 → 版本号自动加一 → 把更新说明写进 [CHANGELOG.md](CHANGELOG.md) 并提交、打 tag → 在 GitHub 上打包 Linux（amd64 / arm64 的 .deb 与 tar.gz）、Windows（amd64 / arm64 安装包与免安装 zip）、macOS（通用版 .dmg）→ 发布 Release。
-
-- GitHub Actions 通过仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名更新包，随安装包发布各平台的更新清单、完整包和可用的增量包。客户端用 `mygo.json` 中的公钥验签。请妥善备份私钥，换密钥后旧客户端将无法安装更新。
-- macOS 正式版用固定的自签名证书保持钥匙串访问权限。首次切换签名时，确认请求来自 BaiduNetGo 后选「始终允许」。自签名不提供 Apple 公证。
-- Actions 从 `MACOS_SIGNING_P12`（Base64 编码的 PKCS#12 文件）和 `MACOS_SIGNING_PASSWORD` 导入证书到临时钥匙串，打包后校验应用标识和证书指纹。请备份原证书、私钥和密码，重建同名证书也会改变应用身份。
-- 默认升补丁位（0.1.0 → 0.1.1）；提交信息里写 `#minor` / `#major` 升次版本 / 主版本，或在 Actions 里手动 Run workflow 选择；直接改 `mygo.json` 的 `version` 则用你写的版本。
-- 更新说明：`CHANGELOG.md` 的 `## Unreleased` 下写了内容就用它，否则按提交记录自动分成「新增 / 修复 / 改进」。
-- 只改了 Markdown / docs，或最后一个提交带 `[skip release]`，不发版。
-- 发版会往 `main` 推一个 `Release vX.Y.Z` 提交，本地推送前先 `git pull --rebase`。
-
-### 目录
-
-| 路径 | 内容 |
-|---|---|
-| `app/` | 原生界面：登录、浏览、预览、对话框、传输、分享、设置、动效与着色器 |
-| `internal/baidu` | 网盘客户端：登录（含二维码）、列表、直链、文件操作、分享、离线 |
-| `internal/auth` | 加密保存登录状态，密钥放在系统钥匙串 |
-| `internal/migrate`、`internal/pcsimport` | 沿用百度网盘 Linux 客户端、BaiduPCS-Go 的登录 |
-| `internal/remote` | 基于 HTTP Range 的内存读取，预览与边播 |
-| `internal/stream` | 给 mpv 用的本地回环服务，把请求拆成有界的分块 |
-| `internal/pdf` | PDFium（WebAssembly）渲染 |
-| `internal/player` | 查找并启动 mpv |
-| `internal/transfer` | 下载 / 上传队列 |
-| `internal/tune` | 测速与传输参数调优 |
-| `internal/pcsport` | 移植自 BaiduPCS-Go internal 的上传流程 |
-| `internal/fakepan` | 测试与演示用的假网盘服务 |
-| `internal/selftest` | 真实账号自检 |
-| `tools/release` | 发版：算版本号、写更新日志 |
-| `tools/appicon` | 绘制应用图标 `resources/icon.png` |
-| `docs/course` | 软件工程课程材料：需求、设计、项目管理、AI 开发心得、汇报讲稿 |
-
-## 致谢
-
-见 [NOTICE](NOTICE)。
+[开发、测试与发版说明](docs/development.md) · [更新日志](CHANGELOG.md) · [致谢](NOTICE)
