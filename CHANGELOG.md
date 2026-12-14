@@ -4,6 +4,12 @@
 
 <!-- 写在这里的内容会成为下一个版本的更新说明；留空则按提交记录自动生成。 -->
 
+## [0.12.2] - 2026-12-14
+
+### 修复
+
+- Fix toolbar flicker when a long folder path folds the controls before their first width measurement
+
 ## [0.12.1] - 2026-12-14
 
 ### 改进
