@@ -31,6 +31,17 @@
 
 ![深色设置](docs/screenshots/settings-dark.png)
 
+## Arch Linux 安装
+
+AUR 包 [baidunetgo-bin](https://aur.archlinux.org/packages/baidunetgo-bin) 使用 GitHub Releases 的预编译版本，支持 x86_64 和 aarch64。用 yay 安装和升级，也可以把命令中的 `yay` 换成 `paru`。
+
+```bash
+yay -S baidunetgo-bin  # 安装
+yay -Syu               # 随系统一起升级
+```
+
+需要播放视频时，另装 `mpv`。如果之前手动安装过用户版，确认 `/usr/bin/baidunetgo` 能正常启动后，再停用旧版的更新任务，移除旧的启动器和可执行文件。用 `command -v baidunetgo` 确认当前使用的是 `/usr/bin/baidunetgo`。
+
 ## 检查更新
 
 每次启动约 10 秒后，客户端会在后台检查 [GitHub Releases](https://github.com/pengstem/baidunetgo/releases/latest) 上的最新正式版。有新版时可查看更新说明，选择安装、稍后提醒或跳过。也可以在「设置 → 关于」或 macOS 的 BaiduNetGo 菜单中点「检查更新…」。
@@ -49,7 +60,7 @@ GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 纯原生界面打包，Wind
 go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证书签名，钥匙串的“始终允许”不会每次重新询问
 ```
 
-依赖：Go 1.27.3+、MyGo v1.0.0-beta.13；Linux 需要 GTK 3；播放视频需要安装 mpv（或在设置中指定路径）。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
+依赖：Go 1.27.3+、MyGo v1.0.0-beta.13；Linux 需要 GTK 4；播放视频需要安装 mpv（或在设置中指定路径）。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
 
 调试用的环境变量：
 
