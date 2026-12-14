@@ -4,6 +4,12 @@
 
 <!-- 写在这里的内容会成为下一个版本的更新说明；留空则按提交记录自动生成。 -->
 
+## [0.12.1] - 2026-12-14
+
+### 改进
+
+- Keep the sidebar toggle beside the window controls so repeated clicks work in place
+
 ## [0.12.0] - 2026-12-14
 
 ### 新增
