@@ -70,6 +70,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 						a.applySettings()
 					})
 				})
+				a.traySetting(t, p)
 			})
 			ui.DynamicOn(func() tuneViewKey {
 				a.revision.Get()

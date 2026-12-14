@@ -43,6 +43,7 @@ type settings struct {
 	// password, opened once and not again.
 	SeenShare string `json:"seen_share,omitempty"`
 
+	CloseToTray    bool            `json:"close_to_tray,omitempty"`
 	RestoreLastDir bool            `json:"restore_last_dir,omitempty"`
 	LastDir        *savedDirectory `json:"last_dir,omitempty"`
 }

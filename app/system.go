@@ -140,6 +140,6 @@ func (a *App) Notification(id string) {
 				a.router.Push(filesRoute(arg))
 			}
 		})
-		a.win.Show()
+		a.ShowWindow()
 	}
 }

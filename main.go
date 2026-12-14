@@ -81,10 +81,7 @@ func main() {
 		})
 		a.Attach(win)
 		mygo.App.OnSecondInstance(func([]string, string) {
-			if win.IsMinimized() {
-				win.Restore()
-			}
-			win.Show()
+			a.ShowWindow()
 		})
 		captureOnStart(win)
 	})

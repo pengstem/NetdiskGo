@@ -43,6 +43,7 @@ type App struct {
 	listingTick uint64
 	order       baidu.Order
 	gridView    bool
+	tray        trayState
 	askingQuit  bool              // the question whether to quit is showing
 	quitOK      atomic.Bool       // the user said to quit while transfers go on
 	tileNames   map[string]string // names laid out for grid tiles (tileName)
@@ -119,18 +120,7 @@ func (a *App) Attach(win *mygo.Window) {
 	a.useSettings()
 	a.watchSystem()
 	win.OnFocus(func() { a.update(a.refocused) })
-	// Quitting, or closing the window, which quits, asks first while
-	// transfers go on.
-	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		if a.askToQuit() {
-			e.PreventDefault()
-		}
-	})
-	win.OnClose(func(e *mygo.CloseEvent) {
-		if a.askToQuit() {
-			e.PreventDefault()
-		}
-	})
+	a.setupWindowClose()
 	a.boot()
 }
 
@@ -146,6 +136,9 @@ func (a *App) askToQuit() bool {
 		return true
 	}
 	a.askingQuit = true
+	if !a.win.IsVisible() {
+		a.ShowWindow() // the confirmation belongs to the main window
+	}
 	win := a.win
 	go func() {
 		r, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -173,6 +166,7 @@ func (a *App) copyPicture(png []byte, msg string) { a.copyPNG, a.copied = png, m
 
 // Shutdown saves what must outlast the app, as it quits.
 func (a *App) Shutdown() {
+	a.removeTray()
 	if a.sess != nil {
 		a.saveLastDir()
 		a.persist(a.sess.client)
