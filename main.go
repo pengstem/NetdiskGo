@@ -4,10 +4,14 @@ package main
 
 import (
 	"log"
+	"math"
 	"os"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans" // MyGo's own strings in Chinese
+	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/baidunetgo/app"
@@ -35,10 +39,29 @@ func main() {
 		return
 	}
 	a := app.New()
+	if !alone {
+		// MyGo checks shortly after launch. Suppress its daily polling
+		// after a successful check, leaving manual checks available.
+		mygo.Use(native.New(updater.Options{Language: "zh-Hans", Interval: math.MaxInt64}))
+		a.CheckForUpdates = updater.CheckForUpdates
+	}
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.Shutdown() })
 	// Before Run, to hear of a click that launched the app.
 	mygo.App.OnNotificationClick(a.Notification)
 	mygo.App.WhenReady(func() {
+		if !alone && runtime.GOOS == "darwin" {
+			// Keep Check for Updates available before sign-in, too.
+			mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+				{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
+					{Role: mygo.RoleAbout}, updater.MenuItem(), mygo.Separator(),
+					{Role: mygo.RoleServices}, mygo.Separator(),
+					{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide},
+					mygo.Separator(), {Role: mygo.RoleQuit},
+				}},
+				{Role: mygo.RoleFileMenu}, {Role: mygo.RoleEditMenu},
+				{Role: mygo.RoleViewMenu}, {Role: mygo.RoleWindowMenu},
+			}))
+		}
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "BaiduNetGo",
 			Width:     1180,

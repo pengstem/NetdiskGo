@@ -170,6 +170,22 @@ func names(files []baidu.File) []string {
 	return n
 }
 
+func TestCheckForUpdates(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	checks := 0
+	a.CheckForUpdates = func() { checks++ }
+	tt.SetSize(1180, 1500)
+	a.router.Push("/settings")
+	waitFor(t, tt, "检查更新…")
+	tt.Advance(time.Second)
+	if err := tt.Click("检查更新…"); err != nil {
+		t.Fatal(err)
+	}
+	if checks != 1 {
+		t.Fatalf("got %d update checks, want 1", checks)
+	}
+}
+
 func TestSettingsPage(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	a.router.Push("/settings")

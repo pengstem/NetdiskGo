@@ -3,6 +3,10 @@
   "identifier": "com.pengstem.baidunetgo",
   "version": "0.10.2",
   "out": "build",
+  "updates": {
+    "github": "pengstem/baidunetgo",
+    "publicKey": "O4gVpOyLAPskTkDUU3HZyPIs7lc3X+sqTW/y06Cg3sM="
+  },
   "macos": {
     "entitlements": "entitlements.plist"
   }

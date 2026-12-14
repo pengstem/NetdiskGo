@@ -20,6 +20,8 @@ import (
 
 // App is the state of the window.
 type App struct {
+	CheckForUpdates func() // nil when running without the updater plugin
+
 	win    *mygo.Window
 	router *ui.Router
 

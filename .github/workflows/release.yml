@@ -117,7 +117,15 @@ jobs:
       - name: Build
         env:
           GOFLAGS: -tags=mygo_nowebview
-        run: go tool mygo build -platform "${{ matrix.platform }}"
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          PLATFORMS: ${{ matrix.platform }}
+        run: |
+          : "${MYGO_UPDATER_PRIVATE_KEY:?Missing update signing key}"
+          go tool mygo build -platform "$PLATFORMS"
+          for platform in ${PLATFORMS//,/ }; do
+            target="${platform/\//-}"
+            test -s "build/$target/update-$target.json"
+          done
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -125,12 +133,12 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           shopt -s nullglob
-          files=(build/*/*.dmg build/*/*-setup-*.exe build/*/*.deb build/*/*.tar.gz)
+          files=(build/*/*.dmg build/*/*-setup-*.exe build/*/*.deb build/*/*.tar.gz build/*/update-*.json build/*/*.delta)
           # The Windows apps also as a zip, to run without installing.
           for dir in build/windows-*/; do
             arch="${dir%/}"; arch="${arch##*-}"
             zip="build/BaiduNetGo-$VERSION-windows-$arch.zip"
-            (cd "$dir" && zip -qr "$OLDPWD/$zip" . -x '*-setup-*.exe')
+            (cd "$dir" && zip -qr "$OLDPWD/$zip" . -x '*-setup-*.exe' '*.tar.gz' 'update-*.json' '*.delta')
             files+=("$zip")
           done
           printf '%s\n' "${files[@]}"

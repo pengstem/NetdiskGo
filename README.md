@@ -29,6 +29,12 @@
 
 ![深色设置](docs/screenshots/settings-dark.png)
 
+## 检查更新
+
+每次启动约 10 秒后，客户端会在后台检查 [GitHub Releases](https://github.com/pengstem/baidunetgo/releases/latest) 上的最新正式版。有新版时可查看更新说明，选择安装、稍后提醒或跳过。也可以在「设置 → 关于」或 macOS 的 BaiduNetGo 菜单中点「检查更新…」。
+
+自动更新需要安装目录可写。开发版不检查更新，通过系统包管理器安装的版本请用包管理器更新。
+
 ## 开发
 
 ```bash
@@ -67,6 +73,7 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 
 推送代码变更到 `main` 会触发自动发版（`.github/workflows/release.yml`）：跑测试 → 版本号自动加一 → 把更新说明写进 [CHANGELOG.md](CHANGELOG.md) 并提交、打 tag → 在 GitHub 上打包 Linux（amd64 / arm64 的 .deb 与 tar.gz）、Windows（amd64 / arm64 安装包与免安装 zip）、macOS（通用版 .dmg）→ 发布 Release。
 
+- GitHub Actions 通过仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名更新包，随安装包发布各平台的更新清单、完整包和可用的增量包。客户端用 `mygo.json` 中的公钥验签。请妥善备份私钥，换密钥后旧客户端将无法安装更新。
 - 默认升补丁位（0.1.0 → 0.1.1）；提交信息里写 `#minor` / `#major` 升次版本 / 主版本，或在 Actions 里手动 Run workflow 选择；直接改 `mygo.json` 的 `version` 则用你写的版本。
 - 更新说明：`CHANGELOG.md` 的 `## Unreleased` 下写了内容就用它，否则按提交记录自动分成「新增 / 修复 / 改进」。
 - 只改了 Markdown / docs，或最后一个提交带 `[skip release]`，不发版。

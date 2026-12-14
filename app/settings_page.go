@@ -87,6 +87,9 @@ func (a *App) settingsPage(c *ui.Context, t *ui.Theme, p *palette) {
 			})
 			section(c, t, p, "关于", func() {
 				settingRow(c, t, p, "BaiduNetGo", "", version()+" · 百度网盘的原生桌面客户端", func() {
+					if a.CheckForUpdates != nil && pill(c, t, p, "", "检查更新…", false).Clicked() {
+						a.CheckForUpdates()
+					}
 					if pill(c, t, p, "external-link", "项目主页", false).Clicked() {
 						c.OpenURL("https://github.com/pengstem/baidunetgo")
 					}
