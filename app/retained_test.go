@@ -48,24 +48,21 @@ func TestFolderDropAndHover(t *testing.T) {
 	}
 }
 
-func TestInspectorAndSidebar(t *testing.T) {
+func TestFixedSidebarKeepsBrowserStatus(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	tt.Advance(time.Second)
-	for _, label := range []string{"显示详情栏", "README.md"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		tt.Advance(400 * time.Millisecond)
+	status := itoa(len(a.listings["/"].files)) + " 项"
+	if tt.HasText("显示详情栏") {
+		t.Fatal("obsolete inspector button still present")
 	}
-	if !tt.HasText("文件详情") || !tt.HasText("打开") {
-		t.Fatal(tt.Texts())
+	if !tt.HasText(status) {
+		t.Fatalf("missing browser status: %q", status)
 	}
-	save(t, tt, "inspector")
 	before, found := tt.Find("隐藏侧栏")
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyS)
 	tt.Advance(300 * time.Millisecond)
-	if !a.sidebarCollapsed || !tt.HasText("显示侧栏") {
-		t.Fatal("sidebar shortcut")
+	if !a.sidebarCollapsed || !tt.HasText("显示侧栏") || !tt.HasText(status) || tt.HasText("演示用户") {
+		t.Fatalf("sidebar shortcut or status bar: %q", tt.Texts())
 	}
 	if after, ok := tt.Find("显示侧栏"); !found || !ok || before != after {
 		t.Fatalf("sidebar toggle moved from %v to %v", before, after)
@@ -73,16 +70,24 @@ func TestInspectorAndSidebar(t *testing.T) {
 	if err := tt.Click("显示侧栏"); err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, tt, "演示用户")
+	file, ok := tt.Find("README.md")
+	if !ok {
+		t.Fatal("missing README.md")
+	}
+	// Drag where the old splitter was. The file pane must stay put.
+	from := ui.Point{X: sidebarWidth, Y: 320}
+	tt.Drag(from, ui.Point{X: from.X + 80, Y: from.Y})
 	tt.Advance(300 * time.Millisecond)
+	if after, ok := tt.Find("README.md"); !ok || after.X != file.X {
+		t.Fatalf("drag moved file pane from %v to %v", file, after)
+	}
 	tt.Resize(780, 600)
 	tt.Advance(time.Second)
-	save(t, tt, "inspector-narrow")
-	if err := tt.Click("关闭详情栏"); err != nil {
-		t.Fatal(err)
+	if narrow, ok := tt.Find("README.md"); !ok || narrow.X != file.X || a.sidebarCollapsed || !tt.HasText(status) {
+		t.Fatalf("narrow window changed sidebar width or lost the status bar: %v -> %v", file, narrow)
 	}
-	if a.inspector.Peek() {
-		t.Error("still open")
-	}
+	save(t, tt, "sidebar-fixed-narrow")
 }
 
 func TestMarkdownFindAndSearchHistory(t *testing.T) {

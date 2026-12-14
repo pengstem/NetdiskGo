@@ -2,7 +2,6 @@ package app
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -57,41 +56,13 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 			a.lastDir = dir
 		}
 	})
-	width := a.settings.SidebarWidth
-	if width == 0 {
-		width = sidebarWidth
-	}
-	size := ui.NewSignal(min(max(width, 180), 340))
 	collapsed := ui.NewSignal(a.sidebarCollapsed)
-	// Leave enough space to use the browser when inspecting a file on a narrow screen.
-	constrained := func() bool { return a.inspector.Get() && a.currentDir() != "" && c.Size().Get().Width < size.Get()+820 }
-	hidden := ui.NewMemo(func() bool { return collapsed.Get() || constrained() })
 	toggle := func() {
-		a.sidebarCollapsed = !hidden.Peek()
-		if !a.sidebarCollapsed && ui.Untrack(constrained) {
-			a.inspector.Set(false)
-		}
+		a.sidebarCollapsed = !collapsed.Peek()
 		collapsed.Set(a.sidebarCollapsed)
 	}
 	a.bindShortcuts(toggle)
 	a.sampleTransfers()
-	var cancel func()
-	ui.Watch(size.Get, func(w, prev float32) {
-		if prev == 0 {
-			return
-		}
-		a.settings.SidebarWidth = w
-		if cancel != nil {
-			cancel()
-		}
-		if !a.fake {
-			cancel = c.After(350*time.Millisecond, func() {
-				if err := a.settings.save(); err != nil {
-					a.toast(err.Error(), "error")
-				}
-			})
-		}
-	})
 	vibrant := ui.Untrack(c.Vibrancy().Get)
 	if vibrant {
 		c.Root().Style(style.Background(style.Transparent))
@@ -99,90 +70,49 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 	row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
 	row.Draw(func(p *ui.Painter, _ ui.Rect) { a.gpu = p.Accelerated() })
 	row.Children(func() {
-		ui.Split(size, func() {
-			side := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
+		ui.Show(func() bool { return !collapsed.Get() }, func() {
+			side := ui.Column().Style(style.Width(sidebarWidth), style.Height(style.Fill), style.NoShrink(true))
 			if !vibrant {
 				side.Style(style.Background(p.Sidebar))
 			}
 			side.Children(func() { a.sidebar(t, p) })
-		}, func() {
-			ui.Split(ui.NewSignal(float32(286)), func() {
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(t.Background)).Children(func() {
-					a.titleBar(t, p, hidden)
-					a.router.View(func(r *ui.Route) {
-						switch {
-						case r.Match("/files/{path...}"):
-							dir := dirOfRoute(r.Path())
-							r.Title(dirLabel(dir))
-							a.filesPage(t, p, dir)
-						case r.Match("/transfers"):
-							r.Title("传输")
-							a.transfersPage(t, p)
-						case r.Match("/shares"):
-							r.Title("我的分享")
-							a.sharesPage(t, p)
-						case r.Match("/offline"):
-							r.Title("离线下载")
-							a.offlinePage(t, p)
-						case r.Match("/recycle"):
-							r.Title("回收站")
-							a.recyclePage(t, p)
-						case r.Match("/search"):
-							r.Title("搜索")
-							a.searchPage(t, p)
-						case r.Match("/settings"):
-							r.Title("设置")
-							a.settingsPage(t, p)
-						}
-					})
-				})
-			}, func() { a.inspectorPane(t, p) }).Second().Limits(ui.SplitLimits{FirstMin: 466, SecondMin: 230, SecondMax: 420}).Collapsed(func() bool { return !a.inspector.Get() || a.currentDir() == "" }).Style(style.Width(style.Fill), style.Height(style.Fill))
-		}).Collapsed(hidden).Reset(sidebarWidth).Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 340, SecondMin: 420}).Style(style.Width(style.Fill), style.Height(style.Fill))
+			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.NoShrink(true), style.Background(p.Hairline))
+		})
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(t.Background)).Children(func() {
+			a.titleBar(t, p, collapsed)
+			a.router.View(func(r *ui.Route) {
+				switch {
+				case r.Match("/files/{path...}"):
+					dir := dirOfRoute(r.Path())
+					r.Title(dirLabel(dir))
+					a.filesPage(t, p, dir)
+				case r.Match("/transfers"):
+					r.Title("传输")
+					a.transfersPage(t, p)
+				case r.Match("/shares"):
+					r.Title("我的分享")
+					a.sharesPage(t, p)
+				case r.Match("/offline"):
+					r.Title("离线下载")
+					a.offlinePage(t, p)
+				case r.Match("/recycle"):
+					r.Title("回收站")
+					a.recyclePage(t, p)
+				case r.Match("/search"):
+					r.Title("搜索")
+					a.searchPage(t, p)
+				case r.Match("/settings"):
+					r.Title("设置")
+					a.settingsPage(t, p)
+				}
+			})
+		})
 	})
 	ui.Dynamic(func() {
-		label := map[bool]string{true: "显示侧栏", false: "隐藏侧栏"}[hidden.Get()]
+		label := map[bool]string{true: "显示侧栏", false: "隐藏侧栏"}[collapsed.Get()]
 		ui.ButtonBase().Style(style.Position(style.Absolute), style.Left(func() float32 {
 			return max(c.TitleBar().Get().Left, 0) + 4
 		}), style.Top((barHeight()-28)/2), style.Width(32), style.Height(28), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.TextMuted), style.Hover(style.Background(p.Hover), style.TextColor(t.Text))).Label(label).Tooltip(label).OnClick(toggle).Children(func() { ui.Icon(icon("panel-left")).Style(style.FontSize(16)) })
-	})
-}
-func (a *App) toggleInspector() { a.inspector.Set(!a.inspector.Peek()) }
-func (a *App) inspectorPane(t *ui.Theme, p *palette) {
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(t.Background), style.Padding(0, 14)).Children(func() {
-		ui.Row().Style(style.Height(barHeight()), style.Align(style.Center)).DragWindow().Children(func() {
-			ui.Text("文件详情").Style(style.FontWeight(600))
-			ui.Spacer()
-			iconButton(t, p, "x", "关闭详情栏").OnClick(a.toggleInspector)
-		})
-		ui.ScrollView().Style(style.Grow(1)).Children(func() {
-			ui.Dynamic(func() {
-				if !a.inspector.Get() {
-					return
-				}
-				a.revision.Get()
-				l := a.listings[a.currentDir()]
-				if l != nil {
-					files := l.chosen()
-					if len(files) > 0 {
-						ui.Column().Style(style.Gap(12), style.Padding(12, 0)).Children(func() {
-							if len(files) == 1 {
-								f := files[0]
-								if f.Thumb != "" {
-									ui.Row().Style(style.Justify(style.Center)).Children(func() { a.fileIcon(t, p, &f, 128) })
-								}
-								ui.Row().Style(style.Gap(8)).Children(func() {
-									pill(t, p, "", "打开", true).OnClick(func() { a.open(f) })
-									pill(t, p, "copy", "复制路径", false).OnClick(func() { a.copy(f.Path, "已复制路径") })
-								})
-							}
-							a.infoDetails(t, p, files)
-						})
-						return
-					}
-				}
-				ui.Text("选择文件以查看详情").Style(style.TextColor(t.TextMuted))
-			})
-		})
 	})
 }
 

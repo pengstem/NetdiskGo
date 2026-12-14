@@ -26,6 +26,8 @@ go run ./tools/appicon                # redraw the app icon, resources/icon.png,
 
 **Releases.** A push with code changes to `main` releases (`.github/workflows/release.yml`): tests, then `go run ./tools/release` picks the version (last tag + patch; `#minor`/`#major` in a commit, or a higher version set by hand in `mygo.json`) and writes its `CHANGELOG.md` section (the `## Unreleased` notes if any, else the commits grouped 新增/修复/改进), then the workflow pushes a `Release vX.Y.Z [skip ci]` commit and tag to main, builds Linux/Windows on Ubuntu and `darwin/universal` on macOS, uploads to the release and publishes it. Markdown-only and docs-only pushes are ignored by the release workflow. Run `git pull --rebase` before pushing. MyGo's native updater reads the public GitHub release. Keep the signing key in the Actions secret `MYGO_UPDATER_PRIVATE_KEY` and publish the signed archives, deltas and platform manifests together. Installed clients trust the public key in `mygo.json`.
 
+**更新说明使用简体中文。** `CHANGELOG.md` 的 `## Unreleased`、GitHub Release 正文和应用内显示的更新说明统一用简体中文。每次面向用户的改动都在 `## Unreleased` 对应的「新增／修复／改进」下写中文条目，避免自动发版直接收录英文提交标题。项目名、命令和 API 名可以保留原文；不用改写既有版本记录。
+
 **Commit and release as you go, without being asked.** Once a task is done and checked (`go test ./...`, `go vet ./...`, `gofmt -l .`), commit it to main yourself, one commit per task in this repo's style (one sentence saying what changed and why), then `git pull --rebase` and push. The push is what bumps the version: the release workflow tags the next patch, so don't edit the version in `mygo.json` by hand; put `#minor` in the commit message for a feature-sized change. Never leave finished work uncommitted.
 
 Dev-only environment variables (see `capture.go`, `app/app.go`, `app/session.go`):
