@@ -5,7 +5,10 @@ import (
 	"errors"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -16,6 +19,32 @@ import (
 	"github.com/pengstem/baidunetgo/internal/migrate"
 	"github.com/pengstem/baidunetgo/internal/stream"
 )
+
+// Keep active credentials at the top level for older sessions and selftest.
+type savedAccount struct {
+	baidu.Credentials
+	UK   int64
+	Name string
+}
+
+type accountFile struct {
+	savedAccount
+	Others []savedAccount
+}
+
+func (a *App) accountList() []savedAccount {
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	return slices.Clone(a.accounts)
+}
+
+// Called with saveMu held.
+func (a *App) writeAccounts() error {
+	if len(a.accounts) == 0 {
+		return a.store.Clear()
+	}
+	return a.store.Save(accountFile{a.accounts[0], a.accounts[1:]})
+}
 
 // phase is where the app is in signing in.
 type phase int
@@ -77,10 +106,27 @@ func (a *App) boot() {
 	go func() {
 		var cr baidu.Credentials
 		var expired error
-		if err := a.store.Load(&cr); err == nil {
+		var file accountFile
+		if err := a.store.Load(&file); err == nil {
+			cr = file.Credentials
+			if file.UK != 0 {
+				a.saveMu.Lock()
+				a.accounts = append([]savedAccount{file.savedAccount}, file.Others...)
+				a.saveMu.Unlock()
+			}
 			c := baidu.Open(cr)
 			u, err := c.User(context.Background())
 			if err == nil {
+				if file.UK == 0 && u.UK != 0 {
+					// Only associate the legacy queue with the verified legacy login.
+					old := filepath.Join(a.store.Dir, "transfers.json")
+					dst := transferPath(a.store.Dir, u.UK)
+					if _, e := os.Stat(dst); os.IsNotExist(e) {
+						if e = os.Rename(old, dst); e != nil && !os.IsNotExist(e) {
+							log.Printf("transfer migration: %v", e)
+						}
+					}
+				}
 				a.signedIn(c, u, false)
 				return
 			}
@@ -93,7 +139,7 @@ func (a *App) boot() {
 		} else if !errors.Is(err, auth.ErrNoSession) {
 			log.Printf("session: %v", err)
 		}
-		if !skip && a.migrate(migrate.Find(), cr.BDUSS) {
+		if file.UK == 0 && !skip && a.migrate(migrate.Find(), cr.BDUSS) {
 			return
 		}
 		if expired != nil {
@@ -156,8 +202,14 @@ func (a *App) signInFailed(err error, fresh bool) {
 // signedIn keeps the session, now and whenever it changes, and shows the
 // netdisk. fresh is a sign-in the user (or a migration) just made.
 func (a *App) signedIn(c *baidu.Client, u *baidu.User, fresh bool) {
+	if !a.fake && u.UK == 0 {
+		a.signInFailed(errors.New("无法确认账号 ID，请重新登录"), true)
+		return
+	}
 	if a.store != nil && !a.fake {
 		a.saveMu.Lock()
+		a.accounts = slices.DeleteFunc(a.accounts, func(x savedAccount) bool { return x.UK == u.UK })
+		a.accounts = append([]savedAccount{{UK: u.UK, Name: u.Name}}, a.accounts...)
 		a.saving, a.saved = c, nil
 		a.saveMu.Unlock()
 		c.OnChange(func() { a.persist(c) })
@@ -169,7 +221,8 @@ func (a *App) signedIn(c *baidu.Client, u *baidu.User, fresh bool) {
 			a.settings.save()
 		}
 		a.sess = &session{client: c, user: u}
-		a.login = loginState{}
+		a.login.stopQR()
+		a.login = loginState{qrGen: a.login.qrGen}
 		a.phase = phaseReady
 		a.onSignedIn()
 	})
@@ -182,13 +235,14 @@ func (a *App) persist(c *baidu.Client) {
 	if a.store == nil || a.fake {
 		return
 	}
-	cr := c.Credentials()
 	a.saveMu.Lock()
+	cr := c.Credentials()
 	defer a.saveMu.Unlock()
 	if c != a.saving || (a.saved != nil && *a.saved == cr) {
 		return
 	}
-	if err := a.store.Save(cr); err != nil {
+	a.accounts[0].Credentials = cr
+	if err := a.writeAccounts(); err != nil {
 		log.Printf("session: save: %v", err)
 		return
 	}
@@ -228,13 +282,24 @@ func (a *App) loadProfile(c *baidu.Client, u *baidu.User) {
 }
 
 // signOut forgets the session.
-func (a *App) signOut() {
+func (a *App) signOut() { a.leaveAccount(true) }
+
+func transferPath(dir string, uk int64) string {
+	return filepath.Join(dir, "transfers-"+strconv.FormatInt(uk, 10)+".json")
+}
+
+func (a *App) leaveAccount(forget bool) {
 	defer a.refresh()
 	a.settings.SearchHistory, a.settings.SearchUK = nil, 0
 	a.query, a.found = "", searchState{}
 	if a.store != nil && !a.fake {
 		a.saveMu.Lock()
-		a.store.Clear()
+		if forget && len(a.accounts) > 0 {
+			a.accounts = a.accounts[1:]
+			if err := a.writeAccounts(); err != nil {
+				a.toast("移除登录凭据失败："+err.Error(), "error")
+			}
+		}
 		a.saving, a.saved = nil, nil
 		a.saveMu.Unlock()
 		// Signed out on purpose: do not sign in with another client's
@@ -243,14 +308,20 @@ func (a *App) signOut() {
 		a.settings.LastDir = nil
 		a.settings.save()
 	}
+	a.closePreview()
+	a.dlg, a.link, a.shareForm = dialog{}, linkState{}, shareForm{}
+	a.renaming, a.creating, a.flights, a.dying = nil, nil, nil, nil
+	a.tuning, a.tuneErr, a.tuneStage = false, "", ""
 	a.onSignedOut()
 	if !a.fake {
 		a.forgetThumbs() // another account may sign in
 	}
 	a.sess = nil
-	a.login = loginState{}
+	a.login.stopQR()
+	a.login = loginState{qrGen: a.login.qrGen}
 	a.phase = phaseLogin
-	a.router.Replace("/files")
+	a.router = ui.NewRouter("/files")
+	a.router.Animation = &motionPanel
 	a.lastDir, a.restoringDir = "", ""
 }
 

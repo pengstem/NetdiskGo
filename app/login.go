@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -14,7 +15,8 @@ import (
 
 // loginState is the sign-in screen.
 type loginState struct {
-	tab int // 0 QR code, 1 cookie
+	page int
+	tab  int // 0 QR code, 1 cookie, 2 saved accounts
 
 	qr        *ui.Bitmap
 	qrState   baidu.QRState
@@ -104,8 +106,12 @@ func (a *App) startQR() {
 					})
 					return
 				}
-				a.update(func() { a.login.busy = true })
-				a.signIn(cr, true)
+				a.update(func() {
+					if current() && !a.login.busy {
+						a.login.busy = true
+						go a.signIn(cr, true)
+					}
+				})
 				return
 			}
 		}
@@ -117,7 +123,7 @@ func (a *App) startQR() {
 // account, or after signing out.
 func (a *App) loginView(t *ui.Theme, p *palette) {
 	l := &a.login
-	if l.tab == 0 && l.qr == nil && !l.qrLoading && l.qrErr == "" {
+	if !l.busy && l.tab == 0 && l.qr == nil && !l.qrLoading && l.qrErr == "" {
 		a.startQR()
 	}
 	if l.tab != 0 && l.qrCancel != nil {
@@ -135,8 +141,14 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 				ui.Column().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					logoMark(t, p, 56).Style(s.Margin(0, 0, 6, 0))
 					ui.Text("登录百度网盘").Style(s.FontSize(20), s.FontWeight(700))
-					ui.Text("用百度网盘 App 扫一扫，或粘贴 Cookie").Style(s.FontSize(12), s.TextColor(t.TextMuted))
+					if l.tab != 2 {
+						ui.Text("用百度网盘 App 扫一扫，或粘贴 Cookie").Style(s.FontSize(12), s.TextColor(t.TextMuted))
+					}
 				})
+				if l.tab == 2 {
+					a.accountPicker(t, p)
+					return
+				}
 				if l.tab == 0 {
 					ui.Column().Key("qr").Style(s.Align(s.Center), s.Gap(14)).Style(popIn).Children(func() {
 						a.qrPanel(t, p)
@@ -147,6 +159,9 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 					})
 				}
 				a.loginLinks(t, p)
+				if len(a.accountList()) > 0 {
+					pill(t, p, "", "使用已保存的账号", false).Disabled(l.busy).OnClick(func() { l.stopQR(); l.qr, l.qrLoading = nil, false; l.tab, l.err = 2, ""; a.refresh() })
+				}
 			})
 		})
 	})
@@ -318,4 +333,55 @@ func logoMark(t *ui.Theme, p *palette, size float32) ui.Element {
 			pt.Fill(ui.Rect{X: x, Y: y, W: cell, H: cell}, color, size*0.04)
 		}
 	})
+}
+
+func (a *App) accountPicker(t *ui.Theme, p *palette) {
+	l := &a.login
+	accounts := a.accountList()
+	const count = 4
+	l.page = min(l.page, max(0, (len(accounts)-1)/count))
+	start := l.page * count
+	for _, acc := range accounts[start:min(start+count, len(accounts))] {
+		ui.Row().Style(s.Width(324), s.Gap(8), s.Align(s.Center)).Children(func() {
+			label := acc.Name + " · " + strconv.FormatInt(acc.UK, 10)
+			b := ui.ButtonBase().Label(label).Disabled(l.busy).Style(s.Grow(1), s.Shrink(1), s.Height(32), s.Radius(8), s.Background(p.Control), s.Hover(s.Background(p.Hover)))
+			b.Children(func() { ui.Text(label).Style(s.SingleLine(true), s.Shrink(1)) })
+			b.OnClick(func() { l.busy, l.err = true, ""; go a.signIn(acc.Credentials, false); a.refresh() })
+			pill(t, p, "", "移除", false).Disabled(l.busy).OnClick(func() {
+				a.saveMu.Lock()
+				old := a.accounts
+				a.accounts = nil
+				for _, x := range old {
+					if x.UK != acc.UK {
+						a.accounts = append(a.accounts, x)
+					}
+				}
+				if err := a.writeAccounts(); err != nil {
+					a.accounts = old
+					l.err = err.Error()
+				} else {
+					l.err = ""
+					if len(a.accounts) == 0 {
+						l.tab = 0
+						a.settings.SkipImport = true
+						a.settings.save()
+					}
+				}
+				a.saveMu.Unlock()
+				a.refresh()
+			})
+		})
+	}
+	if len(accounts) > count {
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			pill(t, p, "", "上一页", false).Disabled(l.busy || start == 0).OnClick(func() { l.page--; a.refresh() })
+			pill(t, p, "", "下一页", false).Disabled(l.busy || start+count >= len(accounts)).OnClick(func() { l.page++; a.refresh() })
+		})
+	}
+	if l.busy {
+		ui.Text("正在登录…")
+	} else if l.err != "" {
+		ui.Text(l.err).Style(s.TextColor(t.Danger))
+	}
+	pill(t, p, "", "添加账号", false).Disabled(l.busy).OnClick(func() { l.tab, l.err = 0, ""; a.refresh() })
 }

@@ -31,13 +31,14 @@ type App struct {
 	store *auth.Store
 	// saveMu guards saving, the client whose session is kept, and saved,
 	// what was last written.
-	saveMu sync.Mutex
-	saving *baidu.Client
-	saved  *baidu.Credentials
-	phase  phase
-	login  loginState
-	sess   *session
-	fake   bool // signed in to a pretend netdisk (BAIDUNETGO_FAKE)
+	accounts []savedAccount // most recent first, guarded by saveMu
+	saveMu   sync.Mutex
+	saving   *baidu.Client
+	saved    *baidu.Credentials
+	phase    phase
+	login    loginState
+	sess     *session
+	fake     bool // signed in to a pretend netdisk (BAIDUNETGO_FAKE)
 
 	listings    map[string]*listing
 	listingTick uint64

@@ -50,6 +50,19 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 				})
 				ui.Divider().Style(style.Margin(2, 4))
 			}
+			if !a.fake && a.store != nil && s.user.UK != 0 {
+				for _, label := range []string{"切换账号", "添加账号"} {
+					b := ui.ButtonBase().Label(label).Style(style.Height(28), style.Padding(0, 8), style.Radius(6), style.Justify(style.Start), style.Hover(style.Background(p.Hover)))
+					b.Children(func() { ui.Text(label) })
+					b.OnClick(func() {
+						open.Set(false)
+						a.leaveAccount(false)
+						if label == "切换账号" {
+							a.login.tab = 2
+						}
+					})
+				}
+			}
 			item := ui.ButtonBase().Label("退出登录").Style(style.Height(28), style.Padding(0, 8, 0, 8), style.Radius(6), style.Gap(8), style.Justify(style.Start), style.Align(style.Center), style.TextColor(t.Danger))
 			item.Style(style.Hover(style.Background(t.Danger.Alpha(.1))))
 			item.Children(func() {

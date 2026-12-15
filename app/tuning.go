@@ -87,7 +87,7 @@ func (a *App) runTune(announce bool) {
 				VIP: vip, Per: tunePer, Budget: budget, Upload: true,
 				Stage: func(name string) {
 					a.update(func() {
-						if a.tuning {
+						if a.tuning && a.sess == s {
 							a.tuneStage = name
 						}
 					})
@@ -95,10 +95,10 @@ func (a *App) runTune(announce bool) {
 			})
 		}
 		a.update(func() {
-			a.tuning, a.tuneStage = false, ""
 			if a.sess != s {
 				return
 			}
+			a.tuning, a.tuneStage = false, ""
 			if err != nil {
 				a.tuneErr = err.Error()
 				if announce {

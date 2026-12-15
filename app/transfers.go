@@ -30,9 +30,9 @@ type transfersState struct {
 // startTransfers starts the queue of a session.
 func (a *App) startTransfers() {
 	state := ""
-	if !a.fake {
+	if !a.fake && a.sess.user.UK != 0 {
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
-			state = filepath.Join(dir, "transfers.json")
+			state = transferPath(dir, a.sess.user.UK)
 		}
 	}
 	m := transfer.New(a.sess.client, baidu.Expired, state)
@@ -49,10 +49,17 @@ func (a *App) startTransfers() {
 		})
 	}
 	m.OnFinish = func(t transfer.Task) {
-		a.update(func() { a.finished(t) })
+		a.update(func() {
+			if a.xfer == m {
+				a.finished(t)
+			}
+		})
 	}
 	m.OnSkip = func(dir string, err error) {
 		a.update(func() {
+			if a.xfer != m {
+				return
+			}
 			a.toast("无法读取「"+path.Base(dir)+"」，其中的文件没有加入下载："+err.Error(), "error")
 		})
 	}
