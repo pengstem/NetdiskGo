@@ -28,13 +28,15 @@ func TestPlayerArgs(t *testing.T) {
 	if len(mpv) < 2 || !slices.Equal(mpv[len(mpv)-2:], []string{"--", sampleURL}) {
 		t.Fatalf("mpv args %q", mpv)
 	}
-	if got := VLC.Args(sampleURL, "movie"); !slices.Equal(got, []string{sampleURL}) {
-		t.Errorf("VLC args %q", got)
+	for _, k := range []Kind{VLC, PotPlayer} {
+		if got := k.Args(sampleURL, "movie"); !slices.Equal(got, []string{sampleURL}) {
+			t.Errorf("%s args %q", k, got)
+		}
 	}
 	if got := IINA.Args(sampleURL, "movie"); !slices.Equal(got, []string{"--mpv-demuxer-seekable-cache=no", sampleURL}) {
 		t.Errorf("IINA args %q", got)
 	}
-	for _, k := range []Kind{MPV, IINA, VLC} {
+	for _, k := range []Kind{MPV, IINA, VLC, PotPlayer} {
 		for _, remote := range []string{"https://pan.baidu.com/movie", "http://127.0.0.1:1234@remote.example:80/file", sampleURL + "?cookie=private"} {
 			if k.Args(remote, "movie") != nil {
 				t.Errorf("%s accepted a non-stream URL", k)
@@ -44,6 +46,9 @@ func TestPlayerArgs(t *testing.T) {
 }
 
 func TestPlayerPaths(t *testing.T) {
+	if slices.Contains(Choices(), PotPlayer) != (runtime.GOOS == "windows") {
+		t.Fatal("PotPlayer should only appear on Windows")
+	}
 	if slices.Contains(Choices(), IINA) != (runtime.GOOS == "darwin") {
 		t.Fatal("wrong platform choices")
 	}

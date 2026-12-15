@@ -11,10 +11,11 @@ import (
 )
 
 type playerSettings struct {
-	Player player.Kind `json:"player,omitempty"`
-	MPV    string      `json:"mpv,omitempty"` // Keep the original path key for existing installations.
-	IINA   string      `json:"iina,omitempty"`
-	VLC    string      `json:"vlc,omitempty"`
+	PotPlayer string      `json:"potplayer,omitempty"`
+	Player    player.Kind `json:"player,omitempty"`
+	MPV       string      `json:"mpv,omitempty"` // Keep the original path key for existing installations.
+	IINA      string      `json:"iina,omitempty"`
+	VLC       string      `json:"vlc,omitempty"`
 }
 
 func (s *playerSettings) selectedPlayer() player.Kind {
@@ -26,6 +27,8 @@ func (s *playerSettings) selectedPlayer() player.Kind {
 
 func (s *playerSettings) playerPath(k player.Kind) *string {
 	switch k {
+	case player.PotPlayer:
+		return &s.PotPlayer
 	case player.VLC:
 		return &s.VLC
 	case player.IINA:

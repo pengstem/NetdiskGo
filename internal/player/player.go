@@ -17,14 +17,18 @@ import (
 type Kind string
 
 const (
-	MPV  Kind = "mpv"
-	IINA Kind = "IINA"
-	VLC  Kind = "VLC"
+	MPV       Kind = "mpv"
+	IINA      Kind = "IINA"
+	VLC       Kind = "VLC"
+	PotPlayer Kind = "PotPlayer"
 )
 
 func Choices() []Kind {
 	if runtime.GOOS == "darwin" {
 		return []Kind{MPV, IINA, VLC}
+	}
+	if runtime.GOOS == "windows" {
+		return []Kind{MPV, VLC, PotPlayer}
 	}
 	return []Kind{MPV, VLC}
 }
@@ -61,6 +65,9 @@ func (k Kind) Find(custom string) (string, error) {
 }
 
 func (k Kind) binary() string {
+	if k == PotPlayer {
+		return "PotPlayerMini64"
+	}
 	if k == VLC {
 		return "vlc"
 	}
@@ -81,6 +88,17 @@ func (k Kind) candidates() []string {
 			paths = append(paths, "/opt/homebrew/bin/mpv", "/usr/local/bin/mpv")
 		}
 	case "windows":
+		if k == PotPlayer {
+			paths = append(paths, "PotPlayerMini.exe")
+			for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
+				if dir := os.Getenv(env); dir != "" {
+					for _, exe := range []string{k.binary() + ".exe", "PotPlayerMini.exe"} {
+						paths = append(paths, filepath.Join(dir, "DAUM", "PotPlayer", exe), filepath.Join(dir, "PotPlayer", exe))
+					}
+				}
+			}
+			return paths
+		}
 		rel := filepath.Join("mpv", "mpv.exe")
 		if k == VLC {
 			rel = filepath.Join("VideoLAN", "VLC", "vlc.exe")
@@ -117,7 +135,7 @@ func (k Kind) Args(address, title string) []string {
 		return nil
 	}
 	switch k {
-	case VLC:
+	case VLC, PotPlayer:
 		return []string{address}
 	case IINA:
 		return []string{"--mpv-demuxer-seekable-cache=no", address}
