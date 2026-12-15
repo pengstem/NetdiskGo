@@ -1,0 +1,165 @@
+name: Publish
+on:
+  workflow_call:
+    inputs:
+      bump:
+        type: string
+        required: true
+    secrets:
+      MYGO_UPDATER_PRIVATE_KEY:
+        required: true
+      MACOS_SIGNING_P12:
+        required: true
+      MACOS_SIGNING_PASSWORD:
+        required: true
+
+permissions:
+  contents: write # the release commit, its tag, and the release
+
+# One release at a time, each from the main of when it starts.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.next.outputs.skip }}
+      version: ${{ steps.next.outputs.version }}
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0 # the tags and commits since the last release
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Documentation can land during CI. Leave newer client changes to their own run.
+      - name: Compare main with the tested client
+        id: newer
+        run: go run ./tools/release -check-push "$GITHUB_SHA"
+      - name: Pick the version and write the notes
+        id: next
+        run: |
+          if [[ "${{ steps.newer.outputs.client }}" == true ]]; then
+            echo "Client changed during CI, skipping this release"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          go run ./tools/release -bump "${{ inputs.bump }}" -notes "$RUNNER_TEMP/notes.md"
+      - name: Commit, tag and push
+        if: steps.next.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release $TAG [skip ci]"
+          git tag "$TAG"
+          git push --atomic origin HEAD:main "$TAG"
+      - name: Create the draft release
+        if: steps.next.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "BaiduNetGo $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
+          - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
+          # Signing and the disk image need macOS.
+          - { name: macOS, os: macos-latest, platform: "darwin/universal" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install NSIS, for the Windows installers
+        if: matrix.name == 'Windows'
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Import the macOS release identity into a temporary keychain
+        if: matrix.name == 'macOS'
+        env:
+          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+        run: |
+          set -eo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/baidunetgo.keychain-db"
+          cert="$RUNNER_TEMP/baidunetgo.p12"
+          trap 'rm -f "$cert"' EXIT
+          printf '%s' "${MACOS_SIGNING_P12:?Missing signing identity}" | base64 -D > "$cert"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$cert" -k "$keychain" -P "${MACOS_SIGNING_PASSWORD:?Missing signing password}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
+      - name: Build
+        env:
+          GOFLAGS: -tags=mygo_nowebview
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          PLATFORMS: ${{ matrix.platform }}
+        run: |
+          : "${MYGO_UPDATER_PRIVATE_KEY:?Missing update signing key}"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # Pin the leaf certificate so changing or losing it cannot silently reset Keychain access.
+            identity=B5583994E70631E172FAB342B2AF9BD0167DBF28
+            go tool mygo build -platform "$PLATFORMS" -sign "$identity"
+            codesign --verify --strict --all-architectures \
+              -R="identifier \"com.pengstem.baidunetgo\" and certificate leaf = H\"$identity\"" \
+              build/darwin-universal/BaiduNetGo.app
+          else
+            go tool mygo build -platform "$PLATFORMS"
+          fi
+          for platform in ${PLATFORMS//,/ }; do
+            target="${platform/\//-}"
+            test -s "build/$target/update-$target.json"
+          done
+      - name: Remove the temporary keychain
+        if: always() && matrix.name == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/baidunetgo.keychain-db"
+          if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          shopt -s nullglob
+          files=(build/*/*.dmg build/*/*-setup-*.exe build/*/*.deb build/*/*.tar.gz build/*/update-*.json build/*/*.delta)
+          # The Windows apps also as a zip, to run without installing.
+          for dir in build/windows-*/; do
+            arch="${dir%/}"; arch="${arch##*-}"
+            zip="build/BaiduNetGo-$VERSION-windows-$arch.zip"
+            (cd "$dir" && zip -qr "$OLDPWD/$zip" . -x '*-setup-*.exe' '*.tar.gz' 'update-*.json' '*.delta')
+            files+=("$zip")
+          done
+          printf '%s\n' "${files[@]}"
+          test ${#files[@]} -gt 0
+          gh release upload "$TAG" "${files[@]}" --clobber
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "${{ needs.version.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --draft=false --latest

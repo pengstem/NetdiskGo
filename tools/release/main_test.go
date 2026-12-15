@@ -114,9 +114,20 @@ func TestRun(t *testing.T) {
 		t.Fatalf("outputs %q, want skip", out)
 	}
 
-	write("a.txt", "a")
+	write("README.md", "docs")
+	write("main_test.go", "tests")
+	sh("git", "add", "-A")
+	sh("git", "commit", "-qm", "Add documentation #major")
+	if changed, err := clientChanged("v0.1.0"); err != nil || changed {
+		t.Fatalf("docs and tests: changed=%v err=%v", changed, err)
+	}
+	write("README.md", "more docs")
+	write("main.go", "a")
 	sh("git", "add", "-A")
 	sh("git", "commit", "-qm", "Fix a")
+	if changed, err := clientChanged("v0.1.0"); err != nil || !changed {
+		t.Fatalf("mixed push: changed=%v err=%v", changed, err)
+	}
 	release("0.1.1")
 	notes, _ := os.ReadFile("notes.md")
 	if string(notes) != "### 修复\n\n- Fix a\n" {

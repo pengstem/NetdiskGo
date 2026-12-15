@@ -29,7 +29,19 @@ func main() {
 	notesOut := flag.String("notes", "", "write the release notes to this file")
 	changelog := flag.String("changelog", "CHANGELOG.md", "the changelog")
 	config := flag.String("config", "mygo.json", "the MyGo configuration")
+	before := flag.String("check-push", "", "only report whether the push from this revision changes the client")
 	flag.Parse()
+	if *before != "" {
+		changed, err := clientChanged(*before)
+		if err == nil {
+			err = output(map[string]string{"client": strconv.FormatBool(changed)})
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "release:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*bump, *notesOut, *changelog, *config); err != nil {
 		fmt.Fprintln(os.Stderr, "release:", err)
 		os.Exit(1)
@@ -55,7 +67,8 @@ func run(bump, notesOut, changelogPath, configPath string) error {
 	if last != "" {
 		since = last + "..HEAD"
 	}
-	log, err := git("log", "--no-merges", "--format=%s%x1f%b%x1e", since)
+	args := []string{"log", "--no-merges", "--no-renames", "--format=%s%x1f%b%x1e", since, "--"}
+	log, err := git(append(args, clientPaths...)...)
 	if err != nil {
 		return err
 	}

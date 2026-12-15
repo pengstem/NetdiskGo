@@ -35,13 +35,15 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 
 ### 发布
 
-推送代码变更到 `main` 会触发自动发版（`.github/workflows/release.yml`）：跑测试 → 按版本号规则计算新版本 → 把更新说明写进 [CHANGELOG.md](../CHANGELOG.md) 并提交、打 tag → 在 GitHub 上打包 Linux（amd64 / arm64 的 .deb 与 tar.gz）、Windows（amd64 / arm64 安装包与免安装 zip）、macOS（通用版 .dmg）→ 发布 Release。
+推送客户端变更到 `main` 会触发自动发版（`.github/workflows/release.yml`）：跑测试 → 按版本号规则计算新版本 → 把更新说明写进 [CHANGELOG.md](../CHANGELOG.md) 并提交、打 tag → 在 GitHub 上打包 Linux（amd64 / arm64 的 .deb 与 tar.gz）、Windows（amd64 / arm64 安装包与免安装 zip）、macOS（通用版 .dmg）→ 发布 Release。
 
 - GitHub Actions 通过仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名更新包，随安装包发布各平台的更新清单、完整包和可用的增量包。客户端用 `mygo.json` 中的公钥验签。请妥善备份私钥，换密钥后旧客户端将无法安装更新。
 - macOS 正式版用固定的自签名证书签名。自签名不提供 Apple 公证。
 - Actions 从 `MACOS_SIGNING_P12`（Base64 编码的 PKCS#12 文件）和 `MACOS_SIGNING_PASSWORD` 导入证书到临时钥匙串，打包后校验应用标识和证书指纹。请备份原证书、私钥和密码，重建同名证书也会改变应用身份。
 - 更新说明：`CHANGELOG.md` 的 `## Unreleased` 下写了内容就用它，否则按提交记录自动分成「新增 / 修复 / 改进」。
-- 只改了 Markdown / docs，或最后一个提交带 `[skip release]`，不发版。
+- 直接推送到 `main` 时，纯 Markdown、`docs/` 和 `.claude/` 改动跳过 CI。测试、开发工具和工作流改动会运行 CI。向 `main` 提交的 PR 只运行 CI。
+- [发版规则](../tools/release/paths.go)包含客户端 Go 源码、图标、着色器、资源、依赖和打包配置，排除测试和测试数据。混合推送按实际文件差异判断。新增客户端构建输入时请同步更新规则。
+- 最后一个提交带 `[skip release]` 时只跳过本次自动发布。必要时可通过 Actions 的 CI and Release 在 `main` 上手动发布。
 - 发版会往 `main` 推一个 `Release vX.Y.Z` 提交，本地推送前先 `git pull --rebase`。
 
 ### 版本号规则
@@ -50,14 +52,14 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 
 | 变化 | 提交标题末尾 | 发布结果 |
 | --- | --- | --- |
-| 仅修改 Markdown 或 docs 下的文档 | 无标记 | 不发版 |
+| 仅修改文档、测试、工具或工作流 | 无标记 | 不发版 |
 | 修复问题、调整布局、优化速度、重构、升级依赖，或为已有操作增加快捷键 | 无标记 | `v0.14.4` |
 | 新增独立可用的功能，例如首次支持用 PotPlayer 串流播放 | `#minor` | `v0.15.0` |
 | 破坏兼容性（例如旧配置无法迁移）或正式发布 1.0，经维护者明确决定升主版本 | `#major` | `v1.0.0` |
 
 同一功能分多次提交时，只在首次可用的提交上标记次版本。后续修补和打磨按补丁处理。疑似破坏兼容性的改动应在推送前确认发布计划。
 
-自动发版以最近的可达版本标签为基准，扫描此后所有非合并提交的标题和正文，取最高级别，只升一次，低位归零。即使某次推送跳过发版，其中的标记仍可能影响下次发布。因此只在需要升版时写标记，提交正文也避免引用标记示例。
+自动发版以最近的可达版本标签为基准，只扫描此后涉及客户端文件的非合并提交的标题和正文，自动生成更新说明也只使用这些提交，取最高级别，只升一次，低位归零。即使某次推送跳过发版，其中的标记仍可能影响下次发布。因此只在需要升版时写标记，提交正文也避免引用标记示例。
 
 日常发布交给工作流计算版本、更新 `mygo.json` 并打标签。不要手改版本或手动指定升级幅度，以免覆盖自动计算结果。
 
