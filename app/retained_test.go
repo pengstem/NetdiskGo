@@ -140,7 +140,9 @@ func TestMarkdownFindAndSearchHistory(t *testing.T) {
 
 func TestSettingsShortcutRecorder(t *testing.T) {
 	a, tt, _ := signedIn(t)
+	tt.Resize(1180, 1500) // Keep the recorder visible with Linux font metrics.
 	tt.Key(ui.Cmd, ui.KeyComma)
+	waitFor(t, tt, "打开设置")
 	tt.Advance(time.Second)
 	if err := tt.Click("打开设置快捷键"); err != nil {
 		t.Fatal(err)
