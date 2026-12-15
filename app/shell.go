@@ -118,11 +118,30 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 			})
 		})
 	})
+	// Keep both animations alive when the accessible label changes.
+	scale := ui.NewAnimated(1, motionHover)
+	arrow := ui.AnimateTo(func() float32 {
+		if collapsed.Get() {
+			return 1
+		}
+		return 0
+	}, motionHover)
 	ui.Dynamic(func() {
 		label := map[bool]string{true: "显示侧栏", false: "隐藏侧栏"}[collapsed.Get()]
 		ui.ButtonBase().Style(style.Position(style.Absolute), style.Left(func() float32 {
 			return max(c.TitleBar().Get().Left, 0) + 4
-		}), style.Top((barHeight()-28)/2), style.Width(32), style.Height(28), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.TextMuted), style.Hover(style.Background(p.Hover), style.TextColor(t.Text))).Label(label).Tooltip(label).OnClick(toggle).Children(func() { ui.Icon(icon("panel-left")).Style(style.FontSize(16)) })
+		}), style.Top((barHeight()-28)/2), style.Width(32), style.Height(28), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.TextMuted), style.Hover(style.Background(p.Hover), style.TextColor(t.Text))).Label(label).Tooltip(label).OnClick(toggle).OnPress(func(down bool) {
+			if down {
+				scale.Jump(.86)
+			} else {
+				scale.Set(1)
+			}
+		}).Children(func() {
+			ui.Box().Style(style.Width(16), style.Height(16), style.Scale(scale.Get)).Children(func() {
+				ui.Icon(icon("panel-left")).Style(style.FontSize(16))
+				ui.Icon(icon("panel-expand")).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.FontSize(16), style.Opacity(arrow.Get))
+			})
+		})
 	})
 }
 
