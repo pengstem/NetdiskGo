@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -45,9 +46,15 @@ func OpenStore() *auth.Store {
 		log.Printf("session: %v", err)
 		return nil
 	}
+	primary := mygo.Secrets.Service(keyService)
+	if runtime.GOOS == "darwin" {
+		// Only consult the previous service for migration. The default
+		// service can alias it and prompt again after a denial.
+		return &auth.Store{Dir: dir, Older: []auth.Keyring{primary}}
+	}
 	return &auth.Store{
 		Dir:     dir,
-		Keyring: mygo.Secrets.Service(keyService),
+		Keyring: primary,
 		// Where earlier builds kept the key.
 		Older: []auth.Keyring{mygo.Secrets, mygo.Secrets.Service(keyService + ".dev"), mygo.Secrets.Service(mygo.App.Name())},
 	}

@@ -285,7 +285,7 @@ func (a *App) cookiePanel(t *ui.Theme, p *palette) {
 		l.err, l.busy = "", true
 		go a.signIn(cr, true)
 	})
-	ui.Text("加密保存在本机，密钥在系统钥匙串").Style(s.TextColor(t.TextMuted), s.FontSize(11))
+	ui.Text("登录凭据加密保存在本机").Style(s.TextColor(t.TextMuted), s.FontSize(11))
 }
 
 // migrateNow signs in with the first of the other clients' accounts that

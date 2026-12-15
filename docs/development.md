@@ -38,7 +38,7 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 推送代码变更到 `main` 会触发自动发版（`.github/workflows/release.yml`）：跑测试 → 版本号自动加一 → 把更新说明写进 [CHANGELOG.md](../CHANGELOG.md) 并提交、打 tag → 在 GitHub 上打包 Linux（amd64 / arm64 的 .deb 与 tar.gz）、Windows（amd64 / arm64 安装包与免安装 zip）、macOS（通用版 .dmg）→ 发布 Release。
 
 - GitHub Actions 通过仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名更新包，随安装包发布各平台的更新清单、完整包和可用的增量包。客户端用 `mygo.json` 中的公钥验签。请妥善备份私钥，换密钥后旧客户端将无法安装更新。
-- macOS 正式版用固定的自签名证书保持钥匙串访问权限。首次切换签名时，确认请求来自 BaiduNetGo 后选「始终允许」。自签名不提供 Apple 公证。
+- macOS 正式版用固定的自签名证书签名。自签名不提供 Apple 公证。
 - Actions 从 `MACOS_SIGNING_P12`（Base64 编码的 PKCS#12 文件）和 `MACOS_SIGNING_PASSWORD` 导入证书到临时钥匙串，打包后校验应用标识和证书指纹。请备份原证书、私钥和密码，重建同名证书也会改变应用身份。
 - 默认升补丁位（0.1.0 → 0.1.1）；提交信息里写 `#minor` / `#major` 升次版本 / 主版本，或在 Actions 里手动 Run workflow 选择；直接改 `mygo.json` 的 `version` 则用你写的版本。
 - 更新说明：`CHANGELOG.md` 的 `## Unreleased` 下写了内容就用它，否则按提交记录自动分成「新增 / 修复 / 改进」。
@@ -51,7 +51,7 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 |---|---|
 | `app/` | 原生界面：登录、浏览、预览、对话框、传输、分享、设置、动效与着色器 |
 | `internal/baidu` | 网盘客户端：登录（含二维码）、列表、直链、文件操作、分享、离线 |
-| `internal/auth` | 加密保存登录状态，密钥放在系统钥匙串 |
+| `internal/auth` | 加密保存登录状态，macOS 使用同目录的 session.key（0600），其他平台优先使用系统钥匙串 |
 | `internal/migrate`、`internal/pcsimport` | 沿用百度网盘 Linux 客户端、BaiduPCS-Go 的登录 |
 | `internal/remote` | 基于 HTTP Range 的内存读取，预览与边播 |
 | `internal/stream` | 给外部播放器用的本地回环服务，把请求拆成有界的分块 |
@@ -69,3 +69,5 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 ## 致谢
 
 见 [NOTICE](../NOTICE)。
+
+macOS 首次读取旧会话时会尝试从 com.pengstem.baidunetgo 钥匙串服务读取旧密钥，再用本地密钥重新加密。拒绝授权或仅有更早的开发版密钥时可重新登录。日常读写和退出登录均不操作钥匙串。请将整个应用数据目录视为敏感信息，同一用户下有权读取这两个文件的程序可以恢复登录凭据。

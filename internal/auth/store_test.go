@@ -69,3 +69,19 @@ func TestOlderKeyring(t *testing.T) {
 		t.Fatalf("a foreign key opened it: %v", err)
 	}
 }
+
+func TestMigrateToLocalKey(t *testing.T) {
+	dir := t.TempDir()
+	old := memKeyring{}
+	want := session{"bduss", "c"}
+	if err := (&Store{Dir: dir, Keyring: old}).Save(want); err != nil {
+		t.Fatal(err)
+	}
+	var got session
+	for _, store := range []*Store{{Dir: dir, Older: []Keyring{old}}, {Dir: dir}} {
+		got = session{}
+		if err := store.Load(&got); err != nil || got != want {
+			t.Fatalf("load: %v, %+v", err, got)
+		}
+	}
+}
