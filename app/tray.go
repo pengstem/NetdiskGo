@@ -24,17 +24,31 @@ func trayName() string {
 }
 
 func (a *App) traySetting(t *ui.Theme, p *palette) {
-	label := "关闭窗口时隐藏到" + trayName()
-	settingRow(t, p, label, "", "隐藏后继续传输，可从"+trayName()+"恢复窗口或退出", func() {
-		ui.DynamicOn(func() bool { a.revision.Get(); return a.settings.CloseToTray }, func(on bool) {
-			enabled := ui.NewSignal(on)
-			ui.Switch(enabled, "").Label(label).OnChange(func() {
-				a.settings.CloseToTray = enabled.Peek()
-				a.updateTray()
-				enabled.Set(a.settings.CloseToTray)
-				a.applySettings()
+	s := &a.settings
+	row := func(label, detail string, value *bool, change func(bool)) {
+		settingRow(t, p, label, "", detail, func() {
+			ui.DynamicOn(func() bool { a.revision.Get(); return *value }, func(on bool) {
+				enabled := ui.NewSignal(on)
+				ui.Switch(enabled, "").Label(label).OnChange(func() {
+					change(enabled.Peek())
+					a.updateTray()
+					enabled.Set(*value)
+					a.applySettings()
+				})
 			})
 		})
+	}
+	row("在"+trayName()+"显示图标", "可从图标打开主窗口或退出应用。关闭图标后，关窗将退出应用", &s.ShowTray, func(on bool) {
+		s.ShowTray = on
+		if !on {
+			s.CloseToTray = false
+		}
+	})
+	row("关闭窗口时隐藏到"+trayName(), "开启后自动显示图标，关窗后继续传输。关闭后，关窗将退出应用", &s.CloseToTray, func(on bool) {
+		s.CloseToTray = on
+		if on {
+			s.ShowTray = true
+		}
 	})
 }
 
@@ -57,7 +71,7 @@ func (a *App) setupWindowClose() {
 			return
 		case a.askingQuit:
 			e.PreventDefault()
-		case a.tray.icon != nil:
+		case a.settings.CloseToTray && a.tray.icon != nil:
 			e.PreventDefault()
 			a.checkTray(true)
 		case a.askToQuit():
@@ -92,8 +106,11 @@ func (a *App) updateTray() {
 	if a.win == nil {
 		return
 	}
-	if !a.settings.CloseToTray {
+	if !a.settings.ShowTray {
 		a.removeTray()
+		return
+	}
+	if a.tray.icon != nil {
 		return
 	}
 	var b bytes.Buffer
@@ -123,6 +140,7 @@ func (a *App) trayUnavailable() {
 	if !a.win.IsVisible() {
 		a.ShowWindow()
 	}
+	a.settings.ShowTray = false
 	a.settings.CloseToTray = false
 	_ = a.settings.save()
 	a.toast(trayName()+"不可用，关闭窗口将退出应用", "error")

@@ -43,6 +43,7 @@ type settings struct {
 	// password, opened once and not again.
 	SeenShare string `json:"seen_share,omitempty"`
 
+	ShowTray       bool            `json:"show_tray,omitempty"`
 	CloseToTray    bool            `json:"close_to_tray,omitempty"`
 	RestoreLastDir bool            `json:"restore_last_dir,omitempty"`
 	LastDir        *savedDirectory `json:"last_dir,omitempty"`
@@ -71,6 +72,8 @@ func loadSettings() settings {
 	if p := settingsPath(); p != "" {
 		if data, err := os.ReadFile(p); err == nil {
 			json.Unmarshal(data, &s)
+			// Older versions used one switch for both preferences.
+			s.ShowTray = s.ShowTray || s.CloseToTray
 		}
 	}
 	return s

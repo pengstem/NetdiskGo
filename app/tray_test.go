@@ -18,7 +18,8 @@ func TestCloseToTraySetting(t *testing.T) {
 	a.router.Push("/settings")
 	label := "关闭窗口时隐藏到" + trayName()
 	waitFor(t, tt, label)
-	for _, want := range []bool{true, false} {
+	toggle := func(label string, show, hide bool) {
+		t.Helper()
 		tt.Advance(time.Second)
 		sw, ok := tt.AccessByRole(ui.RoleSwitch, label)
 		if !ok || sw.Offscreen {
@@ -26,8 +27,17 @@ func TestCloseToTraySetting(t *testing.T) {
 		}
 		r := sw.Bounds
 		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-		if a.settings.CloseToTray != want || loadSettings().CloseToTray != want {
-			t.Fatalf("expected CloseToTray=%t after toggle", want)
+		for _, s := range []settings{a.settings, loadSettings()} {
+			if s.ShowTray != show || s.CloseToTray != hide {
+				t.Fatalf("%s: got ShowTray=%t CloseToTray=%t", label, s.ShowTray, s.CloseToTray)
+			}
 		}
 	}
+	iconLabel := "在" + trayName() + "显示图标"
+	toggle(label, true, true)
+	toggle(label, true, false)
+	toggle(iconLabel, false, false)
+	toggle(iconLabel, true, false)
+	toggle(label, true, true)
+	toggle(iconLabel, false, false)
 }
