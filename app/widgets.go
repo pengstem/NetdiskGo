@@ -217,14 +217,11 @@ func segments(t *ui.Theme, p *palette, chosen *ui.Signal[int], n int, build func
 	return seg.Group
 }
 
-// pageTitle is the title of a page in the title bar, and a line under it
-// of what the page holds.
-func pageTitle(t *ui.Theme, title, subtitle string) {
-	ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
-		ui.Text(title).Style(style.FontSize(14), style.FontWeight(700), style.SingleLine(true))
-		if subtitle != "" {
-			ui.Text(subtitle).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true), style.FontFeatures("tnum"))
-		}
+func statusBadge(t *ui.Theme, status string) {
+	ui.Row().Style(style.Height(24), style.Radius(12), style.Padding(0, 10),
+		style.Shrink(1), style.Align(style.Center), style.Background(t.Accent.Alpha(0.10))).Children(func() {
+		ui.Text(status).Style(style.FontSize(12), style.FontWeight(500), style.FontFeatures("tnum"),
+			style.TextColor(t.Text.Mix(t.Accent, 0.65)), style.SingleLine(true), style.Shrink(1))
 	})
 }
 

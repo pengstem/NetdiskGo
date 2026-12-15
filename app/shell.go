@@ -292,8 +292,14 @@ func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 					a.router.Back()
 				})
 			}
-			ui.Dynamic(func() { a.revision.Get(); pageTitle(t, a.router.Title(), a.subtitle()) })
+			ui.Text(a.router.Title()).Style(style.FontSize(14), style.FontWeight(700), style.SingleLine(true), style.NoShrink(true))
 			ui.Spacer()
+			ui.Dynamic(func() {
+				a.revision.Get()
+				if status := a.pageStatus(); status != "" {
+					statusBadge(t, status)
+				}
+			})
 			switch ui.Untrack(a.section) {
 			case "/recycle":
 				a.recycleToolbar(t, p)
@@ -310,13 +316,15 @@ func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 	})
 }
 
-// subtitle is the line under a page's title: what it holds.
-func (a *App) subtitle() string {
+func (a *App) pageStatus() string {
 	switch a.section() {
 	case "/transfers":
 		down, up, queued, speed := a.transferCounts()
 		if down+up+queued == 0 {
-			return "下载与上传"
+			return "暂无进行中的任务"
+		}
+		if a.compact && speed > 0 {
+			return humanSpeed(speed)
 		}
 		s := []string{}
 		if down > 0 {
@@ -338,11 +346,11 @@ func (a *App) subtitle() string {
 		}
 	case "/offline":
 		if a.offline.loaded {
-			return itoa(len(a.offline.items)) + " 个任务 · 网盘替你在云端下载"
+			return itoa(len(a.offline.items)) + " 个任务"
 		}
 	case "/recycle":
 		if a.recycle.loaded {
-			return itoa(len(a.recycle.items)) + " 项 · 到期自动清除"
+			return itoa(len(a.recycle.items)) + " 项"
 		}
 	case "/search":
 		if !a.found.loading && a.found.err == "" {
@@ -356,7 +364,11 @@ func (a *App) subtitle() string {
 			return where + "找到 " + itoa(len(a.found.results)) + " 个结果"
 		}
 	case "/settings":
-		return "BaiduNetGo " + version()
+		v := version()
+		if v != "" && v[0] >= '0' && v[0] <= '9' {
+			v = "v" + v
+		}
+		return "BaiduNetGo " + v
 	}
 	return ""
 }
