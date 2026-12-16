@@ -41,3 +41,7 @@ go test ./...
 欢迎[反馈问题](https://github.com/pengstem/baidunetgo/issues)或提交 Pull Request。请附上系统、版本和复现步骤，截图前遮住账号、私人文件和分享链接。界面改动可用模拟网盘演示。
 
 [开发、测试与发版说明](docs/development.md) · [更新日志](CHANGELOG.md) · [致谢](NOTICE)
+
+## 许可证
+
+BaiduNetGo 自有代码采用 [Apache-2.0](LICENSE)；第三方组件按各自许可证分发，见 [NOTICE](NOTICE)。
