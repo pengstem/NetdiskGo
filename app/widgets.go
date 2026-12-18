@@ -11,7 +11,7 @@ import (
 // iconButton is a quiet round button showing an icon, named for assistive
 // technology and its tip: a gray disc shows under it as the pointer rests.
 func iconButton(t *ui.Theme, p *palette, ic, label string) ui.Element {
-	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.Width(28), style.Height(28), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.TextMuted))
+	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.HitSlop(3), style.Width(28), style.Height(28), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.TextMuted))
 	b.Style(style.Disabled(style.Opacity(.35)), style.Hover(style.Background(p.Hover), style.TextColor(t.Text)), style.Pressed(style.Background(t.SurfacePressed), style.TextColor(t.Text)))
 	b.Children(func() { ui.Icon(icon(ic)).Style(style.FontSize(15)) })
 	return b
@@ -26,7 +26,7 @@ func toolButton(t *ui.Theme, p *palette, ic, label string) ui.Element {
 }
 
 func toolBase(t *ui.Theme, p *palette, label string) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(label).Style(style.Width(28), style.Height(28), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.Text), buttonColors(p.Control, t.SurfaceHover, t.SurfacePressed))
+	return ui.ButtonBase().Label(label).Tooltip(label).Style(style.HitSlop(3), style.Width(28), style.Height(28), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.TextColor(t.Text), buttonColors(p.Control, t.SurfaceHover, t.SurfacePressed))
 }
 
 // Let the press outlast a fast response. The loader owns the busy

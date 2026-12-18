@@ -68,6 +68,13 @@ type session struct {
 // service of their own in mygo.Secrets.
 const keyService = "com.pengstem.baidunetgo"
 
+// Keep the two-argument auth.Keyring contract and MyGo's default access policy.
+type sessionKeyring struct{ mygo.SecretsModule }
+
+func (r sessionKeyring) Set(key string, value []byte) error {
+	return r.SecretsModule.Set(key, value)
+}
+
 // OpenStore finds where the session is kept, nil when it cannot.
 func OpenStore() *auth.Store {
 	dir, err := mygo.App.Path(mygo.PathUserData)
@@ -75,7 +82,7 @@ func OpenStore() *auth.Store {
 		log.Printf("session: %v", err)
 		return nil
 	}
-	primary := mygo.Secrets.Service(keyService)
+	primary := sessionKeyring{mygo.Secrets.Service(keyService)}
 	if runtime.GOOS == "darwin" {
 		// Only consult the previous service for migration. The default
 		// service can alias it and prompt again after a denial.
@@ -85,7 +92,11 @@ func OpenStore() *auth.Store {
 		Dir:     dir,
 		Keyring: primary,
 		// Where earlier builds kept the key.
-		Older: []auth.Keyring{mygo.Secrets, mygo.Secrets.Service(keyService + ".dev"), mygo.Secrets.Service(mygo.App.Name())},
+		Older: []auth.Keyring{
+			sessionKeyring{mygo.Secrets},
+			sessionKeyring{mygo.Secrets.Service(keyService + ".dev")},
+			sessionKeyring{mygo.Secrets.Service(mygo.App.Name())},
+		},
 	}
 }
 

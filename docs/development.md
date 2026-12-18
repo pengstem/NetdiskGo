@@ -11,7 +11,7 @@ GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 纯原生界面打包，Wind
 go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证书签名，钥匙串的“始终允许”不会每次重新询问
 ```
 
-依赖：Go 1.27.3+、MyGo v1.0.0-beta.13；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
+依赖：Go 1.27.3+、MyGo v1.0.0-beta.14；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
 
 调试用的环境变量：
 
@@ -25,7 +25,7 @@ go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证�
 | `BAIDUNETGO_SNAPSHOTS=dir` | 配合 `go test ./app`，把界面测试的画面存成 PNG |
 | `MYGO_AUTOMATION=/tmp/baidunetgo.sock` | 配合 `go run -tags e2e .`，开放仅当前用户可访问的窗口自动化 socket；正式版不包含此入口 |
 
-窗口自动化可读取控件、点击、输入、选择菜单并截图，协议见 [MyGo automation](https://github.com/egoist/mygo/blob/v1.0.0-beta.13/docs/plugins/automation.md)。例如列出窗口：
+窗口自动化可读取控件、点击、输入、选择菜单并截图，协议见 [MyGo automation](https://github.com/egoist/mygo/blob/v1.0.0-beta.14/docs/plugins/automation.md)。例如列出窗口：
 
 ```bash
 echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock

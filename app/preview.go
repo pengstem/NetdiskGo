@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/pengstem/baidunetgo/internal/baidu"
@@ -56,10 +57,12 @@ type previewState struct {
 	follow bool
 	view   ui.Rect // the viewer's box in the last frame
 
-	buf      *editor.Buffer
-	ed       editor.State
-	markdown string
-	source   bool // show a Markdown file's source
+	buf         *editor.Buffer
+	ed          editor.State
+	markdown    string
+	hasOutline  *ui.Signal[bool]
+	hideOutline bool
+	source      bool // show a Markdown file's source
 
 	doc       *pdf.Doc
 	pages     []pdfPage
@@ -236,10 +239,15 @@ func (a *App) loadPreview(pv *previewState) {
 				pv.loading = false
 				if pv.kind == kindMarkdown {
 					pv.markdown = text
+					pv.hasOutline = ui.NewSignal(false)
 				}
 				pv.buf = editor.NewBuffer(text)
 				pv.buf.SetLanguage(editor.LanguageFor(pv.file.Name))
-				pv.ed = editor.State{Buffer: pv.buf, ReadOnly: true, SoftWrap: pv.kind != kindCode, NoScrollPastEnd: true}
+				pv.ed = editor.State{
+					Buffer: pv.buf, ReadOnly: true, NoScrollPastEnd: true,
+					SoftWrap: pv.kind != kindCode, NoStickyScroll: pv.kind != kindCode,
+					BracketColors: pv.kind == kindCode,
+				}
 				if pv.kind != kindCode {
 					pv.ed.LineHeight = 1.8 // more leading for Chinese prose
 				}
@@ -425,6 +433,19 @@ func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
 			})
 		}
 		if pv.kind == kindMarkdown && pv.buf != nil {
+			ui.DynamicOn(func() string {
+				if !pv.outlineAvailable(c) {
+					return ""
+				}
+				if pv.hideOutline {
+					return "显示目录"
+				}
+				return "隐藏目录"
+			}, func(label string) {
+				if label != "" {
+					glassButton("list", label).OnClick(func() { pv.hideOutline = !pv.hideOutline; pv.invalidate() })
+				}
+			})
 			ui.DynamicOn(func() bool { pv.changed.Get(); return pv.source }, func(src bool) {
 				label := "源码"
 				if src {
@@ -492,7 +513,7 @@ func (pv *previewState) zoomAt(f, x, y float32) {
 
 // glassButton is a round icon button over the dark preview backdrop.
 func glassButton(ic, label string) ui.Element {
-	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.Width(32), style.Height(32), style.Radius(16), style.Align(style.Center), style.Justify(style.Center), style.TextColor(style.Hex("#ecece8")))
+	b := ui.ButtonBase().Label(label).Tooltip(label).Style(style.HitSlop(4), style.Width(32), style.Height(32), style.Radius(16), style.Align(style.Center), style.Justify(style.Center), style.TextColor(style.Hex("#ecece8")))
 	b.Style(style.Background(style.RGBA(255, 255, 255, 0.08)), style.Hover(style.Background(style.RGBA(255, 255, 255, 0.15))), style.Pressed(style.Background(style.RGBA(255, 255, 255, 0.22))), ui.Animate(&ui.Transition{Animation: motionHover, Colors: true}))
 	b.Children(func() { ui.Icon(icon(ic)).Style(style.FontSize(16)) })
 	return b
@@ -718,12 +739,65 @@ func (a *App) textViewer(t *ui.Theme, p *palette, pv *previewState) {
 					return []string{query.Get()}
 				}, Current: match.Get}
 				ui.FindBar(pv.finding, query, found.Count, match)
-				ui.ScrollView().Key("md").Style(style.Grow(1), style.Padding(28, 40, 40, 40)).Children(func() { mdView(pv.markdown).HighlightText(found) })
+				pv.markdownViewer(t, p, found)
 				return
 			}
-			editor.View(&pv.ed).Style(style.Grow(1))
+			ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+				editor.View(&pv.ed).Style(style.Grow(1), style.MinWidth(0))
+				if pv.kind == kindCode && pv.buf.LineCount() >= 50 {
+					ui.DynamicOn(func() bool { return panel.Size().Get().Width >= 720 }, func(wide bool) {
+						if wide {
+							editor.Minimap(&pv.ed).Label("代码缩略图").Style(style.Width(88), style.Height(style.Fill))
+						}
+					})
+				}
+			})
 		})
 	})
+}
+
+func (pv *previewState) outlineAvailable(c *ui.Context) bool {
+	pv.changed.Get()
+	return !pv.source && pv.hasOutline.Get() && c.Size().Get().Width >= 860
+}
+
+func (pv *previewState) markdownViewer(t *ui.Theme, p *palette, found *ui.TextHighlight) {
+	c := ui.Current()
+	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+		var md *markdown.ViewElement
+		ui.ScrollView().Key("md").Style(style.Grow(1), style.MinWidth(0), style.Padding(28, 40, 40, 40)).Children(func() {
+			md = mdView(pv.markdown)
+			md.Element.HighlightText(found)
+		})
+		// Read the rendered document once so duplicate headings keep the renderer's anchors.
+		headings := md.Headings()
+		pv.hasOutline.Set(len(headings) > 1)
+		ui.DynamicOn(func() bool {
+			return pv.outlineAvailable(c) && !pv.hideOutline
+		}, func(show bool) {
+			if !show {
+				return
+			}
+			ui.Column().Style(style.Width(212), style.Padding(20, 10), style.Gap(8), style.Background(p.Control)).Children(func() {
+				ui.Text("目录").Style(style.FontWeight(600), style.TextColor(t.TextMuted), style.PaddingStart(10))
+				ui.List(headings, func(h markdown.Heading) string { return h.Anchor }, func(h markdown.Heading, _ ui.ListRow) {
+					b := ui.ButtonBase().Label("跳转到 "+h.Text).Tooltip(h.Text).Style(style.Height(30), style.Width(style.Fill), style.Justify(style.Start), style.Align(style.Center), style.PaddingStart(10+float32(h.Level-1)*12), style.PaddingEnd(6), style.Radius(6), style.Hover(style.Background(p.Hover)))
+					b.Children(func() { ui.Text(h.Text).Style(style.SingleLine(true), style.FontSize(13)) })
+					b.OnClick(func() { md.ScrollToAnchor(h.Anchor) })
+				}).RowHeight(30).Style(style.Grow(1))
+			})
+		})
+	})
+}
+
+func mdView(src string) *markdown.ViewElement {
+	c := ui.Current()
+	opts := new(markdown.Options)
+	opts.EnableFrontmatter()
+	opts.Theme = markdown.DefaultTheme(ui.Untrack(c.Theme))
+	opts.WrapCode = true
+	opts.OnLink = func(url string) { c.OpenURL(url) }
+	return markdown.View(src, opts)
 }
 
 func (pv *previewState) find() {

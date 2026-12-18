@@ -56,7 +56,7 @@ func (a *App) traySetting(t *ui.Theme, p *palette) {
 // may hide it. A canceled quit leaves the preference in effect.
 func (a *App) setupWindowClose() {
 	a.updateTray()
-	quitting := false
+	quitting := false // OnActivate has no CloseEvent and must not reopen a quitting window.
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		quitting = true
 		a.tray.check++ // a close already in flight must not hide a confirmation
@@ -67,7 +67,7 @@ func (a *App) setupWindowClose() {
 	mygo.App.OnQuitCanceled(func() { quitting = false })
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		switch {
-		case quitting:
+		case e.Quitting:
 			return
 		case a.askingQuit:
 			e.PreventDefault()

@@ -751,7 +751,7 @@ func (a *App) breadcrumbs(t *ui.Theme, p *palette, dir string) {
 				if last {
 					crumb.Style(style.FontWeight(700), style.Shrink(1), style.MinWidth(0))
 				} else {
-					crumb.Style(style.FontWeight(500), style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text)))
+					crumb.Style(style.HitSlop(5, 3), style.FontWeight(500), style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text)))
 					crumb.OnClick(func() { a.router.Push(filesRoute(target(i))) })
 				}
 				crumb.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })

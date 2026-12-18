@@ -127,6 +127,9 @@ func TestPreviewMarkdownAndPDF(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, tt, meta)
+	if _, ok := tt.Find("隐藏目录"); ok {
+		t.Fatal("a single heading should not open an outline")
+	}
 	save(t, tt, "preview-md")
 	a.open(fileNamed(t, a, "/文档", "年度报告.pdf"))
 	deadline := time.Now().Add(20 * time.Second)
@@ -441,4 +444,84 @@ func TestPreviewAudioStreams(t *testing.T) {
 	tt.Advance(500 * time.Millisecond)
 	save(t, tt, "preview-audio")
 	a.closePreview()
+}
+
+func TestPreviewNavigation(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	code := "package demo\n\nfunc main() {\n" + strings.Repeat("\tif ready() {\n\t\tprint(sum(1, 2))\n\t}\n", 80) + "}\n"
+	doc := "# 开发指南\n\n## 安装\n\n" + strings.Repeat("安装完成后，打开设置。\n\n", 36) + "## 配置\n\n选择下载目录。\n\n" + strings.Repeat("设置下载任务数量。\n\n", 35)
+	srv.Add(fakepan.Node{Path: "/文档/demo.go", Data: []byte(code)})
+	srv.Add(fakepan.Node{Path: "/文档/指南.md", Data: []byte(doc)})
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "demo.go")
+	open := func(name string) {
+		a.open(fileNamed(t, a, "/文档", name))
+		deadline := time.Now().Add(5 * time.Second)
+		for a.pv.buf == nil {
+			if a.pv.err != "" || time.Now().After(deadline) {
+				t.Fatalf("%s failed to load: %s", name, a.pv.err)
+			}
+			time.Sleep(10 * time.Millisecond)
+			tt.Advance(50 * time.Millisecond)
+		}
+		tt.Advance(time.Second)
+	}
+	check := func(label string, want bool) ui.Rect {
+		t.Helper()
+		tt.Advance(time.Second)
+		r, ok := tt.Find(label)
+		if ok != want {
+			t.Fatalf("%s visible = %v, want %v", label, ok, want)
+		}
+		return r
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+	open("demo.go")
+	if !a.pv.ed.BracketColors || a.pv.ed.NoStickyScroll {
+		t.Fatal("missing code navigation styles")
+	}
+	r := check("代码缩略图", true)
+	tt.ClickAt(r.Center())
+	tt.Advance(time.Second)
+	if a.pv.ed.ScrollY() <= 0 {
+		t.Fatal("minimap did not scroll code")
+	}
+	save(t, tt, "preview-code-map")
+	tt.Resize(730, 600)
+	check("代码缩略图", false)
+	tt.Resize(1180, 760)
+	check("代码缩略图", true)
+	open("指南.md")
+	save(t, tt, "preview-outline")
+	check("跳转到 配置", true)
+	click("跳转到 配置")
+	if r := check("选择下载目录。", true); r.Y < 0 || r.Y > 300 {
+		t.Fatalf("anchor did not scroll: %+v", r)
+	}
+	click("隐藏目录")
+	check("跳转到 配置", false)
+	click("显示目录")
+	check("跳转到 配置", true)
+	click("源码")
+	check("隐藏目录", false)
+	check("跳转到 配置", false)
+	click("预览")
+	check("跳转到 配置", true)
+	tt.Resize(780, 600)
+	check("跳转到 配置", false)
+	tt.Resize(1180, 760)
+	check("跳转到 配置", true)
+	// The close button extends into the gap without changing its painted size.
+	r = check("关闭", true)
+	tt.ClickAt(ui.Point{X: r.X - 2, Y: r.Y + r.H/2})
+	tt.Advance(time.Second)
+	if a.pv != nil {
+		t.Fatal("click just outside close button did not dismiss preview")
+	}
 }

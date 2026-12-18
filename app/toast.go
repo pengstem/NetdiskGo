@@ -5,7 +5,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 // How long toasts show: one offering to undo long enough to reach it,
@@ -60,14 +59,4 @@ func (a *App) toasts(t *ui.Theme, p *palette) {
 			close.Children(func() { ui.Icon(icon("x")).Style(s.FontSize(13)) })
 		})
 	})
-}
-
-func mdView(src string) ui.Element {
-	c := ui.Current()
-	opts := new(markdown.Options)
-	opts.EnableFrontmatter()
-	opts.Theme = markdown.DefaultTheme(ui.Untrack(c.Theme))
-	opts.WrapCode = true
-	opts.OnLink = func(url string) { c.OpenURL(url) }
-	return markdown.View(src, opts).Element
 }
