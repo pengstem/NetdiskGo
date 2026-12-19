@@ -52,13 +52,33 @@ func (a *App) measured() *tune.Result {
 // maybeTune measures download speeds once signed in, when there is no
 // recent measurement of this membership.
 func (a *App) maybeTune() {
-	if a.settings.Manual || a.fake || a.tuning {
+	if a.settings.Manual || a.fake || a.tuning || a.sess == nil {
 		return
 	}
 	if r := a.measured(); r != nil && time.Since(r.At) < tuneMaxAge {
 		return
 	}
+	if !a.settings.beginAutoTune(a.vip(), time.Now()) {
+		return
+	}
+	if err := a.settings.save(); err != nil {
+		a.toast("无法保存设置："+err.Error(), "error")
+		return
+	}
 	a.runTune(false)
+}
+
+// Record the start before any network work, so quitting or failing midway
+// doesn't restart the probe on every launch.
+func (s *settings) beginAutoTune(vip int, now time.Time) bool {
+	if last := s.TuneAttempts[vip]; !last.After(now) && now.Sub(last) < tuneMaxAge {
+		return false
+	}
+	if s.TuneAttempts == nil {
+		s.TuneAttempts = make(map[int]time.Time)
+	}
+	s.TuneAttempts[vip] = now
+	return true
 }
 
 // runTune measures transfers, on large files of the account read into

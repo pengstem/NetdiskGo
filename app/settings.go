@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -33,7 +34,8 @@ type settings struct {
 	Manual bool `json:"manual_transfer,omitempty"`
 	// Tune is the last measurement of download speeds, and the
 	// membership it was made with.
-	Tune *tuneRecord `json:"tune,omitempty"`
+	Tune         *tuneRecord       `json:"tune,omitempty"`
+	TuneAttempts map[int]time.Time `json:"tune_attempts,omitempty"`
 	// SkipImport stops signing in with another client's account by
 	// itself, once the user signed out.
 	SkipImport bool `json:"skip_pcs_import,omitempty"`
