@@ -3,13 +3,12 @@ package app
 import (
 	"encoding/json"
 	"testing"
-	"time"
 )
 
 func TestInterruptedAutoTuneAcrossRestarts(t *testing.T) {
-	now := time.Now()
+
 	var s settings
-	if !s.beginAutoTune(2, now) {
+	if !s.beginAutoTune() {
 		t.Fatal("first probe skipped")
 	}
 	data, err := json.Marshal(s)
@@ -20,13 +19,22 @@ func TestInterruptedAutoTuneAcrossRestarts(t *testing.T) {
 	if err := json.Unmarshal(data, &restarted); err != nil {
 		t.Fatal(err)
 	}
-	if !restarted.beginAutoTune(0, now) {
-		t.Fatal("other membership blocked")
+	if restarted.beginAutoTune() {
+		t.Fatal("retried interrupted probe")
 	}
-	if restarted.beginAutoTune(2, now.Add(tuneMaxAge-time.Second)) {
-		t.Fatal("retried interrupted probe too soon")
-	}
-	if !restarted.beginAutoTune(2, now.Add(tuneMaxAge)) {
-		t.Fatal("weekly retry skipped")
+}
+
+func TestExistingTuneSkipsAutoTune(t *testing.T) {
+	for _, data := range []string{
+		`{"tune":{"vip":2,"result":{"version":1,"at":"2020-01-01T00:00:00Z"}}}`,
+		`{"tune_attempts":{"2":"2020-01-01T00:00:00Z"}}`,
+	} {
+		var s settings
+		if err := json.Unmarshal([]byte(data), &s); err != nil {
+			t.Fatal(err)
+		}
+		if s.beginAutoTune() {
+			t.Errorf("repeated probe for %s", data)
+		}
 	}
 }

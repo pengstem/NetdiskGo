@@ -14,9 +14,6 @@ import (
 	"github.com/pengstem/baidunetgo/internal/tune"
 )
 
-// tuneMaxAge is how long a measurement lasts before it is made again.
-const tuneMaxAge = 7 * 24 * time.Hour
-
 // tunePer is how long each measurement of a probe lasts, a variable for
 // tests.
 var tunePer = 5 * time.Second
@@ -49,16 +46,12 @@ func (a *App) measured() *tune.Result {
 	return nil
 }
 
-// maybeTune measures download speeds once signed in, when there is no
-// recent measurement of this membership.
+// maybeTune starts at most one automatic probe across all sign-ins.
 func (a *App) maybeTune() {
 	if a.settings.Manual || a.fake || a.tuning || a.sess == nil {
 		return
 	}
-	if r := a.measured(); r != nil && time.Since(r.At) < tuneMaxAge {
-		return
-	}
-	if !a.settings.beginAutoTune(a.vip(), time.Now()) {
+	if !a.settings.beginAutoTune() {
 		return
 	}
 	if err := a.settings.save(); err != nil {
@@ -68,16 +61,13 @@ func (a *App) maybeTune() {
 	a.runTune(false)
 }
 
-// Record the start before any network work, so quitting or failing midway
-// doesn't restart the probe on every launch.
-func (s *settings) beginAutoTune(vip int, now time.Time) bool {
-	if last := s.TuneAttempts[vip]; !last.After(now) && now.Sub(last) < tuneMaxAge {
+// Older settings may have only a result or per-membership attempt times.
+// Record the start before network work so even interrupted probes count.
+func (s *settings) beginAutoTune() bool {
+	if s.AutoTuneStarted || s.Tune != nil || len(s.TuneAttempts) != 0 {
 		return false
 	}
-	if s.TuneAttempts == nil {
-		s.TuneAttempts = make(map[int]time.Time)
-	}
-	s.TuneAttempts[vip] = now
+	s.AutoTuneStarted = true
 	return true
 }
 
