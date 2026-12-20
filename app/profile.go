@@ -1,8 +1,6 @@
 package app
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -20,15 +18,13 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 		card := ui.ButtonBase().Label("账户").Style(style.Grow(1), style.Shrink(1), style.Justify(style.Start), style.Align(style.Center), style.Padding(4, 6), style.Radius(6), style.Gap(8))
 		card.Style(style.Hover(style.Background(p.Hover)))
 		card.Children(func() {
-			avatar(t, s, 28)
+			frame := ui.Box().Style(style.Width(34), style.Height(34), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
+			if a.vip() == 2 {
+				frame.Style(style.Radius(17), style.BorderWidth(2), style.BorderColor(style.Hex("#F6BE26")))
+			}
+			frame.Children(func() { avatar(t, s, 28) })
 			ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
-				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					chip(strings.TrimSuffix(providerName(s.provider), "网盘"), providerColor(s.provider)).Style(style.FontSize(9), style.Padding(0, 4))
-					ui.Text(s.user.Name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
-					if v := s.user.VIPLabel(); v != "" {
-						chip(v, p.VIP).Style(style.FontSize(9), style.Padding(0, 5))
-					}
-				})
+				ui.Text(s.user.Name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
 				if q := s.quota; q.Total > 0 {
 					figure("已用 "+humanSize(q.Used)+" / "+humanSize(q.Total)).Style(style.FontSize(11), style.TextColor(t.TextMuted))
 				}
@@ -39,11 +35,10 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 		})
 		ui.PopoverBase(card, open, func(panel ui.Element) {
 			panel.Style(style.Width(228), style.Padding(5), style.Radius(10), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{Y: 10, Blur: 30, Spread: -8, Color: p.Shadow}), popIn)
-			caption := providerName(s.provider)
-			if a.isQuark() && a.vip() == 0 {
-				caption += " · 普通用户"
-			}
-			ui.Text(caption).Style(style.Padding(5, 8), style.FontWeight(600), style.FontSize(12))
+
+			ui.Row().Style(style.Height(32), style.Padding(0, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
+				accountIdentity(t, s.provider, s.user.Name, true)
+			})
 			if q := s.quota; q.Total > 0 {
 				frac := float32(float64(q.Used) / float64(q.Total))
 				ui.Column().Style(style.Padding(6, 8, 8, 8)).Style(style.Gap(6)).Children(func() {
@@ -61,11 +56,8 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 			if !a.fake && a.store != nil && s.user.UK != 0 {
 				accounts := a.accountList()
 				for _, acc := range accounts[min(1, len(accounts)):min(4, len(accounts))] {
-					b := ui.ButtonBase().Label(accountLabel(acc)).Style(style.Height(32), style.Padding(0, 8), style.Gap(8), style.Justify(style.Start), style.Radius(6), style.Hover(style.Background(p.Hover)))
-					b.Children(func() {
-						chip(providerName(acc.Provider), providerColor(acc.Provider)).Style(style.FontSize(10))
-						ui.Text(acc.Name).Style(style.SingleLine(true), style.Shrink(1))
-					})
+					b := ui.ButtonBase().Label(accountLabel(acc)).Style(style.Height(32), style.Padding(0, 8), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Radius(6), style.Hover(style.Background(p.Hover)))
+					b.Children(func() { accountIdentity(t, acc.Provider, acc.Name, false) })
 					b.OnClick(func() { open.Set(false); a.leaveAccount(false); a.selectAccount(acc) })
 				}
 				if len(accounts) > 1 {
@@ -103,6 +95,15 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 		}))
 		gear.OnClick(a.openSettings)
 	})
+}
+
+func accountIdentity(t *ui.Theme, provider, name string, current bool) {
+	ui.Text(name).Style(style.SingleLine(true), style.Shrink(1))
+	if current {
+		ui.Icon(icon("check")).Style(style.FontSize(14), style.TextColor(t.Accent))
+	}
+	ui.Spacer()
+	ui.Text(providerName(provider)).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.NoShrink(true))
 }
 
 // avatar is the profile photo of who is signed in, round, a person on the
