@@ -1,0 +1,4 @@
+#!/bin/sh
+# Old desktop entries and MyGo relaunch this path, sometimes via ~/.local/bin.
+self=$(readlink -f -- "$0") || exit 1
+exec "${self%/*}/netdiskgo" "$@"

@@ -110,6 +110,24 @@ jobs:
           security import "$cert" -k "$keychain" -P "${MACOS_SIGNING_PASSWORD:?Missing signing password}" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain"
+      # MyGo restarts the original executable path. Include both names before
+      # MyGo generates the installed file list, signed archives and deltas.
+      - name: Prepare legacy launchers
+        if: matrix.name != 'macOS'
+        env:
+          PLATFORMS: ${{ matrix.platform }}
+        run: |
+          for platform in ${PLATFORMS//,/ }; do
+            dir="resources/${platform/\//-}"
+            mkdir -p "$dir"
+            case "$platform" in
+              linux/*) cp resources/icon.png "$dir/baidunetgo.png" ;;
+              windows/*)
+                GOOS=windows GOARCH="${platform#*/}" CGO_ENABLED=0 go build \
+                  -trimpath -ldflags="-s -w -H=windowsgui" -o "$dir/BaiduNetGo.exe" ./tools/legacy
+                ;;
+            esac
+          done
       - name: Build
         env:
           GOFLAGS: -tags=mygo_nowebview
@@ -130,6 +148,20 @@ jobs:
           for platform in ${PLATFORMS//,/ }; do
             target="${platform/\//-}"
             test -s "build/$target/update-$target.json"
+            case "$platform" in
+              linux/*) entries=(baidunetgo netdiskgo baidunetgo.png) ;;
+              windows/*) entries=(BaiduNetGo.exe NetdiskGo.exe) ;;
+              *) continue ;;
+            esac
+            check=$(mktemp -d)
+            tar -xzf "build/$target/"*.tar.gz -C "$check" "${entries[@]}"
+            for entry in "${entries[@]}"; do
+              test -s "$check/$entry"
+            done
+            if [[ "$platform" == linux/* ]]; then
+              test -x "$check/baidunetgo"
+              test -x "$check/netdiskgo"
+            fi
           done
       - name: Remove the temporary keychain
         if: always() && matrix.name == 'macOS'
