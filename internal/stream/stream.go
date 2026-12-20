@@ -36,8 +36,6 @@ type Server struct {
 
 	mu    sync.Mutex
 	files map[string]*file
-	// Ahead is how many chunks are fetched at once ahead of the player.
-	Ahead int
 	// Block limits each upstream read on slower connections. Zero uses the default.
 	Block int64
 }
@@ -65,7 +63,7 @@ func Start(src remote.Source, expired remote.Expired) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{src: src, expired: expired, ln: ln, files: map[string]*file{}, Ahead: 4}
+	s := &Server{src: src, expired: expired, ln: ln, files: map[string]*file{}}
 	s.srv = &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
 	go s.srv.Serve(ln)
 	return s, nil
@@ -206,11 +204,7 @@ func parseRange(h string, size int64) (start, end int64, partial, ok bool) {
 func (s *Server) copy(ctx context.Context, w io.Writer, f *file, start, end int64) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	type result struct {
-		data []byte
-		err  error
-	}
-	ahead, block := max(s.Ahead, 1), int64(chunk)
+	ahead, block := max(int64(remote.Parallel.Load()), 1), int64(chunk)
 	if s.Block > 0 {
 		block = s.Block
 	}
@@ -221,77 +215,70 @@ func (s *Server) copy(ctx context.Context, w io.Writer, f *file, start, end int6
 		// fetching a full playback buffer at each pointer position.
 		ahead, block = 1, 256<<10
 	}
-	var slots []chan result
+	// Reuse each slot only after its bytes have been written in order.
+	type slot struct {
+		wg   sync.WaitGroup
+		data []byte
+		err  error
+	}
+	slots := make([]slot, min(ahead, (end-start)/block+1))
 	next := start
-	launch := func() {
-		if next > end || ctx.Err() != nil {
-			return
-		}
+	launch := func(slt *slot) {
 		off, n := next, min(block, end-next+1)
 		next += n
-		ch := make(chan result, 1)
-		slots = append(slots, ch)
-		go func() {
-			data, err := s.fetch(ctx, f, off, n)
-			ch <- result{data, err}
-		}()
+		if slt.data == nil {
+			slt.data = make([]byte, n)
+		}
+		slt.data = slt.data[:n]
+		slt.wg.Go(func() { slt.err = s.fetch(ctx, f, off, slt.data) })
 	}
-	for range ahead {
-		launch()
+	for i := range slots {
+		launch(&slots[i])
 	}
-	for len(slots) > 0 {
-		res := <-slots[0]
-		slots = slots[1:]
-		if res.err != nil {
+	for i := 0; start <= end && ctx.Err() == nil; i++ {
+		slt := &slots[i%len(slots)]
+		slt.wg.Wait()
+		if slt.err != nil {
 			return
 		}
-		if _, err := w.Write(res.data); err != nil {
+		if _, err := w.Write(slt.data); err != nil {
 			return
 		}
-		launch()
+		start += int64(len(slt.data))
+		if next <= end {
+			launch(slt)
+		}
 	}
 }
 
-// fetch reads n bytes at off with a bounded range, asking for a new link
-// when the one it has expired.
-func (s *Server) fetch(ctx context.Context, f *file, off, n int64) ([]byte, error) {
-	var lastErr error
+func (s *Server) fetch(ctx context.Context, f *file, off int64, dst []byte) error {
+	var err error
 	for attempt := range 4 {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return ctx.Err()
 			case <-time.After(time.Duration(attempt) * 400 * time.Millisecond):
 			}
 		}
-		link, err := s.link(ctx, f)
+		var link string
+		link, err = s.link(ctx, f)
 		if err != nil {
-			lastErr = err
 			continue
 		}
-		resp, err := s.src.Fetch(ctx, link, off, n)
-		if err != nil {
-			lastErr = err
-			if s.expired != nil && s.expired(err) {
-				f.mu.Lock()
-				if f.link == link {
-					f.link = ""
-				}
-				f.mu.Unlock()
-			}
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, n))
-		resp.Body.Close()
-		if err == nil && int64(len(data)) == n {
-			return data, nil
-		}
+		err = remote.ReadRange(ctx, s.src, link, off, dst)
 		if err == nil {
-			err = io.ErrUnexpectedEOF
+			return nil
 		}
-		lastErr = err
+		if s.expired != nil && s.expired(err) {
+			f.mu.Lock()
+			if f.link == link {
+				f.link = ""
+			}
+			f.mu.Unlock()
+		}
 	}
-	return nil, lastErr
+	return err
 }
 
 // Never splice original bytes into an expiring MP4 rendition.

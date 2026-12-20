@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
@@ -26,21 +24,15 @@ func (c *Client) recycled(ctx context.Context) ([]recycleItem, error) {
 	var items []recycleItem
 	seen := map[string]bool{}
 	for page := 1; ; page++ {
-		var r struct {
-			Data struct {
-				List []struct {
-					entry
-					Record  json.RawMessage `json:"record_id"`
-					Parent  string          `json:"pdir_fid"`
-					Deleted int64           `json:"move_recycle_at"`
-					Remain  *int64          `json:"invisible_remain"`
-				}
-			}
-			Metadata struct {
-				Total int `json:"_total"`
-			}
-		}
-		q := url.Values{"_page": {strconv.Itoa(page)}, "_size": {strconv.Itoa(size)}, "_fetch_total": {"1"}, "_sort": {"move_recycle_at:desc"}}
+		var r listPage[struct {
+			entry
+			Record  json.RawMessage `json:"record_id"`
+			Parent  string          `json:"pdir_fid"`
+			Deleted int64           `json:"move_recycle_at"`
+			Remain  *int64          `json:"invisible_remain"`
+		}]
+		q := pageQuery(page, size)
+		q.Set("_sort", "move_recycle_at:desc")
 		if err := c.api(ctx, drive+"/file/recycle/list", q, nil, &r); err != nil {
 			return nil, err
 		}
@@ -71,7 +63,7 @@ func (c *Client) recycled(ctx context.Context) ([]recycleItem, error) {
 			}
 			items = append(items, recycleItem{baidu.Recycled{File: file, LeftDays: days}, record, raw.Parent})
 		}
-		if r.Metadata.Total > 0 && len(items) >= r.Metadata.Total || r.Metadata.Total == 0 && len(r.Data.List) < size {
+		if r.done(len(items), len(r.Data.List), size) {
 			return items, nil
 		}
 		if before == len(items) {

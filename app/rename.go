@@ -187,7 +187,7 @@ func (a *App) renameTo(l *listing, id int64, name string) bool {
 	// confirms it, or brings the old one back.
 	f := l.files[i]
 	l.files[i].Name, l.files[i].Path = name, path.Join(path.Dir(f.Path), name)
-	l.sorted = baidu.Order{}
+	l.sorted, l.dirty = baidu.Order{}, true
 	s := a.sess
 	if s == nil {
 		return true

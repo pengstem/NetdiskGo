@@ -1,6 +1,8 @@
 package app
 
 import (
+	"cmp"
+	"maps"
 	"math"
 	"path"
 	"slices"
@@ -55,9 +57,13 @@ func (a *App) dissolve(l *listing, ids []int64) {
 	if a.dying == nil {
 		a.dying = map[int64]*dying{}
 	}
+	selected := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		selected[id] = true
+	}
 	n := 0
 	for i, f := range l.files {
-		if slices.Contains(ids, f.FsID) {
+		if selected[f.FsID] {
 			a.dying[f.FsID] = &dying{dir: l.dir, index: i, file: f, delay: time.Duration(min(n, 12)) * 35 * time.Millisecond}
 			n++
 		}
@@ -74,18 +80,39 @@ func (a *App) spare(ids []int64) {
 // keepDying puts back into files read again those of dir still
 // dissolving, where they were.
 func (a *App) keepDying(dir string, files []baidu.File) []baidu.File {
-	for _, d := range a.dying {
-		if d.dir == dir && !slices.ContainsFunc(files, func(f baidu.File) bool { return f.FsID == d.file.FsID }) {
-			files = slices.Insert(files, min(d.index, len(files)), d.file)
+	missing := map[int64]*dying{}
+	for id, d := range a.dying {
+		if d.dir == dir {
+			missing[id] = d
 		}
 	}
-	return files
+	for i := range files {
+		if len(missing) == 0 {
+			return files
+		}
+		delete(missing, files[i].FsID)
+	}
+	if len(missing) == 0 {
+		return files
+	}
+	// Merge in original row order without shifting the tail for each deletion.
+	out := make([]baidu.File, 0, len(files)+len(missing))
+	for _, d := range slices.SortedFunc(maps.Values(missing), func(x, y *dying) int { return cmp.Compare(x.index, y.index) }) {
+		n := min(max(d.index-len(out), 0), len(files))
+		out = append(out, files[:n]...)
+		out = append(out, d.file)
+		files = files[n:]
+	}
+	return append(out, files...)
 }
 
 // passTime moves the files coming and going on: those dissolved leave
 // their listings, uploads gather toward their share, and those done a
 // while ago, or failed and dissolved, are forgotten.
 func (a *App) passTime(now time.Time) {
+	// Compact each affected folder once, even for a large batch.
+	gone := map[int64]bool{}
+	affected := map[*listing]bool{}
 	for id, d := range a.dying {
 		// From the frame that first shows it: the last frame built may be
 		// long past when nothing moved.
@@ -97,14 +124,19 @@ func (a *App) passTime(now time.Time) {
 		}
 		delete(a.dying, id)
 		if l := a.listings[d.dir]; l != nil {
-			l.files = slices.DeleteFunc(l.files, func(f baidu.File) bool { return f.FsID == id })
+			gone[id], affected[l] = true, true
 		}
+	}
+	for l := range affected {
+		l.files = slices.DeleteFunc(l.files, func(f baidu.File) bool { return gone[f.FsID] })
+		l.dirty = true
 	}
 	dt := float32(min(max(now.Sub(a.passed).Seconds(), 0), 0.25))
 	a.passed = now
+	ease := float32(1 - math.Exp(-float64(dt)/0.6))
 	for p, g := range a.gathers {
 		if gap := g.target - g.shown; gap > 0 {
-			step := gap * float32(1-math.Exp(-float64(dt)/0.6))
+			step := gap * ease
 			g.shown += min(max(step, dt*gatherCreep), dt*gatherRush, gap)
 		}
 		if g.shown > 0.999 && g.target >= 1 {
@@ -114,6 +146,9 @@ func (a *App) passTime(now time.Time) {
 		case g.failed && now.Sub(g.ended) >= dissolveFor,
 			g.done && g.shown >= 1 && now.Sub(g.ended) > recentUpload:
 			delete(a.gathers, p)
+			if l := a.listings[path.Dir(p)]; l != nil {
+				l.dirty = true
+			}
 		}
 	}
 }
@@ -124,23 +159,28 @@ func (a *App) arrivals(l *listing, now time.Time) {
 	if !l.loaded {
 		return
 	}
-	if l.uploadsSeen != [2]int{a.transfers.gen, l.loads} {
-		l.uploadsSeen = [2]int{a.transfers.gen, l.loads}
+	seen := [2]int{a.transfers.gen, l.loads}
+	if l.uploadsSeen != seen {
+		l.uploadsSeen = seen
 		a.followUploads(l, now)
+	} else if !l.dirty {
+		return // only the animation advanced
 	}
-	// The rows of uploads the listing lacks, which change as they end or
-	// the listing gets them.
-	var want []string
+	missing := map[string]bool{}
 	for p := range a.gathers {
-		if path.Dir(p) != l.dir {
-			continue
-		}
-		name := path.Base(p)
-		if !slices.ContainsFunc(l.files, func(f baidu.File) bool { return f.FsID >= 0 && f.Name == name }) {
-			want = append(want, name)
+		if path.Dir(p) == l.dir {
+			missing[path.Base(p)] = true
 		}
 	}
-	slices.Sort(want)
+	for i := range l.files {
+		if len(missing) == 0 {
+			break
+		}
+		if f := &l.files[i]; f.FsID >= 0 {
+			delete(missing, f.Name)
+		}
+	}
+	want := slices.Sorted(maps.Keys(missing))
 	if slices.Equal(want, l.ghosts) {
 		return
 	}

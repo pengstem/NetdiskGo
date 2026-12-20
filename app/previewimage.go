@@ -16,17 +16,13 @@ import (
 // Bound those before decoding: a small compressed file can fill memory.
 const gifMemoryLimit = 128 << 20
 
-func decodePreviewImage(data []byte) (ui.ImageSource, *ui.VideoPlayer, error) {
+func decodePreviewImage(data []byte) (ui.ImageSource, ui.VideoDecoder, error) {
 	if bytes.HasPrefix(data, []byte("GIF87a")) || bytes.HasPrefix(data, []byte("GIF89a")) {
 		if err := checkGIFMemory(data); err != nil {
 			return nil, nil, err
 		}
 		d, err := ui.NewGIFDecoder(data)
-		if err != nil {
-			return nil, nil, err
-		}
-		p, err := ui.NewVideoPlayer(d)
-		return nil, p, err
+		return nil, d, err
 	}
 	img, err := ui.DecodeImage(data)
 	return img, nil, err

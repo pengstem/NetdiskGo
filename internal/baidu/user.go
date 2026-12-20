@@ -1,11 +1,11 @@
 package baidu
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/qjfoidnh/baidu-tools/tieba"
@@ -33,41 +33,51 @@ func (u *User) VIPLabel() string {
 	return ""
 }
 
-var uidMu sync.Mutex
+type loginInfo struct {
+	UK       flexInt `json:"uk"`
+	Username string  `json:"username"`
+	Photo    string  `json:"photo_url"`
+	VIPType  flexInt `json:"vip_type"`
+	IsVIP    flexInt `json:"is_vip"`
+	IsSVIP   flexInt `json:"is_svip"`
+	BDSToken string  `json:"bdstoken"`
+}
+
+// loginStatus also caches the write token so the first write needs no second login check.
+func (c *Client) loginStatus(ctx context.Context) (loginInfo, error) {
+	var st struct {
+		panError
+		LoginInfo loginInfo `json:"login_info"`
+	}
+	err := c.getJSON(ctx, "检查登录", "/api/loginStatus", url.Values{"clienttype": {"0"}, "web": {"1"}}, &st)
+	if err == nil {
+		c.mu.Lock()
+		c.token = st.LoginInfo.BDSToken
+		c.mu.Unlock()
+	}
+	return st.LoginInfo, err
+}
 
 // User checks the session and returns the account, finding the uid the
 // download links are signed with.
 func (c *Client) User(ctx context.Context) (*User, error) {
 	ctx, cancel := timeout(ctx)
 	defer cancel()
-	var st struct {
-		LoginInfo struct {
-			UK       flexInt `json:"uk"`
-			Username string  `json:"username"`
-			Photo    string  `json:"photo_url"`
-			VIPType  flexInt `json:"vip_type"`
-			IsVIP    flexInt `json:"is_vip"`
-			IsSVIP   flexInt `json:"is_svip"`
-		} `json:"login_info"`
-	}
-	q := url.Values{"clienttype": {"0"}, "web": {"1"}}
-	if err := c.getJSON(ctx, "检查登录", "/api/loginStatus", q, &st); err != nil {
+	li, err := c.loginStatus(ctx)
+	if err != nil {
 		return nil, err
 	}
-	li := st.LoginInfo
 	u := &User{UK: int64(li.UK), Name: li.Username, Avatar: li.Photo}
 	// loginStatus's vip_type follows a scheme of its own (22 for an
 	// annual SVIP); the open platform's uinfo says 0, 1 or 2.
 	var ui struct {
+		panError
 		VIPType flexInt `json:"vip_type"`
 		Avatar  string  `json:"avatar_url"`
-		Name    string  `json:"baidu_name"`
 	}
 	if err := c.getJSON(ctx, "读取会员", "/rest/2.0/xpan/nas", url.Values{"method": {"uinfo"}, "clienttype": {"0"}, "web": {"1"}}, &ui); err == nil {
 		u.VIP = int(ui.VIPType)
-		if u.Avatar == "" {
-			u.Avatar = ui.Avatar
-		}
+		u.Avatar = cmp.Or(u.Avatar, ui.Avatar)
 	} else {
 		switch {
 		case li.IsSVIP == 1 || li.VIPType == 2:
@@ -82,28 +92,26 @@ func (c *Client) User(ctx context.Context) (*User, error) {
 	uid, err := c.uid()
 	if err == nil {
 		u.UID = uid
-	}
-	if u.Name == "" && err == nil {
-		u.Name = "百度用户"
+		u.Name = cmp.Or(u.Name, "百度用户")
 	}
 	return u, nil
 }
 
 // uid returns the Baidu account id, asking Tieba for it once.
 func (c *Client) uid() (uint64, error) {
-	uidMu.Lock()
+	c.uidMu.Lock()
 	if c.creds.UID != 0 || c.fake() {
-		defer uidMu.Unlock()
+		defer c.uidMu.Unlock()
 		return c.creds.UID, nil
 	}
 	t, err := tieba.NewUserInfoByBDUSS(c.creds.BDUSS)
 	if err != nil {
-		uidMu.Unlock()
+		c.uidMu.Unlock()
 		return 0, err
 	}
 	c.creds.UID = t.Baidu.UID
 	c.pcs.SetUID(t.Baidu.UID)
-	uidMu.Unlock()
+	c.uidMu.Unlock()
 	c.changed()
 	return t.Baidu.UID, nil
 }
@@ -118,11 +126,15 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) {
 	ctx, cancel := timeout(ctx)
 	defer cancel()
 	var q struct {
+		panError
 		Total int64 `json:"total"`
 		Used  int64 `json:"used"`
 	}
 	err := c.getJSON(ctx, "获取空间", "/api/quota", url.Values{"checkexpire": {"1"}, "checkfree": {"1"}, "clienttype": {"0"}, "web": {"1"}}, &q)
-	return Quota{Total: q.Total, Used: q.Used}, err
+	if err != nil {
+		return Quota{}, err
+	}
+	return Quota{Total: q.Total, Used: q.Used}, nil
 }
 
 // LoginInfo returns the login_info object of /api/loginStatus as it came,
@@ -131,10 +143,14 @@ func (c *Client) LoginInfo(ctx context.Context) (map[string]any, error) {
 	ctx, cancel := timeout(ctx)
 	defer cancel()
 	var st struct {
+		panError
 		LoginInfo map[string]any `json:"login_info"`
 	}
 	err := c.getJSON(ctx, "检查登录", "/api/loginStatus", url.Values{"clienttype": {"0"}, "web": {"1"}}, &st)
-	return st.LoginInfo, err
+	if err != nil {
+		return nil, err
+	}
+	return st.LoginInfo, nil
 }
 
 // flexInt is a number the netdisk sends as a number or as a string.
@@ -155,6 +171,7 @@ func (f *flexInt) UnmarshalJSON(b []byte) error {
 // account holds.
 func (c *Client) vipUntil(ctx context.Context) time.Time {
 	var res struct {
+		panError
 		Products []struct {
 			Cluster string  `json:"cluster"`
 			EndTime flexInt `json:"end_time"`

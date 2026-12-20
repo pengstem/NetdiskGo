@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
@@ -38,10 +39,16 @@ const (
 	CategoryTorrent = 7
 )
 
-// rawFile is a file as /api/list returns it.
+// Share roots send file numbers as strings, folders and normal listings as numbers.
 type rawFile struct {
-	File
-	IsDirInt int `json:"isdir"`
+	FsID     flexInt `json:"fs_id"`
+	Path     string  `json:"path"`
+	Name     string  `json:"server_filename"`
+	Size     flexInt `json:"size"`
+	IsDir    flexInt `json:"isdir"`
+	Ctime    flexInt `json:"server_ctime"`
+	Mtime    flexInt `json:"server_mtime"`
+	Category flexInt `json:"category"`
 	Thumbs   struct {
 		URL1 string `json:"url1"`
 		URL2 string `json:"url2"`
@@ -50,14 +57,27 @@ type rawFile struct {
 }
 
 func (r rawFile) file() File {
-	f := r.File
-	f.IsDir = r.IsDirInt == 1
-	f.MD5 = baidupcs.DecryptMD5(f.MD5) // listed scrambled
+	f := File{
+		FsID: int64(r.FsID), Path: r.Path, Name: r.Name, Size: int64(r.Size), IsDir: r.IsDir == 1,
+		Ctime: int64(r.Ctime), Mtime: int64(r.Mtime), Category: int(r.Category),
+	}
 	if f.Name == "" {
 		f.Name = path.Base(f.Path)
 	}
 	f.Thumb = cmp.Or(r.Thumbs.URL2, r.Thumbs.URL3, r.Thumbs.URL1)
 	f.ThumbSmall = cmp.Or(r.Thumbs.URL1, f.Thumb)
+	return f
+}
+
+// Only the signed-in account's listings include the scrambled checksum.
+type diskFile struct {
+	rawFile
+	MD5 string `json:"md5"`
+}
+
+func (r diskFile) file() File {
+	f := r.rawFile.file()
+	f.MD5 = baidupcs.DecryptMD5(r.MD5)
 	return f
 }
 
@@ -67,95 +87,63 @@ type Order struct {
 	Desc bool
 }
 
-const listPage = 1000
-
-// List returns the files of a directory, directories first, reading every
-// page of it.
-func (c *Client) List(ctx context.Context, dir string, o Order) ([]File, error) {
-	if o.By == "" {
-		o.By = "name"
-	}
-	var all []File
-	seen := map[int64]bool{}
-	for page := 1; ; page++ {
-		pctx, cancel := timeout(ctx)
-		var res struct {
-			List []rawFile `json:"list"`
-		}
-		q := url.Values{
-			"dir":        {dir},
-			"order":      {o.By},
-			"desc":       {boolStr(o.Desc)},
-			"clienttype": {"0"},
-			"web":        {"1"},
-			"showempty":  {"1"},
-			"num":        {strconv.Itoa(listPage)},
-			"page":       {strconv.Itoa(page)},
-		}
-		err := c.getJSON(pctx, "读取目录", "/api/list", q, &res)
-		cancel()
-		if err != nil {
-			return nil, err
-		}
-		fresh := 0
-		for _, r := range res.List {
-			if seen[r.FsID] {
-				continue
-			}
-			seen[r.FsID] = true
-			fresh++
-			all = append(all, r.file())
-		}
-		if len(res.List) < listPage || fresh == 0 {
-			break
-		}
-	}
-	return all, nil
+type listResponse[T any] struct {
+	panError
+	List []T `json:"list"`
 }
 
-// searchPage is how many results a search asks for at a time, and
-// searchPages how many times at most.
 const (
+	listPage    = 1000
 	searchPage  = 500
 	searchPages = 6
 )
 
-// Search finds files whose names contain key under dir, recursively,
-// reading the results page by page; more reports that there were more
-// than it read.
+// List returns the files of a directory, directories first, reading every page.
+func (c *Client) List(ctx context.Context, dir string, o Order) ([]File, error) {
+	q := url.Values{"dir": {dir}, "order": {cmp.Or(o.By, "name")}, "desc": {boolStr(o.Desc)}, "showempty": {"1"}}
+	files, _, err := c.files(ctx, "读取目录", "/api/list", q, listPage, 0)
+	return files, err
+}
+
+// Search recursively finds names containing key. More reports a full last page at the limit.
 func (c *Client) Search(ctx context.Context, dir, key string) (files []File, more bool, err error) {
-	seen := map[int64]bool{}
-	for page := 1; page <= searchPages; page++ {
+	q := url.Values{"dir": {dir}, "key": {key}, "recursion": {"1"}}
+	return c.files(ctx, "搜索", "/api/search", q, searchPage, searchPages)
+}
+
+func (c *Client) files(ctx context.Context, op, path string, q url.Values, size, limit int) ([]File, bool, error) {
+	q.Set("clienttype", "0")
+	q.Set("web", "1")
+	q.Set("num", strconv.Itoa(size))
+	var files []File
+	var seen map[int64]bool
+	var res listResponse[diskFile]
+	for page := 1; limit == 0 || page <= limit; page++ {
+		q.Set("page", strconv.Itoa(page))
 		pctx, cancel := timeout(ctx)
-		var res struct {
-			List    []rawFile `json:"list"`
-			HasMore int       `json:"has_more"`
-		}
-		q := url.Values{
-			"dir":        {dir},
-			"key":        {key},
-			"recursion":  {"1"},
-			"clienttype": {"0"},
-			"web":        {"1"},
-			"num":        {strconv.Itoa(searchPage)},
-			"page":       {strconv.Itoa(page)},
-		}
-		err := c.getJSON(pctx, "搜索", "/api/search", q, &res)
+		err := c.getJSON(pctx, op, path, q, &res)
 		cancel()
 		if err != nil {
 			return nil, false, err
 		}
-		fresh := 0
+		if page == 1 {
+			seen = make(map[int64]bool, len(res.List))
+		}
+		before := len(files)
+		files = slices.Grow(files, len(res.List))
 		for _, r := range res.List {
-			if !seen[r.FsID] {
-				seen[r.FsID] = true
-				fresh++
+			id := int64(r.FsID)
+			if !seen[id] {
+				seen[id] = true
 				files = append(files, r.file())
 			}
 		}
-		if len(res.List) < searchPage || fresh == 0 {
+		if len(res.List) < size || len(files) == before {
 			return files, false, nil
 		}
+		// Reuse the page buffer without carrying omitted fields across pages.
+		clear(res.List)
+		res = listResponse[diskFile]{List: res.List[:0]}
 	}
 	return files, true, nil
 }

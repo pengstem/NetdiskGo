@@ -168,34 +168,20 @@ func (c *Client) fakeProbeUpload(ctx context.Context, parallel int, d time.Durat
 		mu    sync.Mutex
 		wg    sync.WaitGroup
 	)
+	q := url.Values{"probe": {"1"}}
 	for range max(parallel, 1) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for ctx.Err() == nil {
-				body := &countingReader{r: bytes.NewReader(part), total: int64(len(part)), fn: func(int64, int64) {}}
-				req, rerr := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/upload?probe=1", body)
-				if rerr != nil {
-					return
-				}
-				req.ContentLength = int64(len(part))
-				resp, rerr := c.http.Do(req)
-				if rerr == nil {
-					resp.Body.Close()
-					if resp.StatusCode != http.StatusOK {
-						rerr = fmt.Errorf("上传失败：HTTP %d", resp.StatusCode)
-					}
-				}
-				if rerr == nil {
-					total.Add(body.done)
+				if e := c.fakePost(ctx, q, bytes.NewReader(part), int64(len(part)), nil); e == nil {
+					total.Add(int64(len(part)))
 				} else if ctx.Err() == nil {
 					mu.Lock()
 					errs++
-					err = rerr
+					err = e
 					mu.Unlock()
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	return total.Load(), errs, err

@@ -20,5 +20,7 @@ func TestLiveQRCode(t *testing.T) {
 		t.Fatalf("not a PNG: %d bytes %q", len(q.Image), q.Image[:min(16, len(q.Image))])
 	}
 	st, err := q.Poll(ctx)
-	t.Logf("sign %s, image %d bytes, state %v, err %v", q.sign, len(q.Image), st, err)
+	if err != nil || st == QRExpired {
+		t.Fatalf("poll state %v, err %v", st, err)
+	}
 }

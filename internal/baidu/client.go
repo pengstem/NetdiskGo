@@ -6,6 +6,7 @@
 package baidu
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,6 +117,7 @@ type Client struct {
 
 	pcs   *baidupcs.BaiduPCS
 	http  *http.Client
+	uidMu sync.Mutex
 	creds Credentials // guarded by uidMu
 	// onChange is told when creds change.
 	onChange atomic.Pointer[func()]
@@ -163,6 +165,7 @@ func newTransport() *http.Transport {
 }
 
 const panBase = "https://pan.baidu.com"
+const diskHome = panBase + "/disk/home"
 
 var panURL = &url.URL{Scheme: "https", Host: "pan.baidu.com", Path: "/"}
 
@@ -180,9 +183,9 @@ func (c *Client) fake() bool { return c.base != panBase }
 // Credentials returns what the client signs in with now: with the uid
 // once it is found, and with BDUSS and STOKEN as the netdisk last set them.
 func (c *Client) Credentials() Credentials {
-	uidMu.Lock()
+	c.uidMu.Lock()
 	cr := c.creds
-	uidMu.Unlock()
+	c.uidMu.Unlock()
 	if c.fake() {
 		return cr
 	}
@@ -270,30 +273,29 @@ func errnoText(n int) string {
 	return "未知错误"
 }
 
-// getJSON GETs a netdisk API path with the session's cookies and decodes
-// its JSON into v, turning errno into errors.
-func (c *Client) getJSON(ctx context.Context, op, path string, q url.Values, v any) error {
-	return c.doJSON(ctx, op, http.MethodGet, path, q, nil, v)
+// API responses embed panError to decode the result and errno in one pass.
+type response interface{ envelope() *panError }
+
+func (e *panError) envelope() *panError { return e }
+
+func (c *Client) getJSON(ctx context.Context, op, path string, q url.Values, v response) error {
+	return c.doJSONFrom(ctx, op, path, diskHome, q, nil, v)
 }
 
-// postForm POSTs a form to a netdisk API path.
-func (c *Client) postForm(ctx context.Context, op, path string, q url.Values, form url.Values, v any) error {
-	return c.doJSON(ctx, op, http.MethodPost, path, q, form, v)
+func (c *Client) postForm(ctx context.Context, op, path string, q, form url.Values, v response) error {
+	return c.doJSONFrom(ctx, op, path, diskHome, q, form, v)
 }
 
-func (c *Client) doJSON(ctx context.Context, op, method, path string, q url.Values, form url.Values, v any) error {
-	return c.doJSONFrom(ctx, op, method, path, "https://pan.baidu.com/disk/home", q, form, v)
-}
-
-// doJSONFrom is doJSON as from the page referer, which the share pages'
-// calls must come from.
-func (c *Client) doJSONFrom(ctx context.Context, op, method, path, referer string, q url.Values, form url.Values, v any) error {
+// doJSONFrom issues a GET, or a POST for non-nil forms, from the given page.
+func (c *Client) doJSONFrom(ctx context.Context, op, path, referer string, q, form url.Values, v response) error {
 	u := c.base + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
+	method := http.MethodGet
 	var body io.Reader
 	if form != nil {
+		method = http.MethodPost
 		body = strings.NewReader(form.Encode())
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
@@ -314,30 +316,32 @@ func (c *Client) doJSONFrom(ctx context.Context, op, method, path, referer strin
 	if err != nil {
 		return fmt.Errorf("%s失败：%w", op, err)
 	}
-	var pe panError
-	if err := json.Unmarshal(data, &pe); err != nil {
-		return fmt.Errorf("%s失败：服务器返回 %s", op, resp.Status)
+	if v == nil {
+		v = &panError{}
+	}
+	err = json.Unmarshal(data, v)
+	pe := v.envelope()
+	if err != nil {
+		// Error replies may have a different payload shape. Preserve the API error.
+		pe = &panError{}
+		if json.Unmarshal(data, pe) != nil {
+			return fmt.Errorf("%s失败：服务器返回 %s", op, resp.Status)
+		}
 	}
 	if pe.Errno == 0 && pe.ErrorCode != 0 {
 		pe.Errno, pe.ShowMsg = pe.ErrorCode, pe.ErrorMsg
 	}
-	if pe.Errno != 0 {
-		if pe.Errno == -6 || pe.Errno == -4 || pe.Errno == 111 {
-			return ErrNotLoggedIn
+	switch pe.Errno {
+	case -6, -4, 111:
+		return ErrNotLoggedIn
+	case 0:
+		if err != nil {
+			return fmt.Errorf("%s失败：%w", op, err)
 		}
-		msg := pe.ShowMsg
-		if msg == "" {
-			msg = pe.ErrMsg
-		}
-		return &APIError{Op: op, Errno: pe.Errno, Msg: msg, body: data}
-	}
-	if v == nil {
 		return nil
+	default:
+		return &APIError{Op: op, Errno: pe.Errno, Msg: cmp.Or(pe.ShowMsg, pe.ErrMsg), body: data}
 	}
-	if err := json.Unmarshal(data, v); err != nil {
-		return fmt.Errorf("%s失败：%w", op, err)
-	}
-	return nil
 }
 
 // timeout gives a context a deadline for one API call.

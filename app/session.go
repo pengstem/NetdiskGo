@@ -320,11 +320,7 @@ func (a *App) persist(c diskClient) {
 func (a *App) loadProfile(c diskClient, u *baidu.User) {
 	ctx := context.Background()
 	if q, err := c.Quota(ctx); err == nil {
-		a.update(func() {
-			if a.sess != nil && a.sess.client == c {
-				a.sess.quota = q
-			}
-		})
+		a.updateFor(c, func() { a.sess.quota = q })
 	}
 	if u.Avatar == "" {
 		return
@@ -338,10 +334,7 @@ func (a *App) loadProfile(c diskClient, u *baidu.User) {
 	if err != nil {
 		return
 	}
-	a.update(func() {
-		if a.sess == nil || a.sess.client != c {
-			return
-		}
+	a.updateFor(c, func() {
 		if bmp, err := ui.DecodeBitmap(data); err == nil {
 			a.sess.avatar = bmp
 		}
@@ -401,6 +394,7 @@ func (a *App) onSignedIn() {
 	a.clipCheck = true
 	a.startThumbs()
 	a.startTransfers()
+	a.useSettings()
 	if srv, err := stream.Start(a.sess.client, baidu.Expired); err == nil {
 		if a.isQuark() {
 			srv.Block = 256 << 10
@@ -409,7 +403,6 @@ func (a *App) onSignedIn() {
 	} else {
 		log.Printf("stream: %v", err)
 	}
-	a.useSettings()
 	a.maybeTune()
 }
 

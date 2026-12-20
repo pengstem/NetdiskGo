@@ -46,7 +46,9 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 		}
 		return err
 	}
-	blockSize := m.Block
+	m.mu.Lock()
+	threads, blockSize := m.Threads, m.Block
+	m.mu.Unlock()
 	if blockSize <= 0 {
 		blockSize = defaultBlock
 	}
@@ -64,8 +66,10 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 		}
 	}
 	doneBytes := int64(0)
+	remaining := n
 	for i, ok := range meta.Blocks {
 		if ok {
+			remaining--
 			doneBytes += blockLen(i, blockSize, t.Size)
 		}
 	}
@@ -143,11 +147,9 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 	}
 
 	var wg sync.WaitGroup
-	for range max(m.Threads, 1) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			buf := make([]byte, 64<<10)
+	for range min(max(threads, 1), remaining) {
+		wg.Go(func() {
+			buf := make([]byte, min(64<<10, blockSize, t.Size))
 			for {
 				i := take()
 				if i < 0 || ctx.Err() != nil {
@@ -173,7 +175,7 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 				}
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	saveMeta()
@@ -289,9 +291,7 @@ func (m *Manager) fetchBlock(ctx context.Context, t *Task, f *os.File, i int, bl
 		resp, err := m.nd.Fetch(ctx, u, start, length)
 		if err != nil {
 			lastErr = err
-			if m.expired != nil && m.expired(err) {
-				gen = g // ask for a new link
-			} else {
+			if m.expired == nil || !m.expired(err) {
 				gen = -1 // keep the link
 			}
 			continue

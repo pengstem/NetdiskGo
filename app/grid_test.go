@@ -16,8 +16,8 @@ import (
 func TestGridReflow(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	var names []string
-	for i := 1; i <= 30; i++ {
-		n := fmt.Sprintf("Show.S01E%02d.mkv", i)
+	for i := 1; i <= 70; i++ {
+		n := fmt.Sprintf("Show.S01E%d.mkv", i)
 		names = append(names, n)
 		srv.Add(fakepan.Node{Path: "/剧集/" + n, Category: 1, Size: 1 << 30})
 	}
@@ -26,17 +26,22 @@ func TestGridReflow(t *testing.T) {
 	a.router.Push(filesRoute("/剧集"))
 	waitFor(t, tt, names[0])
 	tt.Advance(time.Second)
-	cols := a.listingFor("/剧集").grid.cols
+	l := a.listingFor("/剧集")
+	for i, f := range l.files {
+		if f.Name != names[i] {
+			t.Fatalf("natural order at %d: %q, want %q", i, f.Name, names[i])
+		}
+	}
+	cols := l.grid.cols
 	// The first tile of the second line moves up to the end of the first
 	// once the window is wider by a column.
 	moved := names[cols]
-	tt.Click(moved)
+	mustClick(t, tt, moved)
 	tt.Advance(time.Second)
 	from, _ := tt.Find(moved)
 	tt.Resize(1180+160, 760)
 	tt.Frame()
 	tt.Frame()
-	l := a.listingFor("/剧集")
 	if l.grid.cols != cols+1 {
 		t.Fatalf("%d columns after widening, want %d", l.grid.cols, cols+1)
 	}
@@ -81,8 +86,8 @@ func TestGridKeys(t *testing.T) {
 	tt.Advance(time.Second)
 	l := a.listingFor("/剧集")
 	cols := l.grid.cols
-	tt.Click(l.files[0].Name)
-	tt.Key(0, keyRight)
+	mustClick(t, tt, l.files[0].Name)
+	tt.Key(0, ui.KeyRight)
 	tt.Key(ui.Shift, ui.KeyDown)
 	tt.Advance(100 * time.Millisecond)
 	if l.selected != 1+cols || l.sel.Len() != cols+1 {

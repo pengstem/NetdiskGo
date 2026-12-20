@@ -30,7 +30,6 @@ type dialog struct {
 	fastChoice func(bool)
 	kind       dialogKind
 	open       bool
-	name       string
 	files      []baidu.File
 	dir        string // the folder it acts in
 	busy       bool
@@ -68,22 +67,11 @@ func (a *App) run(op func(ctx context.Context, c diskClient) error, dirs []strin
 	if s == nil {
 		return
 	}
-	a.runOperation(func(ctx context.Context) error { return op(ctx, s.client) }, dirs, done, after)
-}
-
-func (a *App) runOperation(op func(context.Context) error, dirs []string, done string, after func()) {
-	s := a.sess
-	if s == nil {
-		return
-	}
 	a.dlg.busy, a.dlg.err = true, ""
 	a.refresh()
 	go func() {
-		err := op(context.Background())
-		a.update(func() {
-			if a.sess != s {
-				return
-			}
+		err := op(context.Background(), s.client)
+		a.updateFor(s.client, func() {
 			a.dlg.busy = false
 			if err != nil {
 				a.dlg.err = err.Error()
@@ -114,6 +102,14 @@ func paths(files []baidu.File) []string {
 	return out
 }
 
+func fileIDs(files []baidu.File) []int64 {
+	ids := make([]int64, len(files))
+	for i, f := range files {
+		ids[i] = f.FsID
+	}
+	return ids
+}
+
 func countLabel(files []baidu.File) string {
 	if len(files) == 1 {
 		return "「" + files[0].Name + "」"
@@ -130,10 +126,7 @@ func (a *App) remove(dir string, files []baidu.File) {
 	if s == nil || len(files) == 0 {
 		return
 	}
-	ids := make([]int64, len(files))
-	for i, f := range files {
-		ids[i] = f.FsID
-	}
+	ids := fileIDs(files)
 	if l := a.listings[dir]; l != nil {
 		// They dissolve at once, then leave; the reload confirms it.
 		a.dissolve(l, ids)

@@ -21,8 +21,8 @@ type QRLogin struct {
 }
 
 type qrResult struct {
-	Status int
-	Data   struct {
+	apiStatus
+	Data struct {
 		Members struct {
 			Token  string
 			Ticket string `json:"service_ticket"`
@@ -51,7 +51,7 @@ func startQR(ctx context.Context, c *Client) (*QRLogin, error) {
 		return nil, err
 	}
 	q.token = r.Data.Members.Token
-	if r.Status != 2000000 || q.token == "" {
+	if string(r.Status) != "2000000" || q.token == "" {
 		return nil, errors.New("无法获取夸克二维码，请重试或使用 Cookie 登录")
 	}
 	params := url.Values{"token": {q.token}, "client_id": {"386"}, "sch": {"pckk@information_ch"}, "sve": {version}, "ssb": {"weblogin"}, "uc_param_str": {""}, "uc_biz_str": {"S:custom|OPT:SAREA@0|OPT:IMMERSIVE@1|OPT:BACK_BTN_STYLE@0"}}
@@ -72,10 +72,10 @@ func (q *QRLogin) Poll(ctx context.Context) (baidu.QRState, error) {
 	if err != nil {
 		return baidu.QRWaiting, err
 	}
-	if r.Status == 50004002 {
+	if string(r.Status) == "50004002" {
 		return baidu.QRExpired, nil
 	}
-	if r.Status == 2000000 && r.Data.Members.Ticket != "" {
+	if string(r.Status) == "2000000" && r.Data.Members.Ticket != "" {
 		q.ticket = r.Data.Members.Ticket
 		return baidu.QRConfirmed, nil
 	}
@@ -86,7 +86,7 @@ func (q *QRLogin) Finish(ctx context.Context) (baidu.Credentials, error) {
 	if q.ticket == "" {
 		return baidu.Credentials{}, errors.New("请先在夸克 App 确认登录")
 	}
-	if err := q.client.api(ctx, pan+"/desktop/account/login", url.Values{"st": {q.ticket}}, nil, &struct{}{}); err != nil {
+	if err := q.client.api(ctx, pan+"/desktop/account/login", url.Values{"st": {q.ticket}}, nil, &apiStatus{}); err != nil {
 		return baidu.Credentials{}, err
 	}
 	return ParseCredentials(q.client.Credentials().Cookies)

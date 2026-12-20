@@ -3,6 +3,7 @@ package baidu
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"path"
 	"strconv"
@@ -12,50 +13,35 @@ import (
 // webQuery returns the query the web API's writes take, with the session's
 // bdstoken.
 func (c *Client) webQuery(ctx context.Context, extra url.Values) (url.Values, error) {
-	tok, err := c.bdstoken(ctx)
-	if err != nil {
-		return nil, err
-	}
-	q := url.Values{"bdstoken": {tok}, "clienttype": {"0"}, "app_id": {"250528"}, "web": {"1"}}
-	for k, v := range extra {
-		q[k] = v
-	}
-	return q, nil
-}
-
-// bdstoken returns the token that the web API's writes carry, asking for it
-// once.
-func (c *Client) bdstoken(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	tok := c.token
 	c.mu.Unlock()
-	if tok != "" {
-		return tok, nil
+	if tok == "" {
+		li, err := c.loginStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		tok = li.BDSToken
 	}
-	var st struct {
-		LoginInfo struct {
-			BDSToken string `json:"bdstoken"`
-		} `json:"login_info"`
+	q := url.Values{"bdstoken": {tok}, "clienttype": {"0"}, "app_id": {"250528"}, "web": {"1"}}
+	maps.Copy(q, extra)
+	return q, nil
+}
+
+func (c *Client) webWrite(ctx context.Context, op, path string, extra, form url.Values, v response) error {
+	ctx, cancel := timeout(ctx)
+	defer cancel()
+	q, err := c.webQuery(ctx, extra)
+	if err != nil {
+		return err
 	}
-	if err := c.getJSON(ctx, "检查登录", "/api/loginStatus", url.Values{"clienttype": {"0"}, "web": {"1"}}, &st); err != nil {
-		return "", err
-	}
-	c.mu.Lock()
-	c.token = st.LoginInfo.BDSToken
-	c.mu.Unlock()
-	return st.LoginInfo.BDSToken, nil
+	return c.doJSONFrom(ctx, op, path, diskHome, q, form, v)
 }
 
 // Mkdir makes a directory.
 func (c *Client) Mkdir(ctx context.Context, p string) error {
-	ctx, cancel := timeout(ctx)
-	defer cancel()
-	q, err := c.webQuery(ctx, url.Values{"a": {"commit"}})
-	if err != nil {
-		return err
-	}
 	form := url.Values{"path": {p}, "isdir": {"1"}, "block_list": {"[]"}}
-	return c.postForm(ctx, "新建文件夹", "/api/create", q, form, nil)
+	return c.webWrite(ctx, "新建文件夹", "/api/create", url.Values{"a": {"commit"}}, form, nil)
 }
 
 // fileOp runs an operation of the file manager on a list of files.
@@ -68,6 +54,7 @@ func (c *Client) fileOp(ctx context.Context, op, opera string, list any) error {
 	}
 	data, _ := json.Marshal(list)
 	var res struct {
+		panError
 		TaskID int64 `json:"taskid"`
 	}
 	if err := c.postForm(ctx, op, "/api/filemanager", q, url.Values{"filelist": {string(data)}}, &res); err != nil {
@@ -84,8 +71,9 @@ func (c *Client) fileOp(ctx context.Context, op, opera string, list any) error {
 func (c *Client) waitTask(ctx context.Context, op string, id int64) error {
 	for {
 		var st struct {
-			Status string `json:"status"`
-			Errno  int    `json:"task_errno"`
+			panError
+			Status    string `json:"status"`
+			TaskErrno int    `json:"task_errno"`
 		}
 		q := url.Values{"taskid": {strconv.FormatInt(id, 10)}, "clienttype": {"0"}, "web": {"1"}}
 		if err := c.getJSON(ctx, op, "/share/taskquery", q, &st); err != nil {
@@ -95,7 +83,7 @@ func (c *Client) waitTask(ctx context.Context, op string, id int64) error {
 		case "success":
 			return nil
 		case "failed":
-			return &APIError{Op: op, Errno: st.Errno}
+			return &APIError{Op: op, Errno: st.TaskErrno}
 		}
 		select {
 		case <-ctx.Done():
@@ -132,14 +120,20 @@ func (c *Client) CopyAs(ctx context.Context, paths, names []string, dir string) 
 	return c.fileOp(ctx, "复制", "copy", moveList(paths, names, dir))
 }
 
-func moveList(paths, names []string, dir string) []map[string]string {
-	list := make([]map[string]string, len(paths))
+type moveItem struct {
+	Path string `json:"path"`
+	Dest string `json:"dest"`
+	Name string `json:"newname"`
+}
+
+func moveList(paths, names []string, dir string) []moveItem {
+	list := make([]moveItem, len(paths))
 	for i, p := range paths {
 		name := path.Base(p)
 		if names != nil {
 			name = names[i]
 		}
-		list[i] = map[string]string{"path": p, "dest": dir, "newname": name}
+		list[i] = moveItem{Path: p, Dest: dir, Name: name}
 	}
 	return list
 }
@@ -163,12 +157,10 @@ func (c *Client) RecycleList(ctx context.Context) ([]Recycled, error) {
 	var all []Recycled
 	for page := 1; page < 50; page++ {
 		pctx, cancel := timeout(ctx)
-		var res struct {
-			List []struct {
-				rawFile
-				LeftTime int `json:"leftTime"`
-			} `json:"list"`
-		}
+		var res listResponse[struct {
+			diskFile
+			LeftTime int `json:"leftTime"`
+		}]
 		q := url.Values{"num": {"100"}, "page": {strconv.Itoa(page)}, "clienttype": {"0"}, "web": {"1"}}
 		err := c.getJSON(pctx, "读取回收站", "/api/recycle/list", q, &res)
 		cancel()
@@ -176,7 +168,7 @@ func (c *Client) RecycleList(ctx context.Context) ([]Recycled, error) {
 			return nil, err
 		}
 		for _, r := range res.List {
-			all = append(all, Recycled{File: r.rawFile.file(), LeftDays: r.LeftTime})
+			all = append(all, Recycled{File: r.file(), LeftDays: r.LeftTime})
 		}
 		if len(res.List) < 100 {
 			break
@@ -192,33 +184,15 @@ func fidList(ids []int64) string {
 
 // Restore puts files of the recycle bin back.
 func (c *Client) Restore(ctx context.Context, ids []int64) error {
-	ctx, cancel := timeout(ctx)
-	defer cancel()
-	q, err := c.webQuery(ctx, url.Values{"async": {"1"}})
-	if err != nil {
-		return err
-	}
-	return c.postForm(ctx, "还原", "/api/recycle/restore", q, url.Values{"fidlist": {fidList(ids)}}, nil)
+	return c.webWrite(ctx, "还原", "/api/recycle/restore", url.Values{"async": {"1"}}, url.Values{"fidlist": {fidList(ids)}}, nil)
 }
 
 // Purge deletes files of the recycle bin for good.
 func (c *Client) Purge(ctx context.Context, ids []int64) error {
-	ctx, cancel := timeout(ctx)
-	defer cancel()
-	q, err := c.webQuery(ctx, url.Values{"async": {"1"}})
-	if err != nil {
-		return err
-	}
-	return c.postForm(ctx, "彻底删除", "/api/recycle/delete", q, url.Values{"fidlist": {fidList(ids)}}, nil)
+	return c.webWrite(ctx, "彻底删除", "/api/recycle/delete", url.Values{"async": {"1"}}, url.Values{"fidlist": {fidList(ids)}}, nil)
 }
 
 // EmptyRecycle deletes everything in the recycle bin for good.
 func (c *Client) EmptyRecycle(ctx context.Context) error {
-	ctx, cancel := timeout(ctx)
-	defer cancel()
-	q, err := c.webQuery(ctx, url.Values{"async": {"1"}})
-	if err != nil {
-		return err
-	}
-	return c.getJSON(ctx, "清空回收站", "/api/recycle/clear", q, nil)
+	return c.webWrite(ctx, "清空回收站", "/api/recycle/clear", url.Values{"async": {"1"}}, nil, nil)
 }

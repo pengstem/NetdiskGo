@@ -4,15 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
-
-// sinTurn returns the sine of a fraction of a turn.
-func sinTurn(x float32) float64 { return math.Sin(2 * math.Pi * float64(x)) }
 
 // readAll reads r to its end, failing past limit bytes.
 func readAll(r io.Reader, limit int64) ([]byte, error) {
@@ -78,15 +74,6 @@ func stampTime(unix int64, now time.Time) string {
 	return t.Format("2006/1/2")
 }
 
-// shortSize writes a size in the fewest characters: 734G, 1.5T.
-func shortSize(n int64) string {
-	s := strings.ReplaceAll(humanSize(n), " ", "")
-	if strings.HasSuffix(s, "B") && len(s) > 2 && s[len(s)-2] >= 'A' {
-		s = s[:len(s)-1]
-	}
-	return s
-}
-
 // tildePath writes a local path with the home folder as ~.
 func tildePath(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(p, home) {
@@ -101,15 +88,6 @@ func humanSpeed(bps float64) string {
 		return "—"
 	}
 	return humanSize(int64(bps)) + "/s"
-}
-
-// indexFold returns where q is in s, case aside, -1 if nowhere.
-func indexFold(s, q string) int {
-	i := strings.Index(strings.ToLower(s), strings.ToLower(q))
-	if i < 0 || i+len(q) > len(s) {
-		return -1
-	}
-	return i
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

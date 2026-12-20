@@ -20,6 +20,16 @@ type picker struct {
 	problem map[string]string
 }
 
+func foldersOnly(files []baidu.File) []baidu.File {
+	var folders []baidu.File
+	for i := range files {
+		if files[i].IsDir {
+			folders = append(folders, files[i])
+		}
+	}
+	return folders
+}
+
 // pickerFolders returns the folders in dir, loading them the first time.
 func (a *App) pickerFolders(pk *picker, dir string) ([]baidu.File, bool) {
 	if pk.folders == nil {
@@ -30,12 +40,7 @@ func (a *App) pickerFolders(pk *picker, dir string) ([]baidu.File, bool) {
 		return fs, true
 	}
 	if l := a.listings[dir]; l != nil && l.loaded {
-		var fs []baidu.File
-		for _, f := range l.files {
-			if f.IsDir {
-				fs = append(fs, f)
-			}
-		}
+		fs := foldersOnly(l.files)
 		pk.folders[dir] = fs
 		return fs, true
 	}
@@ -51,12 +56,7 @@ func (a *App) pickerFolders(pk *picker, dir string) ([]baidu.File, bool) {
 					problem[dir] = err.Error()
 					return
 				}
-				var fs []baidu.File
-				for _, f := range files {
-					if f.IsDir {
-						fs = append(fs, f)
-					}
-				}
+				fs := foldersOnly(files)
 				sortFiles(fs, baidu.Order{By: "name"})
 				folders[dir] = fs
 			})

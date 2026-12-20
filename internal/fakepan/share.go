@@ -120,7 +120,7 @@ const (
 func (s *Server) seedShare() {
 	s.demo = map[string]*Node{}
 	for i := range 3 {
-		s.addIn(s.demo, Node{Path: "/分享的旅行照片/shared-" + strconv.Itoa(i+1) + ".png", Category: 3, Data: swatchPNG(i*5+2, 400, 300)})
+		s.addIn(s.demo, Node{Path: "/分享的旅行照片/shared-" + strconv.Itoa(i+1) + ".png", Category: 3, Data: SamplePNG(i*5+2, 400, 300)})
 	}
 	s.addIn(s.demo, Node{Path: "/分享的旅行照片/海边日落.mp4", Category: 1, Size: 286_000_000})
 	s.addIn(s.demo, Node{Path: "/旅行清单.txt", Category: 4, Data: []byte("护照\n相机\n充电器\n")})

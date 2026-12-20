@@ -12,10 +12,7 @@ import (
 
 // settle builds frames until the netdisk has answered and animations end.
 func settle(tt *ui.Tester) {
-	for range 20 {
-		time.Sleep(15 * time.Millisecond)
-		tt.Advance(60 * time.Millisecond)
-	}
+	settleFor(tt, 1200*time.Millisecond)
 }
 
 // TestNewFolderInPlace: the maker ending the files names a new folder in
@@ -47,9 +44,7 @@ func TestNewFolderInPlace(t *testing.T) {
 	if a.creating != nil {
 		t.Fatal("Escape did not give up")
 	}
-	if err := tt.Click("新建文件夹"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "新建文件夹")
 	tt.Advance(300 * time.Millisecond)
 	if !editing() {
 		t.Fatal("the maker's button did not name a folder")
@@ -82,9 +77,7 @@ func TestMakerInGridAndEmpty(t *testing.T) {
 	a.gridView = true
 	a.refresh()
 	tt.Advance(time.Second)
-	if err := tt.Click("新建文件夹"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "新建文件夹")
 	tt.Advance(300 * time.Millisecond)
 	if on, _ := tt.TextInputActive(); !on || a.creating == nil {
 		t.Fatal("the grid's maker did not name a folder")
@@ -115,9 +108,7 @@ func TestRenameInPlace(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	editing := func() bool { on, _ := tt.TextInputActive(); return on }
 	tt.Advance(time.Second)
-	if err := tt.Click("README.md"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "README.md")
 	// A click choosing a file edits nothing, however long after.
 	tt.Advance(time.Second)
 	if editing() {
@@ -180,18 +171,16 @@ func TestRenameInPlace(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("读我.md")
-	if err := tt.Click("安装包.dmg"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "安装包.dmg")
 	settle(tt)
 	if editing() || !srv.Exists("/读我.md") {
 		t.Fatalf("a click away did not keep the name: %+v", a.renaming)
 	}
 
 	// A double click opens, and edits nothing.
-	tt.Click("读我.md")
+	mustClick(t, tt, "读我.md")
 	tt.Advance(time.Second)
-	tt.Click("读我.md")
+	mustClick(t, tt, "读我.md")
 	r, _ := tt.Find("读我.md")
 	tt.ClickCount(r.Center(), 2)
 	tt.Advance(time.Second)
@@ -202,9 +191,7 @@ func TestRenameInPlace(t *testing.T) {
 	tt.Advance(time.Second)
 
 	// From the selection bar, in the list.
-	if err := tt.Click("重命名"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "重命名")
 	tt.Advance(300 * time.Millisecond)
 	if a.renaming == nil || !editing() {
 		t.Fatal("the selection bar did not edit the name")
@@ -267,16 +254,14 @@ func TestDeleteUndoAndRecycle(t *testing.T) {
 	if a.dlg.open {
 		t.Fatal("delete asks first")
 	}
-	settle(tt)
-	if srv.Exists("/安装包.dmg") {
-		t.Fatal("not deleted")
+	waitFor(t, tt, "撤销")
+	if srv.Exists("/安装包.dmg") || a.dying[f.FsID] == nil {
+		t.Fatal("expected deletion while the row is still dissolving")
 	}
-	if err := tt.Click("撤销"); err != nil {
-		t.Fatalf("no undo: %v; %q", err, tt.Texts())
-	}
-	settle(tt)
-	if !srv.Exists("/安装包.dmg") {
-		t.Fatal("undo did not restore")
+	mustClick(t, tt, "撤销")
+	settleFor(tt, 2*dissolveFor)
+	if !srv.Exists("/安装包.dmg") || !listed(a, "/", f.Name) || len(a.dying) != 0 {
+		t.Fatal("undo did not restore the file and stop its animation")
 	}
 
 	// Delete again and restore from the recycle bin page.
@@ -286,9 +271,7 @@ func TestDeleteUndoAndRecycle(t *testing.T) {
 	waitFor(t, tt, "安装包.dmg")
 	tt.Advance(500 * time.Millisecond)
 	save(t, tt, "recycle")
-	if err := tt.Click("还原"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "还原")
 	settle(tt)
 	if !srv.Exists("/安装包.dmg") || len(a.recycle.items) != 0 {
 		t.Errorf("restore from bin failed")
@@ -300,16 +283,12 @@ func TestMoveWithPicker(t *testing.T) {
 	a.ask(dlgMove, "/", []baidu.File{fileNamed(t, a, "/", "安装包.dmg")})
 	tt.Advance(400 * time.Millisecond)
 	save(t, tt, "dialog-move")
-	if err := tt.Click("打开 代码"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "打开 代码")
 	tt.Advance(300 * time.Millisecond)
 	if a.dlg.picker.dir != "/代码" {
 		t.Fatalf("picker in %q", a.dlg.picker.dir)
 	}
-	if err := tt.Click("移动到这里"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "移动到这里")
 	settle(tt)
 	if !srv.Exists("/代码/安装包.dmg") || srv.Exists("/安装包.dmg") {
 		t.Errorf("move failed: %q", a.dlg.err)
@@ -334,9 +313,7 @@ func TestSearch(t *testing.T) {
 	waitFor(t, tt, "在「照片」中找到 10 个结果")
 	tt.Advance(500 * time.Millisecond)
 	save(t, tt, "search-in-folder")
-	if err := tt.Click("整个网盘"); err != nil {
-		t.Fatalf("no scope switch: %v; %q", err, tt.Texts())
-	}
+	mustClick(t, tt, "整个网盘")
 	waitFor(t, tt, "找到 11 个结果")
 	a.search("img_2319")
 	waitFor(t, tt, "找到 2 个结果")
@@ -367,9 +344,7 @@ func TestNarrowSelectionBar(t *testing.T) {
 	if r, ok := tt.Find("已选 1 项"); !ok || r.H > 20 {
 		t.Errorf("count wraps: %v", r)
 	}
-	if err := tt.Click("重命名"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "重命名")
 	if a.renaming == nil {
 		t.Error("the icon did not rename")
 	}

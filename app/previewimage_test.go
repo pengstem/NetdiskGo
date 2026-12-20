@@ -18,26 +18,14 @@ import (
 
 const sampleSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160"><rect x="40" y="20" width="240" height="120" rx="24" fill="#007aff"/></svg>`
 
-func waitForImage(t *testing.T, a *App, tt *ui.Tester) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !a.pv.hasImage() {
-		if a.pv.err != "" || time.Now().After(deadline) {
-			t.Fatalf("image did not load: %q", a.pv.err)
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
-	tt.Advance(300 * time.Millisecond)
-}
-
 func TestPreviewSVG(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	srv.Add(fakepan.Node{Path: "/格式/矢量.svg", Data: []byte(sampleSVG)})
 	a.router.Push(filesRoute("/格式"))
 	waitFor(t, tt, "矢量.svg")
 	a.open(fileNamed(t, a, "/格式", "矢量.svg"))
-	waitForImage(t, a, tt)
+	waitPreview(t, a, tt, a.pv.hasImage)
+	tt.Advance(300 * time.Millisecond)
 	if _, ok := a.pv.image.(*ui.SVG); !ok {
 		t.Fatalf("preview is %T, want a vector", a.pv.image)
 	}
@@ -85,7 +73,8 @@ func TestPreviewGIF(t *testing.T) {
 	a.router.Push(filesRoute("/格式"))
 	waitFor(t, tt, "动画.gif")
 	a.open(fileNamed(t, a, "/格式", "动画.gif"))
-	waitForImage(t, a, tt)
+	waitPreview(t, a, tt, a.pv.hasImage)
+	tt.Advance(300 * time.Millisecond)
 	pv := a.pv
 	if pv.video == nil || !pv.video.Loop() {
 		t.Fatal("GIF did not open as a looping animation")

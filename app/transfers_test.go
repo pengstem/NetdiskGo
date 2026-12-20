@@ -51,9 +51,7 @@ func TestDownloadAndUploadPage(t *testing.T) {
 		tt.Advance(50 * time.Millisecond)
 	}
 	waitFor(t, tt, "已完成 5")
-	if err := tt.Click("已完成 5"); err != nil {
-		t.Fatalf("%v; %q", err, tt.Texts())
-	}
+	mustClick(t, tt, "已完成 5")
 	tt.Advance(time.Second)
 	save(t, tt, "transfers")
 }

@@ -23,21 +23,35 @@ func signedIn(t *testing.T) (*App, *ui.Tester, *fakepan.Server) {
 	go a.signInWith(baidu.OpenAt(baidu.Credentials{BDUSS: "fake", UID: 1}, srv.URL), false)
 	tt := ui.NewTester(a.View, 1180, 760)
 	tt.SetLocale("zh-Hans")
+	t.Cleanup(a.onSignedOut)
+	t.Cleanup(a.closePreview)
+	t.Cleanup(tt.Close)
 	waitFor(t, tt, "照片")
 	return a, tt, srv
 }
 
-// waitFor builds frames until the text shows, the netdisk answering on
-// goroutines.
-func waitFor(t *testing.T, tt *ui.Tester, text string) {
+// waitUntil builds frames until ok, or fails.
+func waitUntil(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for !tt.HasText(text) {
+	for !ok() {
 		if time.Now().After(deadline) {
-			t.Fatalf("%q never showed; texts %q", text, tt.Texts())
+			t.Fatalf("%s timed out, visible text %q", what, tt.Texts())
 		}
 		time.Sleep(10 * time.Millisecond)
 		tt.Advance(50 * time.Millisecond)
+	}
+}
+
+func waitFor(t *testing.T, tt *ui.Tester, text string) {
+	t.Helper()
+	waitUntil(t, tt, text, func() bool { return tt.HasText(text) })
+}
+
+func mustClick(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("click %q: %v, visible text %q", label, err, tt.Texts())
 	}
 }
 
@@ -70,9 +84,7 @@ func TestBrowse(t *testing.T) {
 	if a.currentDir() != "/照片" {
 		t.Errorf("dir %q", a.currentDir())
 	}
-	if err := tt.Click("我的文件"); err != nil { // the breadcrumb
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "我的文件") // the breadcrumb
 	tt.Advance(time.Second)
 	if a.currentDir() != "/" {
 		t.Errorf("after breadcrumb, dir %q", a.currentDir())
@@ -107,9 +119,7 @@ func TestBreadcrumbTips(t *testing.T) {
 
 func TestSortByHeader(t *testing.T) {
 	a, tt, _ := signedIn(t)
-	if err := tt.Click("按大小排序"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "按大小排序")
 	tt.Advance(100 * time.Millisecond)
 	if a.order.By != "size" || !a.order.Desc {
 		t.Errorf("order %+v", a.order)
@@ -178,9 +188,7 @@ func TestCheckForUpdates(t *testing.T) {
 	a.router.Push("/settings")
 	waitFor(t, tt, "检查更新…")
 	tt.Advance(time.Second)
-	if err := tt.Click("检查更新…"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "检查更新…")
 	if checks != 1 {
 		t.Fatalf("got %d update checks, want 1", checks)
 	}
@@ -247,9 +255,7 @@ func TestTuneFromSettings(t *testing.T) {
 	a.router.Push("/settings")
 	waitFor(t, tt, "重测")
 	tt.Advance(300 * time.Millisecond)
-	if err := tt.Click("重测"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "重测")
 	waitFor(t, tt, "已根据测速优化")
 	for _, want := range []string{"下载线路", "每个文件的连接", "每次请求的块", "同时下载的文件", "每个上传的连接", "播放与预览"} {
 		if !tt.HasText(want) {

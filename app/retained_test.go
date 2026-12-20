@@ -67,9 +67,7 @@ func TestFixedSidebarKeepsBrowserStatus(t *testing.T) {
 	if after, ok := tt.Find("显示侧栏"); !found || !ok || before != after {
 		t.Fatalf("sidebar toggle moved from %v to %v", before, after)
 	}
-	if err := tt.Click("显示侧栏"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "显示侧栏")
 	waitFor(t, tt, "演示用户")
 	tt.Advance(300 * time.Millisecond)
 	file, ok := tt.Find("README.md")
@@ -95,9 +93,7 @@ func TestFixedSidebarKeepsBrowserStatus(t *testing.T) {
 	if !ok || mid.X >= file.X || mid.X <= file.X-sidebarWidth {
 		t.Fatalf("no intermediate position: %v -> %v", file, mid)
 	}
-	if err := tt.Click("显示侧栏"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "显示侧栏")
 	tt.Advance(time.Second)
 	if end, ok := tt.Find("README.md"); !ok || end.X != file.X {
 		t.Fatalf("reversal: %v", end)
@@ -144,9 +140,7 @@ func TestSettingsShortcutRecorder(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyComma)
 	waitFor(t, tt, "打开设置")
 	tt.Advance(time.Second)
-	if err := tt.Click("打开设置快捷键"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "打开设置快捷键")
 	tt.Key(ui.Cmd, ui.KeyF)
 	if a.settings.SettingsKey != nil {
 		t.Fatal("search shortcut stolen")
@@ -190,8 +184,6 @@ func TestRefreshButtonRecoversAfterFailure(t *testing.T) {
 	l.loading, l.err = false, "网络错误"
 	a.refresh()
 	tt.Advance(time.Second)
-	if err := tt.Click("刷新"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "刷新")
 	waitUntil(t, tt, "retry", func() bool { return l.loads == reads+1 && !l.loading && l.err == "" })
 }

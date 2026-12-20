@@ -14,9 +14,8 @@ import (
 )
 
 type source struct {
-	srv     *httptest.Server
-	links   atomic.Int32
-	expires bool
+	srv   *httptest.Server
+	links atomic.Int32
 }
 
 func (s *source) DownloadURL(ctx context.Context, path string) (string, error) {
@@ -64,13 +63,21 @@ func sample(n int) []byte {
 }
 
 func TestReadAll(t *testing.T) {
-	data := sample(300_000)
+	data := sample(5*chunkSize + 123)
 	src := newSource(data, true)
 	defer src.srv.Close()
 	var last int64
-	got, err := ReadAll(context.Background(), src, isExpired, "/f", int64(len(data)), 1<<20, func(n int64) { last = n })
+	got, err := ReadAll(context.Background(), src, isExpired, "/f", int64(len(data)), 3<<20, func(n int64) {
+		if n <= last {
+			t.Errorf("progress went from %d to %d", last, n)
+		}
+		last = n
+	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if n := src.links.Load(); n != 2 {
+		t.Errorf("resolved %d links, want one initial link and one renewal", n)
 	}
 	if !bytes.Equal(got, data) || last != int64(len(data)) {
 		t.Errorf("read %d bytes, progress %d", len(got), last)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 const uploadAPI = "https://drive.quark.cn/1/clouddrive"
@@ -25,7 +26,7 @@ const uploadAPI = "https://drive.quark.cn/1/clouddrive"
 // Upload follows Quark's preflight, whole-file deduplication and multipart
 // upload protocol. Resume IDs are opaque local handles, never bearer tokens.
 func (c *Client) Upload(ctx context.Context, local, remote string, parallel int, progress func(int64, int64), from *baidu.UploadState, note func(baidu.UploadState)) error {
-	if !path.IsAbs(remote) || path.Clean(remote) != remote || remote == "/" || strings.ContainsAny(remote, "\\\x00") {
+	if !validPath(remote) || remote == "/" {
 		return errors.New("夸克上传路径无效")
 	}
 	f, err := os.Open(local)
@@ -58,8 +59,7 @@ func (c *Client) Upload(ctx context.Context, local, remote string, parallel int,
 		delete(c.uploads, from.ID)
 		c.mu.Unlock()
 		if s != nil && s.parent == parent && s.remote == remote && time.Now().Before(s.expires) && len(from.Parts) == s.parts(state.Size) {
-			state = *from
-			state.Parts = slices.Clone(from.Parts)
+			state = uploadSnapshot(*from)
 		} else {
 			s = nil
 		}
@@ -120,7 +120,7 @@ func (c *Client) Upload(ctx context.Context, local, remote string, parallel int,
 		}
 		s.joined = true
 	}
-	var result struct{ Data struct{ Finish *bool } }
+	var result response[struct{ Finish *bool }]
 	if err = c.api(ctx, uploadAPI+"/file/upload/finish", nil, map[string]string{"task_id": s.Task, "obj_key": s.Object}, &result); err != nil {
 		return fmt.Errorf("夸克确认上传失败：%w", err)
 	}
@@ -157,6 +157,7 @@ func (c *Client) beginUpload(ctx context.Context, remote, parent string, info os
 		"format_type": typ, "ccp_hash_update": true, "same_path_reuse": false,
 	}
 	var pre struct {
+		apiStatus
 		Data     uploadSession
 		Metadata struct {
 			Size     int64 `json:"part_size"`
@@ -173,7 +174,7 @@ func (c *Client) beginUpload(ctx context.Context, remote, parent string, info os
 	if s.Task == "" {
 		return nil, errors.New("夸克未分配上传任务")
 	}
-	var hashes struct{ Data struct{ Finish bool } }
+	var hashes response[struct{ Finish bool }]
 	if err := c.api(ctx, uploadAPI+"/file/update/hash", nil, map[string]string{"md5": md5sum, "sha1": sha1sum, "task_id": s.Task}, &hashes); err != nil {
 		return nil, fmt.Errorf("夸克校验文件失败：%w", err)
 	}
@@ -214,63 +215,46 @@ func (r *uploadReader) Read(p []byte) (int, error) {
 }
 
 func (c *Client) sendParts(ctx context.Context, f *os.File, s *uploadSession, state *baidu.UploadState, parallel int, progress func(int64, int64), note func(baidu.UploadState)) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
 	size := state.Size
 	var done int64
-	jobs := make(chan int, len(state.Parts))
 	for i, tag := range state.Parts {
 		if tag != "" {
 			done += min(s.partSize, size-int64(i)*s.partSize)
-		} else {
-			jobs <- i
 		}
 	}
-	close(jobs)
 	progress(done, size)
 	if s.workers > 0 {
 		parallel = min(parallel, s.workers)
 	}
 	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for range min(max(1, parallel), len(jobs)) {
-		wg.Go(func() {
-			for i := range jobs {
-				if ctx.Err() != nil {
-					return
-				}
-				off := int64(i) * s.partSize
-				length := min(size-off, s.partSize)
-				// OSS returns the part MD5 as its ETag. Hash the same bytes we
-				// stream so the comparison costs no additional disk reads.
-				sum := md5.New()
-				body := &uploadReader{ctx: ctx, src: io.NewSectionReader(f, off, length), report: func(data []byte) {
-					mu.Lock()
-					defer mu.Unlock()
-					if ctx.Err() != nil {
-						return
-					}
-					sum.Write(data)
-					done += int64(len(data))
-					progress(done, size)
-				}}
-				tag, err := c.oss(ctx, s, i+1, body, length, "")
-				if err != nil {
-					cancel(err)
-					return
-				}
-				mu.Lock()
-				if !strings.EqualFold(strings.Trim(tag, "\""), hex.EncodeToString(sum.Sum(nil))) {
-					mu.Unlock()
-					cancel(errors.New("夸克上传分片校验失败"))
-					return
-				}
-				state.Parts[i] = tag
-				note(uploadSnapshot(*state))
-				mu.Unlock()
+	return remote.ForEach(ctx, len(state.Parts), parallel, func(ctx context.Context, i int) error {
+		if state.Parts[i] != "" {
+			return nil
+		}
+		off := int64(i) * s.partSize
+		length := min(size-off, s.partSize)
+		// Verify the ETag without reading the file twice.
+		sum := md5.New()
+		body := &uploadReader{ctx: ctx, src: io.NewSectionReader(f, off, length), report: func(data []byte) {
+			mu.Lock()
+			defer mu.Unlock()
+			if ctx.Err() == nil {
+				sum.Write(data)
+				done += int64(len(data))
+				progress(done, size)
 			}
-		})
-	}
-	wg.Wait()
-	return context.Cause(ctx)
+		}}
+		tag, err := c.oss(ctx, s, i+1, body, length, "")
+		if err != nil {
+			return err
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !strings.EqualFold(strings.Trim(tag, "\""), hex.EncodeToString(sum.Sum(nil))) {
+			return errors.New("夸克上传分片校验失败")
+		}
+		state.Parts[i] = tag
+		note(uploadSnapshot(*state))
+		return nil
+	})
 }

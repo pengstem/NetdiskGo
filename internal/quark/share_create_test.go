@@ -1,59 +1,49 @@
 package quark
 
 import (
-	"encoding/json"
-	"io"
+	"fmt"
 	"net/http"
-	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 func TestCreatePrivateShare(t *testing.T) {
-	for days, expiry := range map[int]int{1: 2, 7: 3, 30: 4, 0: 1} {
-		c := Open(baidu.Credentials{})
-		c.ids["/A.txt"], c.ids["/B"] = "file", "folder"
-		var posts int
-		c.http.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
-			switch req.URL.Path {
-			case "/1/clouddrive/share":
-				posts++
-				var b struct {
-					FIDs            []string `json:"fid_list"`
-					Passcode, Title string
-					URLType         int `json:"url_type"`
-					Expiry          int `json:"expired_type"`
+	synctest.Test(t, func(t *testing.T) {
+		for days, expiry := range map[int]int{1: 2, 7: 3, 30: 4, 0: 1} {
+			c := Open(baidu.Credentials{})
+			c.ids["/A.txt"], c.ids["/B"] = "file", "folder"
+			var posts int
+			c.http.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+				switch req.URL.Path {
+				case "/1/clouddrive/share":
+					posts++
+					expectPayload(t, req, fmt.Sprintf(`{"fid_list":["file","folder"],"title":"A.txt 等 2 项","passcode":"aB42","url_type":2,"expired_type":%d}`, expiry))
+					return reply(200, `{"data":{"task_id":"job"}}`)
+				case "/1/clouddrive/task":
+					q := req.URL.Query()
+					if q.Get("task_id") != "job" {
+						t.Fatal("missing task")
+					}
+					if days == 7 && q.Get("retry_index") == "0" {
+						return reply(200, `{"data":{"status":1}}`)
+					}
+					return reply(200, `{"data":{"status":2,"share_id":"opaque-id"}}`)
+				case "/1/clouddrive/share/password":
+					expectPayload(t, req, `{"share_id":"opaque-id"}`)
+					return reply(200, `{"data":{"url_type":2,"passcode":"aB42","share_url":"https://pan.quark.cn/s/abc?pwd=aB42"}}`)
 				}
-				if err := json.NewDecoder(req.Body).Decode(&b); err != nil || req.Method != "POST" || !slices.Equal(b.FIDs, []string{"file", "folder"}) || b.Title != "A.txt 等 2 项" || b.Passcode != "aB42" || b.Expiry != expiry || b.URLType != 2 {
-					t.Fatalf("bad share creation payload: %+v %v", b, err)
-				}
-				return reply(200, `{"data":{"task_id":"job"}}`)
-			case "/1/clouddrive/task":
-				q := req.URL.Query()
-				if q.Get("task_id") != "job" {
-					t.Fatal("missing task")
-				}
-				if days == 7 && q.Get("retry_index") == "0" {
-					return reply(200, `{"data":{"status":1}}`)
-				}
-				return reply(200, `{"data":{"status":2,"share_id":"opaque-id"}}`)
-			case "/1/clouddrive/share/password":
-				body, _ := io.ReadAll(req.Body)
-				if string(body) != `{"share_id":"opaque-id"}` {
-					t.Fatal("wrong id")
-				}
-				return reply(200, `{"data":{"url_type":2,"passcode":"aB42","share_url":"https://pan.quark.cn/s/abc?pwd=aB42"}}`)
+				t.Fatalf("unexpected request path %q", req.URL.Path)
+				return nil, nil
+			})
+			link, err := c.CreateShare(t.Context(), []string{"/A.txt", "/B"}, "aB42", days)
+			if err != nil || link != "https://pan.quark.cn/s/abc" || posts != 1 {
+				t.Fatal(link, err, posts)
 			}
-			t.Fatalf("unexpected request path %q", req.URL.Path)
-			return nil, nil
-		})
-		link, err := c.CreateShare(t.Context(), []string{"/A.txt", "/B"}, "aB42", days)
-		if err != nil || link != "https://pan.quark.cn/s/abc" || posts != 1 {
-			t.Fatal(link, err, posts)
 		}
-	}
+	})
 }
 
 func TestShareMissingConfirmation(t *testing.T) {
@@ -94,17 +84,11 @@ func TestManageOwnShares(t *testing.T) {
 			}
 			return reply(200, `{"metadata":{"_total":2},"data":{"list":[{"share_id":"id2","pwd_id":"xyz","first_file":{"file_name":"文件夹"},"expired_type":3,"expired_at":42000}]}}`)
 		case "/1/clouddrive/share/password":
-			body, _ := io.ReadAll(req.Body)
-			if string(body) != `{"share_id":"id1"}` {
-				t.Fatal("wrong ID")
-			}
+			expectPayload(t, req, `{"share_id":"id1"}`)
 			return reply(200, `{"data":{"url_type":2,"passcode":"1234"}}`)
 		case "/1/clouddrive/share/delete":
 			deletes++
-			body, _ := io.ReadAll(req.Body)
-			if req.Method != "POST" || string(body) != `{"share_ids":["id1","id2"]}` {
-				t.Fatal("incorrect deletion payload")
-			}
+			expectPayload(t, req, `{"share_ids":["id1","id2"]}`)
 			if deletes == 1 {
 				return reply(200, `{"code":500}`)
 			}

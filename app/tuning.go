@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/NetdiskGo/internal/remote"
 	"github.com/pengstem/NetdiskGo/internal/tune"
 )
 
@@ -493,12 +492,4 @@ func (a *App) tuneColumns(t *ui.Theme, p *palette, bars []tuneBar, card int, at 
 			}
 		})
 	})
-}
-
-// useStreaming lets previews and players follow the transfer settings.
-func (a *App) useStreaming(cfg tune.Config) {
-	remote.Parallel = min(max(cfg.Ahead, 2), 8)
-	if a.stream != nil {
-		a.stream.Ahead = min(max(cfg.Ahead, 2), 8)
-	}
 }

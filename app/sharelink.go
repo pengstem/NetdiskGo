@@ -115,12 +115,12 @@ func (a *App) openShare(link, pwd string) {
 	l.dir, l.dirs, l.reading, l.dirErr, l.chosen = "", map[string][]baidu.File{}, map[string]bool{}, map[string]string{}, ui.NewSet[int64]()
 	c := a.sess.client
 	go func() {
-		s, err := openFor(context.Background(), c, link, pwd)
+		s, openErr := openFor(context.Background(), c, link, pwd)
 		a.updateFor(c, func() {
 			if l.key != key {
 				return
 			}
-			l.opening, l.shared, l.err = false, s, err
+			l.opening, l.shared, l.err = false, s, openErr
 			if s != nil {
 				l.dirs[""] = s.Files
 			}
@@ -596,7 +596,7 @@ func (a *App) saveShared() {
 			a.settings.save()
 		}
 	}
-	a.runOperation(func(ctx context.Context) error {
+	a.run(func(ctx context.Context, _ diskClient) error {
 		return s.save(ctx, ids, dest)
 	}, []string{dest}, "", func() {
 		a.pendingToasts = append(a.pendingToasts, ui.Toast{

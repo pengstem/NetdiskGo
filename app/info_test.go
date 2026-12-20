@@ -21,9 +21,7 @@ func TestInfo(t *testing.T) {
 		t.Errorf("texts %q", tt.Texts())
 	}
 	save(t, tt, "info-folder")
-	if err := tt.Click("完成"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "完成")
 	tt.Advance(time.Second)
 
 	l := a.listings["/"]
@@ -34,7 +32,7 @@ func TestInfo(t *testing.T) {
 			break
 		}
 	}
-	tt.Click(name)
+	mustClick(t, tt, name)
 	tt.Key(ui.Cmd, ui.KeyI)
 	waitFor(t, tt, "修改时间")
 	if !tt.HasText("字节") && !tt.HasText("字节）") {

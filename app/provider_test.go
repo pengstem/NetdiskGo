@@ -18,17 +18,13 @@ func TestProviderPicker(t *testing.T) {
 	a.accounts = []savedAccount{{UK: 42, Name: "小明"}, {Credentials: baidu.Credentials{Provider: quark.Provider}, UK: -42, Name: "小明"}}
 	tt := ui.NewTester(a.View, 780, 540)
 	tt.Advance(time.Second)
-	if err := tt.Click("夸克网盘"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "夸克网盘")
 	tt.Advance(time.Second)
 	if a.login.provider != quark.Provider || a.login.cookie != "" || !tt.HasText("粘贴 pan.quark.cn 的完整 Cookie") {
 		t.Fatal(tt.Texts())
 	}
 	save(t, tt, "quark-login")
-	if err := tt.Click("使用已保存的账号"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "使用已保存的账号")
 	tt.Advance(time.Second)
 	if !tt.HasText("百度网盘") || !tt.HasText("夸克网盘") {
 		t.Fatal(tt.Texts())
@@ -80,9 +76,7 @@ func TestQuarkFileActions(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	save(t, tt, "quark-files")
-	if err := tt.Click("账户"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "账户")
 	waitFor(t, tt, "夸克")
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(time.Second)
@@ -97,7 +91,6 @@ func TestQuarkFileActions(t *testing.T) {
 
 func TestSwitchBetweenProviders(t *testing.T) {
 	a, tt, srv := signedIn(t)
-	defer a.onSignedOut()
 	old := a.sess.client
 	a.query = "上一个账号"
 	a.leaveAccount(false)
@@ -139,9 +132,7 @@ func TestAutoSelfChoice(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	save(t, tt, "auto-self")
-	if err := tt.Click("启用自动快传"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "启用自动快传")
 	tt.Advance(time.Second)
 	a.chooseFast(next)
 	if len(choices) != 2 || !choices[0] || !choices[1] || a.dlg.open {
@@ -157,9 +148,7 @@ func TestAutoSelfChoice(t *testing.T) {
 	a.sess.user.UK = -41
 	a.chooseFast(next)
 	tt.Advance(time.Second)
-	if err := tt.Click("使用普通通道"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "使用普通通道")
 	tt.Advance(time.Second)
 	a.chooseFast(next)
 	if len(choices) != 4 || choices[2] || choices[3] || a.dlg.open {

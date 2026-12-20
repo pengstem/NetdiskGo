@@ -29,8 +29,6 @@ func TestVideoCard(t *testing.T) {
 					}
 				}
 				a, tt, srv := signedIn(t)
-				defer tt.Close()
-				defer a.stream.Close()
 				srv.Add(fakepan.Node{Path: "/视频/" + name, Category: 1, Data: data})
 				a.gridView = view == "grid"
 				a.refresh()

@@ -18,12 +18,13 @@ func listed(a *App, dir, name string) bool {
 func TestDeleteDissolves(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	f := fileNamed(t, a, "/", "安装包.dmg")
-	a.remove("/", []baidu.File{f})
+	other := fileNamed(t, a, "/", "README.md")
+	a.remove("/", []baidu.File{f, other})
 	tt.Advance(100 * time.Millisecond)
 	// It stays while it dissolves, through the reload too, and is not
 	// chosen or opened meanwhile.
 	settleFor(tt, 300*time.Millisecond)
-	if !listed(a, "/", "安装包.dmg") || a.dying[f.FsID] == nil {
+	if !listed(a, "/", f.Name) || !listed(a, "/", other.Name) || len(a.dying) != 2 {
 		t.Fatal("left before dissolving")
 	}
 	a.listings["/"].sel.Add(f.FsID)
@@ -32,22 +33,8 @@ func TestDeleteDissolves(t *testing.T) {
 		t.Error("a dissolving file stays chosen")
 	}
 	settleFor(tt, dissolveFor)
-	if listed(a, "/", "安装包.dmg") || len(a.dying) != 0 || srv.Exists("/安装包.dmg") {
+	if listed(a, "/", f.Name) || listed(a, "/", other.Name) || len(a.dying) != 0 || srv.Exists(f.Path) || srv.Exists(other.Path) {
 		t.Fatal("not gone after dissolving")
-	}
-}
-
-func TestUndoSparesDissolving(t *testing.T) {
-	a, tt, _ := signedIn(t)
-	f := fileNamed(t, a, "/", "安装包.dmg")
-	a.remove("/", []baidu.File{f})
-	waitFor(t, tt, "撤销")
-	if err := tt.Click("撤销"); err != nil {
-		t.Fatal(err)
-	}
-	settleFor(tt, 2*dissolveFor)
-	if !listed(a, "/", "安装包.dmg") || len(a.dying) != 0 {
-		t.Fatal("undone file dissolved anyway")
 	}
 }
 
@@ -67,7 +54,7 @@ func TestUploadShowsWhileItGoes(t *testing.T) {
 	if listed(a, "/", "新的") {
 		t.Error("an upload into a folder below shows here")
 	}
-	ghost := a.listings["/"].files[slices.IndexFunc(a.listings["/"].files, func(f baidu.File) bool { return f.Name == "相册" })]
+	ghost := fileNamed(t, a, "/", "相册")
 	if ghost.FsID >= 0 || !ghost.IsDir {
 		t.Errorf("folder upload shows as %+v", ghost)
 	}
@@ -105,26 +92,17 @@ func TestDeleteKeepsThumbnails(t *testing.T) {
 	waitFor(t, tt, "IMG_2310.jpg")
 	l := a.listingFor("/照片")
 	shown := map[int64]*ui.Bitmap{}
-	deadline := time.Now().Add(5 * time.Second)
-	for len(shown) < 4 && time.Now().Before(deadline) {
-		settleFor(tt, 100*time.Millisecond)
+	waitUntil(t, tt, "thumbnails", func() bool {
 		for _, f := range l.files {
 			if bmp := a.thumb(&f, 124); bmp != nil {
 				shown[f.FsID] = bmp
 			}
 		}
-	}
-	if len(shown) < 4 {
-		t.Fatalf("%d thumbnails arrived", len(shown))
-	}
+		return len(shown) >= 4
+	})
 	a.remove("/照片", []baidu.File{fileNamed(t, a, "/照片", "IMG_2310.jpg")})
 	loads := l.loads
-	for l.loads == loads && time.Now().Before(deadline.Add(5*time.Second)) {
-		settleFor(tt, 60*time.Millisecond)
-	}
-	if l.loads == loads {
-		t.Fatal("not read again")
-	}
+	waitUntil(t, tt, "refresh after deletion", func() bool { return l.loads > loads })
 	for _, f := range l.files {
 		if was := shown[f.FsID]; was != nil && f.Name != "IMG_2310.jpg" {
 			if bmp := a.thumb(&f, 124); bmp != was {

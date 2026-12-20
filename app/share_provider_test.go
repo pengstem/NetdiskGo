@@ -60,9 +60,7 @@ func TestQuarkShareFlow(t *testing.T) {
 	tt.Advance(time.Second)
 	click := func(label string) {
 		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%s: %v %v", label, err, tt.Texts())
-		}
+		mustClick(t, tt, label)
 		tt.Advance(400 * time.Millisecond)
 	}
 	tt.SetClipboard("https://pan.baidu.com/s/1demo")

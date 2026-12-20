@@ -16,18 +16,16 @@ func (c *Client) Video(ctx context.Context, p, requested string) (remote.Renditi
 	if err != nil {
 		return remote.Rendition{}, err
 	}
-	var r struct {
-		Data struct {
-			Videos []struct {
-				Available  bool `json:"accessable"`
-				Resolution string
-				Info       struct {
-					URL, Format string
-					Size        int64
-				} `json:"video_info"`
-			} `json:"video_list"`
-		}
-	}
+	var r response[struct {
+		Videos []struct {
+			Available  bool `json:"accessable"`
+			Resolution string
+			Info       struct {
+				URL, Format string
+				Size        int64
+			} `json:"video_info"`
+		} `json:"video_list"`
+	}]
 	const qualities = "super,high,normal,low"
 	if err := c.api(ctx, drive+"/file/v2/play", nil, map[string]string{"fid": id, "resolutions": qualities, "supports": "fmp4"}, &r); err != nil {
 		return remote.Rendition{}, err

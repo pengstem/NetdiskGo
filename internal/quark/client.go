@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -39,6 +40,7 @@ type Client struct {
 	http         *http.Client
 	mu           sync.Mutex
 	cookies      map[string]string
+	cookieHeader string
 	changed      func()
 	ids          map[string]string
 	initialQuota *baidu.Quota
@@ -94,6 +96,14 @@ func (c *Client) merge(items []*http.Cookie) {
 			dirty = true
 		}
 	}
+	if dirty {
+		pairs := make([]string, 0, len(c.cookies))
+		for k, v := range c.cookies {
+			pairs = append(pairs, (&http.Cookie{Name: k, Value: v}).String())
+		}
+		slices.Sort(pairs)
+		c.cookieHeader = strings.Join(pairs, "; ")
+	}
 	fn := c.changed
 	c.mu.Unlock()
 	if dirty && fn != nil {
@@ -104,12 +114,7 @@ func (c *Client) merge(items []*http.Cookie) {
 func (c *Client) Credentials() baidu.Credentials {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var pairs []string
-	for k, v := range c.cookies {
-		pairs = append(pairs, (&http.Cookie{Name: k, Value: v}).String())
-	}
-	slices.Sort(pairs)
-	return baidu.Credentials{Provider: Provider, Cookies: strings.Join(pairs, "; ")}
+	return baidu.Credentials{Provider: Provider, Cookies: c.cookieHeader}
 }
 
 func (c *Client) request(ctx context.Context, endpoint string, body io.Reader) (*http.Request, error) {
@@ -158,7 +163,17 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-func (c *Client) api(ctx context.Context, endpoint string, q url.Values, payload any, out any) error {
+type apiStatus struct {
+	Code, Status json.RawMessage
+	Success      *bool
+}
+
+type response[T any] struct {
+	apiStatus
+	Data T
+}
+
+func (c *Client) api(ctx context.Context, endpoint string, q url.Values, payload any, out interface{ check(string) error }) error {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	if q == nil {
@@ -189,19 +204,26 @@ func (c *Client) api(ctx context.Context, endpoint string, q url.Values, payload
 		return err
 	}
 	defer resp.Body.Close()
-	c.merge(resp.Cookies())
+	if cookies := resp.Cookies(); len(cookies) > 0 {
+		c.merge(cookies)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return err
 	}
-	var result struct {
-		Code    json.RawMessage
-		Status  json.RawMessage
-		Success *bool
+	// Decode the envelope and its payload together. A service error takes
+	// precedence over an unexpected payload type on error responses.
+	err = json.Unmarshal(data, out)
+	if failure := out.check(endpoint); failure != nil {
+		return failure
 	}
-	if json.Unmarshal(data, &result) != nil {
+	if err != nil {
 		return errors.New("夸克响应格式错误")
 	}
+	return nil
+}
+
+func (result apiStatus) check(endpoint string) error {
 	code := strings.Trim(string(result.Code), "\"")
 	status := strings.Trim(string(result.Status), "\"")
 	if err := serviceError(endpoint, code); err != nil {
@@ -213,7 +235,7 @@ func (c *Client) api(ctx context.Context, endpoint string, q url.Values, payload
 	if (code != "" && code != "0" && code != "200" && code != "null" && code != "OK" && code != "SUCCESS") || (result.Success != nil && !*result.Success) {
 		return fmt.Errorf("夸克请求失败（%s）", cmp.Or(code, status, "未知错误"))
 	}
-	return json.Unmarshal(data, out)
+	return nil
 }
 
 func serviceError(endpoint, code string) error {
@@ -256,6 +278,7 @@ func imageURL(raw string) string {
 
 func (c *Client) User(ctx context.Context) (*baidu.User, error) {
 	var r struct {
+		apiStatus
 		profile
 		Data *profile
 	}
@@ -297,13 +320,11 @@ func (c *Client) Quota(ctx context.Context) (baidu.Quota, error) {
 }
 
 func (c *Client) member(ctx context.Context) (baidu.Quota, int, error) {
-	var r struct {
-		Data struct {
-			Type  string `json:"member_type"`
-			Total int64  `json:"total_capacity"`
-			Used  int64  `json:"use_capacity"`
-		}
-	}
+	var r response[struct {
+		Type  string `json:"member_type"`
+		Total int64  `json:"total_capacity"`
+		Used  int64  `json:"use_capacity"`
+	}]
 	err := c.api(ctx, drive+"/member", url.Values{"fetch_identity": {"true"}, "fetch_subscribe": {"true"}}, nil, &r)
 	level := -1
 	if err == nil {
@@ -332,32 +353,56 @@ type entry struct {
 }
 
 func (e entry) file(dir string) (baidu.File, error) {
-	if e.FID == "" || e.Name == "" || e.Name == "." || e.Name == ".." || strings.ContainsAny(e.Name, "/\\\x00") {
+	if e.FID == "" || !validName(e.Name) {
 		return baidu.File{}, errors.New("夸克文件名或标识无效")
 	}
 	isDir := string(e.Dir) == "true" || string(e.Dir) == "1" || (e.Type != nil && *e.Type == 0)
-	return baidu.File{FsID: key(e.FID), Name: e.Name, Path: path.Join(dir, e.Name), IsDir: isDir, Size: e.Size, Ctime: e.Created / 1000, Mtime: e.Updated / 1000, MD5: e.MD5, Thumb: imageURL(e.Thumb), ThumbSmall: imageURL(e.Thumb)}, nil
+	thumb := imageURL(e.Thumb)
+	return baidu.File{FsID: key(e.FID), Name: e.Name, Path: path.Join(dir, e.Name), IsDir: isDir, Size: e.Size, Ctime: e.Created / 1000, Mtime: e.Updated / 1000, MD5: e.MD5, Thumb: thumb, ThumbSmall: thumb}, nil
+}
+
+func (c *Client) cachedID(p string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ids[p]
 }
 
 func (c *Client) resolve(ctx context.Context, p string) (string, error) {
-	c.mu.Lock()
-	id := c.ids[p]
-	c.mu.Unlock()
-	if id != "" {
+	if id := c.cachedID(p); id != "" {
 		return id, nil
 	}
-	if !path.IsAbs(p) || path.Clean(p) != p {
+	if !validPath(p) {
 		return "", errors.New("无效的网盘路径")
 	}
 	if _, err := c.List(ctx, path.Dir(p), baidu.Order{}); err != nil {
 		return "", err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if id = c.ids[p]; id == "" {
+	id := c.cachedID(p)
+	if id == "" {
 		return "", errors.New("夸克文件不存在，请刷新目录")
 	}
 	return id, nil
+}
+
+type pagination struct {
+	apiStatus
+	Metadata struct {
+		Total int `json:"_total"`
+	}
+}
+
+type listPage[T any] struct {
+	pagination
+	Data struct{ List []T }
+}
+
+func pageQuery(page, size int) url.Values {
+	return url.Values{"_page": {strconv.Itoa(page)}, "_size": {strconv.Itoa(size)}, "_fetch_total": {"1"}}
+}
+
+// Quark sometimes omits the total. In that case a short page ends the list.
+func (p pagination) done(seen, count, size int) bool {
+	return p.Metadata.Total > 0 && seen >= p.Metadata.Total || p.Metadata.Total == 0 && count < size
 }
 
 func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.File, error) {
@@ -367,21 +412,22 @@ func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.F
 	}
 	const size = 100
 	var files []baidu.File
-	ids := map[string]string{}
+	var ids map[string]string
 	for page := 1; ; page++ {
-		var r struct {
-			Data     struct{ List []entry }
-			Metadata struct {
-				Total int `json:"_total"`
-			}
-		}
-		q := url.Values{"pdir_fid": {parent}, "_page": {strconv.Itoa(page)}, "_size": {strconv.Itoa(size)}, "_fetch_total": {"1"}, "_sort": {"file_type:asc,updated_at:desc"}}
+		var r listPage[entry]
+		q := pageQuery(page, size)
+		q.Set("pdir_fid", parent)
+		q.Set("_sort", "file_type:asc,updated_at:desc")
 		if err := c.api(ctx, drive+"/file/sort", q, nil, &r); err != nil {
 			return nil, err
 		}
 		if r.Data.List == nil {
 			return nil, errors.New("夸克未返回文件列表")
 		}
+		if page == 1 {
+			ids = make(map[string]string, len(r.Data.List))
+		}
+		files = slices.Grow(files, len(r.Data.List))
 		before := len(files)
 		for _, e := range r.Data.List {
 			f, err := e.file(dir)
@@ -394,7 +440,7 @@ func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.F
 			ids[f.Path] = e.FID
 			files = append(files, f)
 		}
-		if len(r.Data.List) == 0 || (r.Metadata.Total > 0 && len(files) >= r.Metadata.Total) || (r.Metadata.Total == 0 && len(r.Data.List) < size) {
+		if len(r.Data.List) == 0 || r.done(len(files), len(r.Data.List), size) {
 			break
 		}
 		if before == len(files) {
@@ -402,19 +448,19 @@ func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.F
 		}
 	}
 	c.mu.Lock()
-	for p, id := range c.ids {
-		if p != "/" && path.Dir(p) == dir && ids[p] != id {
-			delete(c.ids, p)
-			for sub := range c.ids {
-				if strings.HasPrefix(sub, p+"/") {
-					delete(c.ids, sub)
-				}
+	// Invalidate each cached path by its direct child under dir. A single
+	// pass handles removed folders and replacements with the same name.
+	prefix := strings.TrimSuffix(dir, "/") + "/"
+	for p := range c.ids {
+		if tail, ok := strings.CutPrefix(p, prefix); ok && tail != "" {
+			name, _, _ := strings.Cut(tail, "/")
+			child := p[:len(prefix)+len(name)]
+			if id := ids[child]; id == "" || id != c.ids[child] {
+				delete(c.ids, p)
 			}
 		}
 	}
-	for p, id := range ids {
-		c.ids[p] = id
-	}
+	maps.Copy(c.ids, ids)
 	c.mu.Unlock()
 	return files, nil
 }
@@ -436,7 +482,7 @@ func (c *Client) fileURL(ctx context.Context, id, token string) (string, error) 
 	type link struct {
 		URL string `json:"download_url"`
 	}
-	var r struct{ Data json.RawMessage }
+	var r response[json.RawMessage]
 	if err := c.api(ctx, drive+"/file/download", nil, body, &r); err != nil {
 		return "", err
 	}

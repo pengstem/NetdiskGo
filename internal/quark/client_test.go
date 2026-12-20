@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/remote"
@@ -59,6 +60,8 @@ func TestAccountAndCookieRotation(t *testing.T) {
 
 func TestNestedPreviewRefresh(t *testing.T) {
 	c := Open(baidu.Credentials{Provider: Provider, Cookies: "__puus=test"})
+	c.ids["/文件"], c.ids["/文件/子目录/旧文件"] = "replaced", "stale"
+	c.ids["/文"], c.ids["/文/旧文件"] = "removed", "stale"
 	downloads := 0
 	c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		q := r.URL.Query()
@@ -99,6 +102,9 @@ func TestNestedPreviewRefresh(t *testing.T) {
 	if err != nil || string(b) != "demo" || downloads != 2 {
 		t.Fatalf("preview: %v %q", err, b)
 	}
+	if c.ids["/文件"] != "other" || c.ids["/文档"] != "opaque" || c.ids["/文件/子目录/旧文件"] != "" || c.ids["/文/旧文件"] != "" {
+		t.Fatal("stale cache", c.ids)
+	}
 	files, more, err := c.Search(t.Context(), "/文档", "test")
 	if err != nil || more || len(files) != 1 || files[0].FsID <= 0 || files[0].Mtime != 4 || files[0].Path != "/文档/Test.txt" {
 		t.Fatalf("search: %v %v", files, err)
@@ -106,37 +112,39 @@ func TestNestedPreviewRefresh(t *testing.T) {
 }
 
 func TestQRExchange(t *testing.T) {
-	c := Open(baidu.Credentials{})
-	c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		switch r.URL.Path {
-		case "/cas/ajax/getTokenForQrcodeLogin":
-			return reply(200, `{"status":2000000,"data":{"members":{"token":"scan"}}}`)
-		case "/cas/ajax/getServiceTicketByQrcodeToken":
-			if r.URL.Query().Get("token") != "scan" {
-				t.Error("missing token")
+	synctest.Test(t, func(t *testing.T) {
+		c := Open(baidu.Credentials{})
+		c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/cas/ajax/getTokenForQrcodeLogin":
+				return reply(200, `{"status":2000000,"data":{"members":{"token":"scan"}}}`)
+			case "/cas/ajax/getServiceTicketByQrcodeToken":
+				if r.URL.Query().Get("token") != "scan" {
+					t.Error("missing token")
+				}
+				return reply(200, `{"status":2000000,"data":{"members":{"service_ticket":"ticket"}}}`)
+			case "/desktop/account/login":
+				if r.URL.Query().Get("st") != "ticket" {
+					t.Error("missing ticket")
+				}
+				resp, _ := reply(200, `{"code":"OK","success":true}`)
+				resp.Header.Set("Set-Cookie", "__puus=login; Secure")
+				return resp, nil
 			}
-			return reply(200, `{"status":2000000,"data":{"members":{"service_ticket":"ticket"}}}`)
-		case "/desktop/account/login":
-			if r.URL.Query().Get("st") != "ticket" {
-				t.Error("missing ticket")
-			}
-			resp, _ := reply(200, `{"code":"OK","success":true}`)
-			resp.Header.Set("Set-Cookie", "__puus=login; Secure")
-			return resp, nil
+			return reply(404, "")
+		})
+		q, err := startQR(t.Context(), c)
+		if err != nil || len(q.Image) == 0 {
+			t.Fatal(err)
 		}
-		return reply(404, "")
+		if st, err := q.Poll(t.Context()); err != nil || st != baidu.QRConfirmed {
+			t.Fatal(st, err)
+		}
+		cr, err := q.Finish(t.Context())
+		if err != nil || cr.Provider != Provider || cr.Cookies != "__puus=login" {
+			t.Fatal("exchange failed", err)
+		}
 	})
-	q, err := startQR(t.Context(), c)
-	if err != nil || len(q.Image) == 0 {
-		t.Fatal(err)
-	}
-	if st, err := q.Poll(t.Context()); err != nil || st != baidu.QRConfirmed {
-		t.Fatal(st, err)
-	}
-	cr, err := q.Finish(t.Context())
-	if err != nil || cr.Provider != Provider || cr.Cookies != "__puus=login" {
-		t.Fatal("exchange failed", err)
-	}
 }
 
 func TestPlaylistSelection(t *testing.T) {

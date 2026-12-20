@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,8 +24,7 @@ import (
 
 // Netdisk is what transfers need of the netdisk; baidu.Client is one.
 type Netdisk interface {
-	DownloadURL(ctx context.Context, path string) (string, error)
-	Fetch(ctx context.Context, url string, off, n int64) (*http.Response, error)
+	remote.Source
 	List(ctx context.Context, dir string, o baidu.Order) ([]baidu.File, error)
 	Upload(ctx context.Context, local, remote string, parallel int, progress func(done, total int64), from *baidu.UploadState, note func(baidu.UploadState)) error
 }
@@ -88,7 +86,7 @@ type Manager struct {
 	statePath string
 
 	// Threads is connections per download, Upload per upload, Parallel
-	// tasks at once.
+	// tasks at once. Use Configure to change them while transfers run.
 	Threads, Upload, Parallel int
 	// Block is the bytes a download request asks for; downloads resumed
 	// keep the size they began with.
@@ -109,10 +107,17 @@ type Manager struct {
 	stop    chan struct{}
 	reading atomic.Int32 // folders being listed to download
 
-	noteMu      sync.Mutex
-	notePending bool // OnChange is due
+	notePending atomic.Bool // OnChange is due
 
 	down, up limiter
+}
+
+// Configure applies new queue settings. Running tasks keep their own
+// connection count and block size until they stop.
+func (m *Manager) Configure(threads, parallel, upload int, block int64) {
+	m.mu.Lock()
+	m.Threads, m.Parallel, m.Upload, m.Block = threads, parallel, upload, block
+	m.mu.Unlock()
 }
 
 // SetLimits caps the speed of all downloads together and of all uploads
@@ -146,7 +151,7 @@ func retryable(err error) bool {
 // New makes a manager, loading the tasks saved at statePath ("" keeps
 // none). Tasks that ran when the app quit wait, paused.
 func New(nd Netdisk, expired func(error) bool, statePath string) *Manager {
-	m := &Manager{nd: nd, expired: expired, statePath: statePath, Threads: 4, Upload: 4, Parallel: 2, Block: defaultBlock, stop: make(chan struct{})}
+	m := &Manager{nd: nd, expired: expired, statePath: statePath, tasks: []*Task{}, Threads: 4, Upload: 4, Parallel: 2, Block: defaultBlock, stop: make(chan struct{})}
 	if statePath != "" {
 		if data, err := os.ReadFile(statePath); err == nil {
 			json.Unmarshal(data, &m.tasks)
@@ -176,8 +181,10 @@ func (m *Manager) Tasks() []Task {
 }
 
 func (t *Task) snapshot() Task {
-	return Task{Self: t.Self, ID: t.ID, Kind: t.Kind, Name: t.Name, Remote: t.Remote, Local: t.Local, Size: t.Size,
-		Done: t.done.Load(), State: t.State, Err: t.Err, Created: t.Created, Finished: t.Finished, MD5: t.MD5, Verifying: t.Verifying, Resume: t.Resume, Retries: t.Retries, RetryAt: t.RetryAt, Speed: t.Speed}
+	snap := *t
+	snap.Done = t.done.Load()
+	snap.done, snap.cancel = nil, nil
+	return snap
 }
 
 // changeEvery is how often OnChange is called at most: changes coming
@@ -185,19 +192,11 @@ func (t *Task) snapshot() Task {
 const changeEvery = 50 * time.Millisecond
 
 func (m *Manager) changed() {
-	if m.OnChange == nil {
+	if m.OnChange == nil || m.notePending.Swap(true) {
 		return
 	}
-	m.noteMu.Lock()
-	defer m.noteMu.Unlock()
-	if m.notePending {
-		return
-	}
-	m.notePending = true
 	time.AfterFunc(changeEvery, func() {
-		m.noteMu.Lock()
-		m.notePending = false
-		m.noteMu.Unlock()
+		m.notePending.Store(false)
 		m.OnChange() // reads the tasks as they are now
 	})
 }
@@ -207,11 +206,10 @@ func (m *Manager) save() {
 	if m.statePath == "" {
 		return
 	}
-	snap := make([]Task, len(m.tasks))
-	for i, t := range m.tasks {
-		snap[i] = t.snapshot()
+	for _, t := range m.tasks {
+		t.Done = t.done.Load()
 	}
-	data, err := json.Marshal(snap)
+	data, err := json.Marshal(m.tasks)
 	if err != nil {
 		return
 	}
@@ -454,13 +452,13 @@ func (m *Manager) run(ctx context.Context, t *Task) {
 		err = m.download(ctx, t)
 	case Upload:
 		m.mu.Lock()
-		from := t.Resume
+		from, parallel := t.Resume, m.Upload
 		m.mu.Unlock()
 		var (
 			pmu  sync.Mutex
 			sent int64 = -1
 		)
-		err = m.nd.Upload(ctx, t.Local, t.Remote, m.Upload, func(done, total int64) {
+		err = m.nd.Upload(ctx, t.Local, t.Remote, parallel, func(done, total int64) {
 			t.done.Store(done)
 			// The upload reads on as this returns: holding it back
 			// holds the upload to the limit.
@@ -515,47 +513,58 @@ func (m *Manager) run(ctx context.Context, t *Task) {
 	m.schedule()
 }
 
-func (m *Manager) find(id int64) *Task {
+// Pause stops a task, keeping what it has done.
+func (m *Manager) Pause(id int64) { m.setPaused(&id, true) }
+
+// Resume queues a paused or failed task again.
+func (m *Manager) Resume(id int64) { m.setPaused(&id, false) }
+
+func (m *Manager) PauseAll()  { m.setPaused(nil, true) }
+func (m *Manager) ResumeAll() { m.setPaused(nil, false) }
+
+// A nil id changes the entire queue in one pass, without scheduling
+// another queued task halfway through a pause.
+func (m *Manager) setPaused(id *int64, pause bool) {
+	m.mu.Lock()
+	changed := false
 	for _, t := range m.tasks {
-		if t.ID == id {
-			return t
+		if id != nil && t.ID != *id {
+			continue
+		}
+		switch {
+		case pause && (t.State == Running || t.State == Queued):
+			t.State = Paused
+			if t.cancel != nil {
+				t.cancel()
+			}
+		case !pause && (t.State == Paused || t.State == Failed):
+			t.State, t.Err, t.Retries, t.RetryAt = Queued, "", 0, time.Time{}
+		default:
+			continue
+		}
+		changed = true
+		if id != nil {
+			break
 		}
 	}
-	return nil
-}
-
-// Pause stops a task, keeping what it has done.
-func (m *Manager) Pause(id int64) {
-	m.mu.Lock()
-	if t := m.find(id); t != nil && (t.State == Running || t.State == Queued) {
-		t.State = Paused
-		if t.cancel != nil {
-			t.cancel()
-		}
+	if changed && pause {
 		m.save()
 	}
 	m.mu.Unlock()
-	m.schedule()
-}
-
-// Resume queues a paused or failed task again.
-func (m *Manager) Resume(id int64) {
-	m.mu.Lock()
-	if t := m.find(id); t != nil && (t.State == Paused || t.State == Failed) {
-		t.State, t.Err, t.Retries, t.RetryAt = Queued, "", 0, time.Time{}
+	if changed {
+		m.schedule()
 	}
-	m.mu.Unlock()
-	m.schedule()
 }
 
 // Remove forgets a task, stopping it and deleting a download's part.
 func (m *Manager) Remove(id int64) {
 	m.mu.Lock()
-	t := m.find(id)
-	if t == nil {
+	i := slices.IndexFunc(m.tasks, func(t *Task) bool { return t.ID == id })
+	if i < 0 {
 		m.mu.Unlock()
 		return
 	}
+	t := m.tasks[i]
 	if t.cancel != nil {
 		t.cancel()
 	}
@@ -567,28 +576,10 @@ func (m *Manager) Remove(id int64) {
 			os.Remove(part + metaExt)
 		}()
 	}
-	m.tasks = slices.DeleteFunc(m.tasks, func(x *Task) bool { return x == t })
+	m.tasks = slices.Delete(m.tasks, i, i+1)
 	m.save()
 	m.mu.Unlock()
 	m.schedule()
-}
-
-// PauseAll pauses every task waiting or running; ResumeAll queues every
-// task paused or failed.
-func (m *Manager) PauseAll() {
-	for _, t := range m.Tasks() {
-		if t.State == Running || t.State == Queued {
-			m.Pause(t.ID)
-		}
-	}
-}
-
-func (m *Manager) ResumeAll() {
-	for _, t := range m.Tasks() {
-		if t.State == Paused || t.State == Failed {
-			m.Resume(t.ID)
-		}
-	}
 }
 
 // Hold stops the tasks running and starts none until Unhold, for while

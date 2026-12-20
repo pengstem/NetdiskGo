@@ -71,6 +71,7 @@ func (c *Client) DownloadURLs(ctx context.Context, path string) ([]string, error
 // fakeURLs asks a pretend netdisk for its links to the file.
 func (c *Client) fakeURLs(ctx context.Context, path string) ([]string, error) {
 	var res struct {
+		panError
 		URLs []struct {
 			URL string `json:"url"`
 		} `json:"urls"`

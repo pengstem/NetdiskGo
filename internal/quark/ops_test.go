@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"net/http"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 func expectPayload(t *testing.T, r *http.Request, want string) {

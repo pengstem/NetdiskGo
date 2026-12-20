@@ -65,9 +65,7 @@ func TestQuarkOutgoingShare(t *testing.T) {
 	tt.Advance(time.Second)
 	click := func(text string) {
 		t.Helper()
-		if err := tt.Click(text); err != nil {
-			t.Fatalf("click %q: %v %v", text, err, tt.Texts())
-		}
+		mustClick(t, tt, text)
 		tt.Advance(400 * time.Millisecond)
 	}
 	a.share([]baidu.File{fileNamed(t, a, "/", "云渡.txt")})

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"net/url"
 	"path"
 	"strconv"
 	"time"
@@ -48,37 +47,37 @@ func (c *Client) CreateShare(ctx context.Context, paths []string, pwd string, da
 	if !ok || len(paths) == 0 || !validCode.MatchString(pwd) {
 		return "", errors.New("请选择要分享的文件、有效期和 4 位字母或数字提取码")
 	}
-	var fids []string
-	for _, p := range paths {
-		if p == "/" {
-			return "", errors.New("无法分享网盘根目录")
-		}
-		id, err := c.resolve(ctx, p)
-		if err != nil {
-			return "", err
-		}
-		fids = append(fids, id)
+	fids, err := c.fileIDs(ctx, paths)
+	if err != nil {
+		return "", err
 	}
 	title := path.Base(paths[0])
 	if len(paths) > 1 {
 		title += " 等 " + strconv.Itoa(len(paths)) + " 项"
 	}
 	body := map[string]any{"fid_list": fids, "title": title, "expired_type": expiry, "url_type": 2, "passcode": pwd}
-	var r struct {
-		Data struct {
-			Task string `json:"task_id"`
-			ID   string `json:"share_id"`
-		}
-	}
+	var r response[operationResult]
 	if err := c.api(ctx, drive+"/share", nil, body, &r); err != nil {
 		return "", err
 	}
-	id := r.Data.ID
+	id := r.Data.ShareID
 	if id == "" {
-		var err error
-		id, err = c.waitShare(ctx, r.Data.Task)
-		if err != nil {
-			return "", err
+		if r.Data.Task == "" {
+			return "", errors.New("夸克未返回分享任务，请先检查「我的分享」")
+		}
+		result, err := c.waitTask(ctx, r.Data.Task, time.Minute)
+		switch err {
+		case nil:
+			id = result.ShareID
+		case errTaskFailed:
+			return "", errors.New("夸克未能创建分享，请检查所选文件和分享权限")
+		case context.DeadlineExceeded, context.Canceled:
+			return "", errors.New("分享仍在处理中，请稍后刷新「我的分享」")
+		default:
+			return "", errors.New("分享任务已提交，请稍后刷新「我的分享」确认结果")
+		}
+		if id == "" {
+			return "", errors.New("夸克未返回分享编号，请检查「我的分享」")
 		}
 	}
 	s, err := c.shareInfo(ctx, id)
@@ -92,44 +91,8 @@ func (c *Client) CreateShare(ctx context.Context, paths []string, pwd string, da
 	return link, nil
 }
 
-// Poll only the task. Repeating the initial POST could create another link.
-func (c *Client) waitShare(ctx context.Context, task string) (string, error) {
-	if task == "" {
-		return "", errors.New("夸克未返回分享任务，请先检查「我的分享」")
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	for retry := 0; ; retry++ {
-		var r struct {
-			Data struct {
-				Status *int
-				ID     string `json:"share_id"`
-			}
-		}
-		q := url.Values{"task_id": {task}, "retry_index": {strconv.Itoa(retry)}}
-		if err := c.api(ctx, drive+"/task", q, nil, &r); err != nil || r.Data.Status == nil {
-			return "", errors.New("分享任务已提交，请稍后刷新「我的分享」确认结果")
-		}
-		switch *r.Data.Status {
-		case 2:
-			if r.Data.ID == "" {
-				return "", errors.New("夸克未返回分享编号，请检查「我的分享」")
-			}
-			return r.Data.ID, nil
-		case 0, 1:
-			select {
-			case <-ctx.Done():
-				return "", errors.New("分享仍在处理中，请稍后刷新「我的分享」")
-			case <-time.After(min(300*time.Millisecond*time.Duration(1+retry), 2*time.Second)):
-			}
-		default:
-			return "", errors.New("夸克未能创建分享，请检查所选文件和分享权限")
-		}
-	}
-}
-
 func (c *Client) shareInfo(ctx context.Context, id string) (ownShare, error) {
-	var r struct{ Data ownShare }
+	var r response[ownShare]
 	if err := c.api(ctx, drive+"/share/password", nil, map[string]string{"share_id": id}, &r); err != nil {
 		return ownShare{}, err
 	}
@@ -144,13 +107,10 @@ func (c *Client) Shares(ctx context.Context) ([]baidu.Share, error) {
 	var shares []baidu.Share
 	ids := map[int64]string{}
 	for page := 1; ; page++ {
-		q := url.Values{"_page": {strconv.Itoa(page)}, "_size": {strconv.Itoa(size)}, "_fetch_total": {"1"}, "_order_field": {"created_at"}, "_order_type": {"desc"}}
-		var r struct {
-			Data     struct{ List []ownShare }
-			Metadata struct {
-				Total int `json:"_total"`
-			}
-		}
+		q := pageQuery(page, size)
+		q.Set("_order_field", "created_at")
+		q.Set("_order_type", "desc")
+		var r listPage[ownShare]
 		if err := c.api(ctx, drive+"/share/mypage/detail", q, nil, &r); err != nil {
 			return nil, err
 		}
@@ -184,7 +144,7 @@ func (c *Client) Shares(ctx context.Context) ([]baidu.Share, error) {
 			}
 			shares = append(shares, item)
 		}
-		if (r.Metadata.Total > 0 && len(shares) >= r.Metadata.Total) || (r.Metadata.Total == 0 && len(r.Data.List) < size) {
+		if r.done(len(shares), len(r.Data.List), size) {
 			break
 		}
 		if len(shares) == before {
@@ -237,7 +197,7 @@ func (c *Client) CancelShares(ctx context.Context, keys []int64) error {
 		}
 		ids = append(ids, id)
 	}
-	if err := c.api(ctx, drive+"/share/delete", nil, map[string][]string{"share_ids": ids}, &struct{}{}); err != nil {
+	if err := c.api(ctx, drive+"/share/delete", nil, map[string][]string{"share_ids": ids}, &apiStatus{}); err != nil {
 		return err
 	}
 	c.mu.Lock()

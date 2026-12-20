@@ -16,15 +16,13 @@ func TestShareFlow(t *testing.T) {
 	a.share([]baidu.File{fileNamed(t, a, "/", "README.md")})
 	tt.Advance(400 * time.Millisecond)
 	save(t, tt, "dialog-share")
-	if err := tt.Click("创建链接"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "创建链接")
 	settle(tt)
 	if !a.shareForm.created {
 		t.Fatalf("not created: %q", a.dlg.err)
 	}
 	save(t, tt, "dialog-share-made")
-	tt.Click("复制链接和提取码")
+	mustClick(t, tt, "复制链接和提取码")
 	tt.Advance(100 * time.Millisecond)
 	if clip := tt.Clipboard(); !strings.Contains(clip, "提取码: "+a.shareForm.pwd) {
 		t.Errorf("clipboard %q", clip)
@@ -35,15 +33,13 @@ func TestShareFlow(t *testing.T) {
 	save(t, tt, "shares")
 
 	// Save someone's link, typed in.
-	tt.Click("转存链接")
+	mustClick(t, tt, "转存链接")
 	tt.Advance(400 * time.Millisecond)
 	tt.Type("链接: https://pan.baidu.com/s/1demo 提取码: abcd")
 	waitFor(t, tt, "旅行的猫 的分享")
 	tt.Advance(600 * time.Millisecond)
 	save(t, tt, "dialog-savelink")
-	if err := tt.Click("全部保存"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "全部保存")
 	settle(tt)
 	if !srv.Exists("/分享的旅行照片/shared-2.png") || !srv.Exists("/旅行清单.txt") {
 		t.Errorf("not saved: %q", a.dlg.err)
@@ -72,7 +68,7 @@ func TestShareFromClipboard(t *testing.T) {
 	if !tt.HasText("来自剪贴板") || !tt.HasText("永久有效") {
 		t.Errorf("header: %q", tt.Texts())
 	}
-	tt.Click("取消")
+	mustClick(t, tt, "取消")
 	settle(tt)
 
 	// The same link again is not opened again; one with its password is.
@@ -91,22 +87,14 @@ func TestShareFromClipboard(t *testing.T) {
 	save(t, tt, "share-clip")
 
 	// Into the folder, choose two pictures, save them.
-	if err := tt.Click("分享的旅行照片"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "分享的旅行照片")
 	waitFor(t, tt, "海边日落.mp4")
 	tt.Advance(500 * time.Millisecond)
-	if err := tt.Click("选择「shared-1.png」"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("shared-3.png"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "选择「shared-1.png」")
+	mustClick(t, tt, "shared-3.png")
 	tt.Advance(800 * time.Millisecond)
 	save(t, tt, "share-clip-folder")
-	if err := tt.Click("保存所选 2 项"); err != nil {
-		t.Fatalf("%v; texts %q", err, tt.Texts())
-	}
+	mustClick(t, tt, "保存所选 2 项")
 	settle(tt)
 	if !srv.Exists("/收到/shared-1.png") || !srv.Exists("/收到/shared-3.png") || srv.Exists("/收到/shared-2.png") {
 		t.Errorf("saved the wrong files: %q", a.dlg.err)
@@ -130,11 +118,11 @@ func TestOfflineFlow(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	a.router.Push("/offline")
 	waitFor(t, tt, "没有离线下载")
-	tt.Click("新建任务")
+	mustClick(t, tt, "新建任务")
 	tt.Advance(400 * time.Millisecond)
 	tt.Type("https://example.com/debian.iso")
 	save(t, tt, "dialog-offline")
-	tt.Click("开始下载")
+	mustClick(t, tt, "开始下载")
 	settle(tt)
 	waitFor(t, tt, "debian.iso")
 	save(t, tt, "offline")

@@ -3,13 +3,13 @@ package quark
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // Search results carry only a parent FID. Ask for its breadcrumb instead
@@ -21,11 +21,9 @@ func (c *Client) folderPath(ctx context.Context, id string) (string, error) {
 	if id == "" {
 		return "", errors.New("缺少夸克文件夹标识")
 	}
-	var r struct {
-		Data struct {
-			Path []entry `json:"full_path"`
-		}
-	}
+	var r response[struct {
+		Path []entry `json:"full_path"`
+	}]
 	q := url.Values{"pdir_fid": {id}, "_page": {"1"}, "_size": {"1"}, "_fetch_full_path": {"1"}}
 	if err := c.api(ctx, drive+"/file/sort", q, nil, &r); err != nil {
 		return "", err
@@ -46,9 +44,7 @@ func (c *Client) folderPath(ctx context.Context, id string) (string, error) {
 		return "", errors.New("文件夹路径已变化，请刷新后重试")
 	}
 	c.mu.Lock()
-	for p, fid := range ids {
-		c.ids[p] = fid
-	}
+	maps.Copy(c.ids, ids)
 	c.mu.Unlock()
 	return dir, nil
 }
@@ -74,16 +70,13 @@ func (c *Client) Search(ctx context.Context, dir, word string) ([]baidu.File, bo
 	seen := map[string]bool{}
 	var files []baidu.File
 	for page := 1; page <= pages; page++ {
-		q := url.Values{"q": {word}, "_page": {strconv.Itoa(page)}, "_size": {strconv.Itoa(size)}, "_fetch_total": {"1"}, "_sort": {"file_name:asc"}}
+		q := pageQuery(page, size)
+		q.Set("q", word)
+		q.Set("_sort", "file_name:asc")
 		if dir != "/" {
 			q.Set("pdir_fid", scope)
 		}
-		var r struct {
-			Data     struct{ List []searchHit }
-			Metadata struct {
-				Total int `json:"_total"`
-			}
-		}
+		var r listPage[searchHit]
 		if err := c.api(ctx, drive+"/file/search", q, nil, &r); err != nil {
 			return nil, false, err
 		}
@@ -112,11 +105,9 @@ func (c *Client) Search(ctx context.Context, dir, word string) ([]baidu.File, bo
 			ids[f.Path] = hit.FID
 		}
 		c.mu.Lock()
-		for p, id := range ids {
-			c.ids[p] = id
-		}
+		maps.Copy(c.ids, ids)
 		c.mu.Unlock()
-		if len(seen) == before || (r.Metadata.Total > 0 && len(seen) >= r.Metadata.Total) || (r.Metadata.Total == 0 && len(r.Data.List) < size) {
+		if len(seen) == before || r.done(len(seen), len(r.Data.List), size) {
 			return files, false, nil
 		}
 	}
@@ -132,22 +123,17 @@ func (c *Client) searchParents(ctx context.Context, hits []searchHit, parents ma
 		}
 	}
 	// Resolve each unknown folder once, at most four requests at a time.
-	for len(pending) > 0 {
-		batch := pending[:min(4, len(pending))]
-		pending = pending[len(batch):]
-		var wg sync.WaitGroup
-		var dirs [4]string
-		var errs [4]error
-		for i, id := range batch {
-			wg.Go(func() { dirs[i], errs[i] = c.folderPath(ctx, id) })
-		}
-		wg.Wait()
-		for i, id := range batch {
-			if errs[i] != nil {
-				return errs[i]
-			}
-			parents[id] = dirs[i]
-		}
+	dirs := make([]string, len(pending))
+	err := remote.ForEach(ctx, len(pending), 4, func(ctx context.Context, i int) error {
+		dir, err := c.folderPath(ctx, pending[i])
+		dirs[i] = dir
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for i, id := range pending {
+		parents[id] = dirs[i]
 	}
 	return nil
 }

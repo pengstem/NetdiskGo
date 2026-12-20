@@ -1,12 +1,12 @@
 package baidu
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -40,21 +40,16 @@ func (s *Share) Expired(now time.Time) bool {
 // CreateShare shares files with a link and its 4-character password, for
 // days days (0 for ever).
 func (c *Client) CreateShare(ctx context.Context, paths []string, pwd string, days int) (link string, err error) {
-	ctx, cancel := timeout(ctx)
-	defer cancel()
-	q, err := c.webQuery(ctx, url.Values{"channel": {"chunlei"}})
-	if err != nil {
-		return "", err
-	}
 	list, _ := json.Marshal(paths)
 	form := url.Values{
 		"path_list": {string(list)}, "schannel": {"4"}, "channel_list": {"[]"},
 		"period": {strconv.Itoa(days)}, "pwd": {pwd}, "share_type": {"9"},
 	}
 	var res struct {
+		panError
 		Link string `json:"link"`
 	}
-	if err := c.postForm(ctx, "创建分享", "/share/pset", q, form, &res); err != nil {
+	if err := c.webWrite(ctx, "创建分享", "/share/pset", url.Values{"channel": {"chunlei"}}, form, &res); err != nil {
 		return "", err
 	}
 	return res.Link, nil
@@ -65,9 +60,7 @@ func (c *Client) Shares(ctx context.Context) ([]Share, error) {
 	var all []Share
 	for page := 1; page < 20; page++ {
 		pctx, cancel := timeout(ctx)
-		var res struct {
-			List []Share `json:"list"`
-		}
+		var res listResponse[Share]
 		q := url.Values{"page": {strconv.Itoa(page)}, "desc": {"1"}, "order": {"time"}, "num": {"100"}, "clienttype": {"0"}, "web": {"1"}}
 		err := c.getJSON(pctx, "读取分享", "/share/record", q, &res)
 		cancel()
@@ -87,25 +80,20 @@ func (c *Client) SharePassword(ctx context.Context, id int64) (string, error) {
 	ctx, cancel := timeout(ctx)
 	defer cancel()
 	var res struct {
+		panError
 		Pwd string `json:"pwd"`
 	}
 	q := url.Values{"shareid": {strconv.FormatInt(id, 10)}, "sign": {string(netdisksign.ShareSURLInfoSign(id))}}
 	err := c.getJSON(ctx, "读取提取码", "/share/surlinfoinrecord", q, &res)
-	if res.Pwd == "0" {
-		res.Pwd = ""
+	if err != nil || res.Pwd == "0" {
+		return "", err
 	}
-	return res.Pwd, err
+	return res.Pwd, nil
 }
 
 // CancelShares stops links.
 func (c *Client) CancelShares(ctx context.Context, ids []int64) error {
-	ctx, cancel := timeout(ctx)
-	defer cancel()
-	q, err := c.webQuery(ctx, nil)
-	if err != nil {
-		return err
-	}
-	return c.postForm(ctx, "取消分享", "/share/cancel", q, url.Values{"shareid_list": {fidList(ids)}}, nil)
+	return c.webWrite(ctx, "取消分享", "/share/cancel", nil, url.Values{"shareid_list": {fidList(ids)}}, nil)
 }
 
 var (
@@ -159,9 +147,7 @@ const sharedPage = 100
 // shareQuery is the query every call about a share carries.
 func shareQuery(extra url.Values) url.Values {
 	q := url.Values{"channel": {"chunlei"}, "web": {"1"}, "app_id": {"250528"}, "clienttype": {"0"}}
-	for k, v := range extra {
-		q[k] = v
-	}
+	maps.Copy(q, extra)
 	return q
 }
 
@@ -193,11 +179,12 @@ func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*Shared, erro
 	s := &Shared{Link: "https://pan.baidu.com/s/" + feature, Pwd: pwd}
 	if pwd != "" {
 		var res struct {
+			panError
 			Randsk string `json:"randsk"`
 		}
-		q := shareQuery(url.Values{"surl": {surl}, "t": {strconv.FormatInt(time.Now().UnixMilli(), 10)}})
+		q := shareQuery(url.Values{"surl": {surl}, "t": {millis()}})
 		form := url.Values{"pwd": {pwd}, "vcode": {""}, "vcode_str": {""}}
-		if err := c.doJSONFrom(ctx, "打开分享", http.MethodPost, "/share/verify", page, q, form, &res); err != nil {
+		if err := c.doJSONFrom(ctx, "打开分享", "/share/verify", page, q, form, &res); err != nil {
 			return nil, shareError(err)
 		}
 		s.sekey, _ = url.QueryUnescape(res.Randsk)
@@ -208,13 +195,14 @@ func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*Shared, erro
 			[]*http.Cookie{{Name: "BDCLND", Value: res.Randsk, Domain: ".baidu.com", Path: "/"}})
 	}
 	var info struct {
+		panError
 		ShareID     int64 `json:"shareid"`
 		UK          int64 `json:"uk"`
 		Ctime       int64 `json:"ctime"`
 		ExpiredType int64 `json:"expiredtype"` // seconds left, 0 for never
 	}
 	q := shareQuery(url.Values{"shorturl": {feature}, "root": {"1"}, "spd": {s.sekey}})
-	if err := c.doJSONFrom(ctx, "打开分享", http.MethodGet, "/api/shorturlinfo", page, q, nil, &info); err != nil {
+	if err := c.doJSONFrom(ctx, "打开分享", "/api/shorturlinfo", page, q, nil, &info); err != nil {
 		return nil, shareError(err)
 	}
 	s.ID, s.UK, s.Created = info.ShareID, info.UK, info.Ctime
@@ -285,19 +273,16 @@ func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]File, 
 
 // sharedList reads a listing of a share, every page of it, folders first.
 func (c *Client) sharedList(ctx context.Context, s *Shared, where url.Values) ([]File, error) {
+	q := shareQuery(url.Values{
+		"shorturl": {path.Base(s.Link)[1:]}, "sekey": {s.sekey}, "web": {"5"},
+		"num": {strconv.Itoa(sharedPage)}, "order": {"name"}, "desc": {"0"},
+	})
+	maps.Copy(q, where)
 	var all []File
 	for page := 1; page < 50; page++ {
-		var res struct {
-			List []sharedFile `json:"list"`
-		}
-		q := shareQuery(url.Values{
-			"shorturl": {path.Base(s.Link)[1:]}, "sekey": {s.sekey}, "web": {"5"},
-			"page": {strconv.Itoa(page)}, "num": {strconv.Itoa(sharedPage)}, "order": {"name"}, "desc": {"0"},
-		})
-		for k, v := range where {
-			q[k] = v
-		}
-		if err := c.doJSONFrom(ctx, "读取分享", http.MethodGet, "/share/list", s.Link, q, nil, &res); err != nil {
+		var res listResponse[rawFile]
+		q.Set("page", strconv.Itoa(page))
+		if err := c.doJSONFrom(ctx, "读取分享", "/share/list", s.Link, q, nil, &res); err != nil {
 			return nil, shareError(err)
 		}
 		for _, f := range res.List {
@@ -317,36 +302,6 @@ func (c *Client) sharedList(ctx context.Context, s *Shared, where url.Values) ([
 		return 0
 	})
 	return all, nil
-}
-
-// sharedFile is a file as a share's listing gives it.
-type sharedFile struct {
-	FsID     flexInt `json:"fs_id"`
-	Path     string  `json:"path"`
-	Name     string  `json:"server_filename"`
-	Size     flexInt `json:"size"`
-	IsDir    flexInt `json:"isdir"`
-	Ctime    flexInt `json:"server_ctime"`
-	Mtime    flexInt `json:"server_mtime"`
-	Category flexInt `json:"category"`
-	Thumbs   struct {
-		URL1 string `json:"url1"`
-		URL2 string `json:"url2"`
-		URL3 string `json:"url3"`
-	} `json:"thumbs"`
-}
-
-func (r sharedFile) file() File {
-	f := File{
-		FsID: int64(r.FsID), Path: r.Path, Name: r.Name, Size: int64(r.Size), IsDir: r.IsDir == 1,
-		Ctime: int64(r.Ctime), Mtime: int64(r.Mtime), Category: int(r.Category),
-	}
-	if f.Name == "" {
-		f.Name = path.Base(f.Path)
-	}
-	f.Thumb = cmp.Or(r.Thumbs.URL2, r.Thumbs.URL3, r.Thumbs.URL1)
-	f.ThumbSmall = cmp.Or(r.Thumbs.URL1, f.Thumb)
-	return f
 }
 
 // SaveShared saves files of a share, by their ids, into dir of the
@@ -370,10 +325,11 @@ func (c *Client) SaveShared(ctx context.Context, s *Shared, fsids []int64, dir s
 		return 0, err
 	}
 	var res struct {
+		panError
 		TaskID int64 `json:"task_id"`
 	}
 	form := url.Values{"fsidlist": {fidList(fsids)}, "path": {dir}}
-	if err := c.doJSONFrom(tctx, "转存", http.MethodPost, "/share/transfer", s.Link, q, form, &res); err != nil {
+	if err := c.doJSONFrom(tctx, "转存", "/share/transfer", s.Link, q, form, &res); err != nil {
 		return 0, transferError(err)
 	}
 	if res.TaskID != 0 {
@@ -419,6 +375,7 @@ func transferError(err error) error {
 func (c *Client) waitShareTask(ctx context.Context, id int64) error {
 	for {
 		var res struct {
+			panError
 			Status string `json:"status"`
 		}
 		tctx, cancel := timeout(ctx)
@@ -483,7 +440,7 @@ func (o *Offline) StatusText() string {
 	return "系统错误"
 }
 
-func (c *Client) cloudDl(ctx context.Context, op, method string, q url.Values, v any) error {
+func (c *Client) cloudDl(ctx context.Context, op, method string, q url.Values, v response) error {
 	ctx, cancel := timeout(ctx)
 	defer cancel()
 	q.Set("method", method)
@@ -500,6 +457,7 @@ func (c *Client) AddOffline(ctx context.Context, source, dir string) error {
 // Offlines returns the offline tasks.
 func (c *Client) Offlines(ctx context.Context) ([]Offline, error) {
 	var res struct {
+		panError
 		TaskInfo []struct {
 			TaskID       string `json:"task_id"`
 			Status       string `json:"status"`

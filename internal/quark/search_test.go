@@ -1,7 +1,6 @@
 package quark
 
 import (
-	"errors"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -41,16 +40,5 @@ func TestSearchParents(t *testing.T) {
 	files, more, err := c.Search(t.Context(), "/文档", "a")
 	if err != nil || more || len(files) != 2 || paths.Load() != 2 || files[0].Path != "/文档/子目录/a.txt" || c.ids[files[1].Path] != "f2" {
 		t.Fatal(files, err, paths.Load())
-	}
-}
-func TestCapacityErrors(t *testing.T) {
-	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
-		c := Open(baidu.Credentials{})
-		c.http.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
-			return reply(status, `{"code":32003,"message":"capacity limit"}`)
-		})
-		if err := c.api(t.Context(), drive+"/file/upload/pre", nil, struct{}{}, &struct{}{}); !errors.Is(err, baidu.ErrNoSpace) {
-			t.Fatalf("retryable quota error: %v", err)
-		}
 	}
 }

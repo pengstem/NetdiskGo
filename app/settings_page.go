@@ -6,6 +6,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // version is the app's version, which mygo build links in from mygo.json.
@@ -30,13 +32,13 @@ func (a *App) applySettings() {
 func (a *App) useSettings() {
 	cfg := a.transferConfig()
 	if a.xfer != nil {
-		a.xfer.Threads, a.xfer.Parallel, a.xfer.Upload, a.xfer.Block = cfg.Threads, cfg.Parallel, cfg.Upload, cfg.Block
+		a.xfer.Configure(cfg.Threads, cfg.Parallel, cfg.Upload, cfg.Block)
 		a.xfer.SetLimits(int64(a.settings.DownLimit)<<20, int64(a.settings.UpLimit)<<20)
 	}
 	if a.sess != nil && !a.isQuark() {
 		a.sess.baidu.SetHosts(cfg.Hosts)
 	}
-	a.useStreaming(cfg)
+	remote.Parallel.Store(int32(min(max(cfg.Ahead, 2), 8)))
 	if mb := a.settings.PreviewMB; mb > 0 {
 		imageLimit = int64(mb) << 20
 		textLimit = int64(min(mb, 64)) << 20

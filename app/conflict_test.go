@@ -6,24 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
-
-// waitUntil builds frames until ok, or fails.
-func waitUntil(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s never happened", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
-}
 
 // TestUploadConflict asks before an upload takes a name the folder has:
 // keeping both gives it a free name, replacing puts the old one in the
@@ -41,9 +26,7 @@ func TestUploadConflict(t *testing.T) {
 	if !tt.HasText("「我的文件」中已有「README.md」") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
-	if err := tt.Click("保留两者"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "保留两者")
 	waitUntil(t, tt, "the upload", func() bool { return string(srv.Data("/README (1).md")) == "新的说明" })
 	if string(srv.Data("/README.md")) != orig {
 		t.Fatal("keeping both changed the one there")
@@ -51,9 +34,7 @@ func TestUploadConflict(t *testing.T) {
 
 	a.upload([]string{local}, "/")
 	waitUntil(t, tt, "the question", func() bool { return a.dlg.open && a.dlg.kind == dlgConflict })
-	if err := tt.Click("跳过"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "跳过")
 	settle(tt)
 	if srv.Exists("/README (2).md") || string(srv.Data("/README.md")) != orig {
 		t.Fatal("skipping uploaded")
@@ -61,9 +42,7 @@ func TestUploadConflict(t *testing.T) {
 
 	a.upload([]string{local}, "/")
 	waitUntil(t, tt, "the question", func() bool { return a.dlg.open && a.dlg.kind == dlgConflict })
-	if err := tt.Click("替换"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "替换")
 	waitUntil(t, tt, "the replacement", func() bool { return string(srv.Data("/README.md")) == "新的说明" })
 	if srv.Exists("/README (2).md") {
 		t.Error("replacing kept both")
@@ -79,9 +58,7 @@ func TestCopyIntoItsFolder(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	a.ask(dlgCopy, "/", []baidu.File{fileNamed(t, a, "/", "README.md")})
 	tt.Advance(400 * time.Millisecond)
-	if err := tt.Click("复制到这里"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "复制到这里")
 	waitUntil(t, tt, "the copy", func() bool { return srv.Exists("/README (1).md") })
 	settle(tt)
 	if a.dlg.open {
@@ -96,15 +73,11 @@ func TestMoveReplace(t *testing.T) {
 	srv.Add(fakepan.Node{Path: "/代码/README.md", Data: []byte("旧的")})
 	a.ask(dlgMove, "/", []baidu.File{fileNamed(t, a, "/", "README.md")})
 	tt.Advance(400 * time.Millisecond)
-	tt.Click("打开 代码")
+	mustClick(t, tt, "打开 代码")
 	tt.Advance(300 * time.Millisecond)
-	if err := tt.Click("移动到这里"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "移动到这里")
 	waitUntil(t, tt, "the question", func() bool { return a.dlg.kind == dlgConflict })
-	if err := tt.Click("替换"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "替换")
 	waitUntil(t, tt, "the move", func() bool { return !srv.Exists("/README.md") })
 	if string(srv.Data("/代码/README.md")) == "旧的" {
 		t.Error("not replaced")

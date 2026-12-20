@@ -161,11 +161,9 @@ func (s *Server) seed() {
 	code := "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"你好，网盘\")\n}\n"
 	md := "# 旅行计划\n\n- **第一天**：抵达京都，入住町屋\n- **第二天**：伏见稻荷、清水寺\n\n> 慢慢走，比较快。\n\n```go\nfmt.Println(\"出发\")\n```\n"
 	s.add(Node{Path: "/照片/京都", IsDir: true})
-	for i := range 24 {
-		s.add(Node{Path: fmt.Sprintf("/照片/IMG_%04d.jpg", 2310+i), Category: 3, Data: swatchPNG(i, 640, 480)})
-	}
-	for i := range 8 {
-		s.add(Node{Path: fmt.Sprintf("/照片/京都/kyoto-%d.png", i+1), Category: 3, Data: swatchPNG(i*3+1, 800, 600)})
+	for _, photo := range samplePhotos() {
+		photo.Data = bytes.Clone(photo.Data)
+		s.add(photo)
 	}
 	for i, name := range []string{"星际穿越.mkv", "千与千寻.mp4", "旅行 vlog 2026.mov"} {
 		s.add(Node{Path: "/电影/" + name, Category: 1, Size: int64(1+i) * 1_800_000_000})
@@ -185,16 +183,31 @@ func (s *Server) seed() {
 	s.add(Node{Path: "/README.md", Category: 4, Data: []byte(md)})
 }
 
-// swatchPNG draws a soft gradient picture, different for each seed.
-func swatchPNG(seed, w, h int) []byte {
+// Encode the sample album once. Each server owns its nodes and their bytes.
+var samplePhotos = sync.OnceValue(func() []Node {
+	var photos []Node
+	for i := range 24 {
+		photos = append(photos, Node{Path: fmt.Sprintf("/照片/IMG_%04d.jpg", 2310+i), Category: 3, Data: SamplePNG(i, 640, 480)})
+	}
+	for i := range 8 {
+		photos = append(photos, Node{Path: fmt.Sprintf("/照片/京都/kyoto-%d.png", i+1), Category: 3, Data: SamplePNG(i*3+1, 800, 600)})
+	}
+	return photos
+})
+
+// SamplePNG draws a soft gradient picture, different for each seed.
+func SamplePNG(seed, w, h int) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	hue := float64(seed*47%360) / 360
+	// Every diagonal has the same colour.
+	line := image.NewRGBA(image.Rect(0, 0, w+h, 1))
+	for i := range w + h {
+		t := float64(i) / float64(w+h)
+		r, g, b := hsl(math.Mod(hue+t*0.18, 1), 0.55, 0.42+0.3*t)
+		line.SetRGBA(i, 0, color.RGBA{r, g, b, 255})
+	}
 	for y := range h {
-		for x := range w {
-			t := float64(x+y) / float64(w+h)
-			r, g, b := hsl(math.Mod(hue+t*0.18, 1), 0.55, 0.42+0.3*t)
-			img.SetRGBA(x, y, color.RGBA{r, g, b, 255})
-		}
+		copy(img.Pix[y*img.Stride:], line.Pix[y*4:(y+w)*4])
 	}
 	var buf bytes.Buffer
 	png.Encode(&buf, img)
@@ -321,7 +334,7 @@ func (s *Server) thumb(w http.ResponseWriter, r *http.Request) {
 		w.Write(n.Data)
 		return
 	}
-	w.Write(swatchPNG(int(id), 240, 180))
+	w.Write(SamplePNG(int(id), 240, 180))
 }
 
 // file serves a file's content with range requests, as download hosts do.
@@ -363,6 +376,3 @@ func b2i(b bool) int {
 	}
 	return 0
 }
-
-// SamplePNG draws a soft gradient picture, different for each seed.
-func SamplePNG(seed, w, h int) []byte { return swatchPNG(seed, w, h) }

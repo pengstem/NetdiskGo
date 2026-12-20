@@ -87,11 +87,9 @@ func (c *Client) oss(ctx context.Context, s *uploadSession, part int, body io.Re
 	u.RawQuery = q.Encode()
 	canonical := "/" + s.Bucket + u.Path + "?" + u.RawQuery
 	meta := strings.Join([]string{method, digest, typ, date, signed.String() + canonical}, "\n")
-	var auth struct {
-		Data struct {
-			Key string `json:"auth_key"`
-		}
-	}
+	var auth response[struct {
+		Key string `json:"auth_key"`
+	}]
 	if err = c.api(ctx, uploadAPI+"/file/upload/auth", nil, map[string]any{"task_id": s.Task, "auth_info": s.Auth, "auth_meta": meta}, &auth); err != nil {
 		return "", fmt.Errorf("夸克上传授权失败：%w", err)
 	}

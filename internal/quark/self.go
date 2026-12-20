@@ -62,11 +62,9 @@ func (c *Client) sendSelf(ctx context.Context, id, name string) (remote.SelfRece
 	type fields = map[string]any
 	item := fields{"fid": id, "content": name, "client_extra": fields{"local_msg_id": uuid.NewString(), "group_id": uuid.NewString(), "device_model": "NetdiskGo"}}
 	conversation := fields{"conversation_type": selfConversation, "merge_file": 0, "file_list": []fields{item}}
-	var result struct {
-		Data struct {
-			Sent map[string]json.RawMessage `json:"send_msg_map"`
-		}
-	}
+	var result response[struct {
+		Sent map[string]json.RawMessage `json:"send_msg_map"`
+	}]
 	if err := c.api(ctx, selfAPI+"msg/batch_send", nil, fields{"conversations": []fields{conversation}}, &result); err != nil {
 		return receipt, err
 	}
@@ -82,7 +80,7 @@ func (c *Client) SelfURL(ctx context.Context, r remote.SelfReceipt) (string, err
 	if r.Conversation == "" || r.Message == "" || r.FileID == "" {
 		return "", errors.New("缺少快传回执")
 	}
-	var res struct{ Data struct{ Token string } }
+	var res response[struct{ Token string }]
 	req := map[string]any{"conversation_id": r.Conversation, "conversation_type": selfConversation, "msg_id": r.Message}
 	if err := c.api(ctx, selfAPI+"file/acquire_dl_token", nil, req, &res); err != nil {
 		return "", err
@@ -121,7 +119,7 @@ func selfReceipt(raw json.RawMessage, id string) (remote.SelfReceipt, bool) {
 		if field != "" {
 			// Some versions return a status string in "message" rather than an object.
 			part = nil
-			if json.Unmarshal(envelope[field], &part) != nil {
+			if raw := envelope[field]; len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &part) != nil {
 				continue
 			}
 		}

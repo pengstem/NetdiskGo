@@ -42,7 +42,10 @@ func checksums(ctx context.Context, r io.ReaderAt, size, block int64) (sums, err
 		blk, inBlock = nil, 0
 	}
 
-	bufs := [2][]byte{make([]byte, chunk), make([]byte, chunk)}
+	if err := ctx.Err(); err != nil {
+		return s, err
+	}
+	bufs := [2][]byte{make([]byte, min(chunk, size)), make([]byte, min(chunk, max(0, size-chunk)))}
 	read := func(buf []byte, off int64) ([]byte, error) {
 		n, err := r.ReadAt(buf[:min(int64(len(buf)), size-off)], off)
 		if err == io.EOF && off+int64(n) == size {

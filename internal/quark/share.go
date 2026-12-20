@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -87,15 +87,13 @@ func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*Shared, erro
 		pwd = parsed
 	}
 	id := path.Base(link)
-	var r struct {
-		Data struct {
-			Stoken string
-			Author struct {
-				Name   string `json:"nick_name"`
-				Avatar string `json:"avatar_url"`
-			}
+	var r response[struct {
+		Stoken string
+		Author struct {
+			Name   string `json:"nick_name"`
+			Avatar string `json:"avatar_url"`
 		}
-	}
+	}]
 	if err := c.api(ctx, sharePage+"token", nil, map[string]string{"pwd_id": id, "passcode": pwd}, &r); err != nil {
 		return nil, err
 	}
@@ -139,12 +137,13 @@ func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]baidu.
 					Token string `json:"share_fid_token"`
 				}
 			}
-			Metadata struct {
-				Total int `json:"_total"`
-			}
+			pagination
 		}
-		q := url.Values{"pwd_id": {s.id}, "stoken": {s.token}, "pdir_fid": {parent},
-			"_page": {strconv.Itoa(page)}, "_size": {strconv.Itoa(size)}, "_fetch_total": {"1"}, "force": {"0"}}
+		q := pageQuery(page, size)
+		q.Set("pwd_id", s.id)
+		q.Set("stoken", s.token)
+		q.Set("pdir_fid", parent)
+		q.Set("force", "0")
 		if parent == "0" && page == 1 {
 			q.Set("_fetch_share", "1")
 		}
@@ -176,7 +175,7 @@ func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]baidu.
 				dirs[f.Path] = e.FID
 			}
 		}
-		if r.Metadata.Total > 0 && len(files) >= r.Metadata.Total || r.Metadata.Total == 0 && len(r.Data.List) < size {
+		if r.done(len(files), len(r.Data.List), size) {
 			break
 		}
 		if before == len(files) {
@@ -185,12 +184,8 @@ func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]baidu.
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for id, item := range items {
-		s.items[id] = item
-	}
-	for dir, fid := range dirs {
-		s.dirs[dir] = fid
-	}
+	maps.Copy(s.items, items)
+	maps.Copy(s.dirs, dirs)
 	return files, nil
 }
 
@@ -255,43 +250,26 @@ func (c *Client) SaveShared(ctx context.Context, s *Shared, ids []int64, dir str
 		"pwd_id": s.id, "stoken": s.token, "scene": "link",
 		"pdir_fid": parent, "to_pdir_fid": to, "fid_list": fids, "fid_token_list": tokens,
 	}
-	var r struct {
-		Data struct {
-			Task string `json:"task_id"`
-		}
-	}
+	var r response[struct {
+		Task string `json:"task_id"`
+	}]
 	if err := c.api(ctx, sharePage+"save", nil, body, &r); err != nil {
 		return err
 	}
 	if r.Data.Task == "" {
 		return errors.New("夸克未返回转存任务，请先检查目标目录")
 	}
-	return c.waitSave(ctx, r.Data.Task)
-}
-
-func (c *Client) waitSave(ctx context.Context, task string) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	for retry := 0; ; retry++ {
-		q := url.Values{"task_id": {task}, "retry_index": {strconv.Itoa(retry)}}
-		var r struct{ Data struct{ Status *int } }
-		if err := c.api(ctx, drive+"/task", q, nil, &r); err != nil {
-			return errors.New("转存任务已提交，未能确认结果，请稍后刷新目标目录")
-		}
-		if r.Data.Status == nil {
-			return errors.New("夸克未返回转存状态，请检查目标目录")
-		}
-		switch *r.Data.Status {
-		case 2:
-			return nil
-		case 0, 1:
-			select {
-			case <-ctx.Done():
-				return errors.New("转存仍在处理中，请稍后刷新目标目录")
-			case <-time.After(min(time.Duration(retry+1)*300*time.Millisecond, 2*time.Second)):
-			}
-		default:
-			return errors.New("夸克转存失败，请检查剩余空间或减少所选文件")
-		}
+	_, err = c.waitTask(ctx, r.Data.Task, time.Minute)
+	switch err {
+	case nil:
+		return nil
+	case errTaskFailed:
+		return errors.New("夸克转存失败，请检查剩余空间或减少所选文件")
+	case errNoStatus:
+		return errors.New("夸克未返回转存状态，请检查目标目录")
+	case context.DeadlineExceeded, context.Canceled:
+		return errors.New("转存仍在处理中，请稍后刷新目标目录")
+	default:
+		return errors.New("转存任务已提交，未能确认结果，请稍后刷新目标目录")
 	}
 }

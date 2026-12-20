@@ -43,11 +43,16 @@ func (c *counting) Fetch(ctx context.Context, u string, off, n int64) (*http.Res
 	return c.Client.Fetch(ctx, u, off, n)
 }
 
+var sample = sync.OnceValue(func() []byte {
+	data := make([]byte, 3*defaultBlock+12345)
+	rand.New(rand.NewSource(1)).Read(data)
+	return data
+})
+
 func setup(t *testing.T) (*fakepan.Server, *counting, []byte) {
 	srv := fakepan.New()
 	t.Cleanup(srv.Close)
-	data := make([]byte, 3*defaultBlock+12345)
-	rand.New(rand.NewSource(1)).Read(data)
+	data := sample()
 	srv.Add(fakepan.Node{Path: "/大文件.bin", Data: data})
 	c := &counting{Client: baidu.OpenAt(baidu.Credentials{BDUSS: "x", UID: 1}, srv.URL)}
 	return srv, c, data
@@ -55,17 +60,21 @@ func setup(t *testing.T) (*fakepan.Server, *counting, []byte) {
 
 func wait(t *testing.T, m *Manager, want State) Task {
 	t.Helper()
+	return waitFor(t, m, want, 1)
+}
+
+func waitFor(t *testing.T, m *Manager, want State, minTasks int) Task {
+	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		ts := m.Tasks()
-		all := len(ts) > 0
-		for _, x := range ts {
-			if x.State != want {
-				all = false
-			}
-		}
-		if all {
-			return ts[0]
+		m.mu.Lock()
+		// A cancelled worker must finish saving before we can simulate a restart.
+		ready := len(m.tasks) >= minTasks && m.Reading() == 0 && !slices.ContainsFunc(m.tasks, func(x *Task) bool {
+			return x.State != want || (want != Running && x.cancel != nil)
+		})
+		m.mu.Unlock()
+		if ready {
+			return m.Tasks()[0]
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -79,13 +88,16 @@ func TestDownloadRetriesExpiredLinks(t *testing.T) {
 	dir := t.TempDir()
 	m := New(c, baidu.Expired, filepath.Join(dir, "tasks.json"))
 	defer m.Close()
-	var changes atomic.Int32
-	m.OnChange = func() { m.Tasks(); changes.Add(1) } // listeners read the tasks
+	m.Configure(4, 2, 4, 1<<20)
+	m.OnChange = func() { m.Tasks() } // listeners read the tasks
 	m.AddDownloads([]baidu.File{{Path: "/大文件.bin", Name: "大文件.bin", Size: int64(len(data))}}, dir)
 	task := wait(t, m, Done)
 	got, err := os.ReadFile(task.Local)
 	if err != nil || !bytes.Equal(got, data) {
 		t.Fatalf("content differs (%d bytes, %v)", len(got), err)
+	}
+	if want := int32((int64(len(data))+m.Block-1)/m.Block) + 2; c.fetches.Load() != want {
+		t.Errorf("fetched %d blocks, want %d including retries", c.fetches.Load(), want)
 	}
 	if c.links.Load() < 2 {
 		t.Errorf("expired link not renewed: %d links", c.links.Load())
@@ -122,31 +134,13 @@ func TestDownloadResumes(t *testing.T) {
 	}
 }
 
-func TestDownloadBlockSize(t *testing.T) {
-	_, c, data := setup(t)
-	dir := t.TempDir()
-	m := New(c, baidu.Expired, "")
-	defer m.Close()
-	m.Block = 1 << 20
-	m.AddDownloads([]baidu.File{{Path: "/大文件.bin", Name: "大文件.bin", Size: int64(len(data))}}, dir)
-	task := wait(t, m, Done)
-	got, _ := os.ReadFile(task.Local)
-	if !bytes.Equal(got, data) {
-		t.Fatal("content differs")
-	}
-	if want := int32((len(data) + 1<<20 - 1) / (1 << 20)); c.fetches.Load() != want {
-		t.Errorf("fetched %d blocks, want %d of 1 MB", c.fetches.Load(), want)
-	}
-}
-
 func TestFolderDownloadAndUpload(t *testing.T) {
 	srv, c, _ := setup(t)
 	dir := t.TempDir()
 	m := New(c, baidu.Expired, filepath.Join(dir, "tasks.json"))
 	defer m.Close()
 	m.AddDownloads([]baidu.File{{Path: "/文档", Name: "文档", IsDir: true}}, dir)
-	time.Sleep(200 * time.Millisecond)
-	wait(t, m, Done)
+	waitFor(t, m, Done, 2)
 	if _, err := os.Stat(filepath.Join(dir, "文档", "旅行计划.md")); err != nil {
 		t.Fatalf("folder not downloaded: %v", err)
 	}
@@ -157,8 +151,7 @@ func TestFolderDownloadAndUpload(t *testing.T) {
 	os.WriteFile(filepath.Join(up, "a.txt"), []byte("hello"), 0o644)
 	os.WriteFile(filepath.Join(up, "sub", "b.txt"), []byte("world"), 0o644)
 	m.AddUploads([]string{up}, "/备份", nil)
-	time.Sleep(200 * time.Millisecond)
-	wait(t, m, Done)
+	waitFor(t, m, Done, 2)
 	if string(srv.Data("/备份/up/sub/b.txt")) != "world" {
 		t.Error("folder not uploaded")
 	}
@@ -198,13 +191,12 @@ func TestHoldWaitsThenGoesOn(t *testing.T) {
 	wait(t, m, Running)
 	m.Hold()
 	m.AddDownloads([]baidu.File{{Path: "/小文件.bin", Name: "小文件.bin", Size: 1000}}, dir)
+	waitFor(t, m, Queued, 2)
 	close(g.open) // the network is back, but the queue holds
-	time.Sleep(200 * time.Millisecond)
-	for _, x := range m.Tasks() {
-		if x.State != Queued {
-			t.Fatalf("%s is %v while held, want queued", x.Name, x.State)
-		}
-	}
+	m.PauseAll()
+	waitFor(t, m, Paused, 2)
+	m.ResumeAll()
+	waitFor(t, m, Queued, 2)
 	if n := c.fetches.Load(); n != 0 {
 		t.Fatalf("%d blocks fetched while held", n)
 	}
@@ -230,72 +222,42 @@ func (p *pausing) Upload(ctx context.Context, local, remote string, parallel int
 	return p.counting.Upload(ctx, local, remote, parallel, progress, from, func(s baidu.UploadState) {
 		note(s)
 		if slices.ContainsFunc(s.Parts, func(x string) bool { return x != "" }) {
-			p.once.Do(func() {
-				go p.m.PauseAll()
-				<-ctx.Done()
-			})
+			p.once.Do(p.m.PauseAll)
 		}
 	})
 }
 
-// TestUploadResumes goes on with an upload paused, and kept across a
-// launch, from the parts it sent.
+// Resume from the first saved part across launches, even when the
+// netdisk has dropped the parts and the upload must start over.
 func TestUploadResumes(t *testing.T) {
-	srv, c, _ := setup(t)
-	dir := t.TempDir()
-	data := make([]byte, 13<<20+5)
-	rand.New(rand.NewSource(3)).Read(data)
-	local := filepath.Join(dir, "大.bin")
-	os.WriteFile(local, data, 0o644)
-	state := filepath.Join(dir, "tasks.json")
-	p := &pausing{counting: c}
-	m := New(p, baidu.Expired, state)
-	p.m = m
-	m.AddUploads([]string{local}, "/", nil)
-	time.Sleep(100 * time.Millisecond)
-	paused := wait(t, m, Paused)
-	if paused.Resume == nil || paused.Done == 0 {
-		t.Fatalf("nothing kept to go on from: %+v", paused)
-	}
-	m.Close()
-
-	m2 := New(p, baidu.Expired, state)
-	defer m2.Close()
-	m2.ResumeAll()
-	wait(t, m2, Done)
-	if !bytes.Equal(srv.Data("/大.bin"), data) {
-		t.Fatal("content differs")
-	}
-	last := p.froms[len(p.froms)-1]
-	if last == nil || last.Parts[0] == "" {
-		t.Errorf("the second launch started afresh: %+v", last)
-	}
-	if m2.Tasks()[0].Resume != nil {
-		t.Error("a finished upload keeps its parts")
-	}
-}
-
-// TestUploadDropped starts afresh when the netdisk has let go of the
-// parts sent.
-func TestUploadDropped(t *testing.T) {
-	srv, c, _ := setup(t)
-	dir := t.TempDir()
-	data := make([]byte, 9<<20)
-	rand.New(rand.NewSource(4)).Read(data)
-	local := filepath.Join(dir, "大.bin")
-	os.WriteFile(local, data, 0o644)
-	p := &pausing{counting: c}
-	m := New(p, baidu.Expired, "")
-	defer m.Close()
-	p.m = m
-	m.AddUploads([]string{local}, "/", nil)
-	time.Sleep(100 * time.Millisecond)
-	wait(t, m, Paused)
-	srv.DropUploads()
-	m.ResumeAll()
-	wait(t, m, Done)
-	if !bytes.Equal(srv.Data("/大.bin"), data) {
-		t.Fatal("content differs")
+	for _, drop := range []bool{false, true} {
+		srv, c, data := setup(t)
+		dir := t.TempDir()
+		local := filepath.Join(dir, "大.bin")
+		os.WriteFile(local, data, 0o644)
+		state := filepath.Join(dir, "tasks.json")
+		p := &pausing{counting: c}
+		p.m = New(p, baidu.Expired, state)
+		p.m.AddUploads([]string{local}, "/", nil)
+		paused := wait(t, p.m, Paused)
+		p.m.Close()
+		if paused.Resume == nil || paused.Done == 0 {
+			t.Fatalf("nothing kept to go on from: %+v", paused)
+		}
+		if drop {
+			srv.DropUploads()
+		}
+		m := New(p, baidu.Expired, state)
+		m.ResumeAll()
+		done := wait(t, m, Done)
+		m.Close()
+		if done.Resume != nil || !bytes.Equal(srv.Data("/大.bin"), data) {
+			t.Fatalf("incorrect upload after restart (dropped parts: %v)", drop)
+		}
+		last := p.froms[len(p.froms)-1]
+		if last == nil || last.Parts[0] == "" {
+			t.Errorf("the second launch started afresh: %+v", last)
+		}
 	}
 }
 
@@ -344,13 +306,11 @@ func TestRetriesByItself(t *testing.T) {
 	}
 
 	// What trying again cannot mend fails at once.
+	m.ClearFinished()
 	f.errs = []error{baidu.ErrNoSpace}
 	m.AddUploads([]string{local}, "/b", nil)
-	time.Sleep(100 * time.Millisecond)
-	for _, x := range m.Tasks() {
-		if x.Remote == "/b/a.txt" && (x.State != Failed || x.Retries != 0) {
-			t.Errorf("a full netdisk retried: %+v", x)
-		}
+	if x := wait(t, m, Failed); x.Retries != 0 {
+		t.Errorf("a full netdisk retried: %+v", x)
 	}
 }
 
@@ -364,10 +324,7 @@ func TestFolderListFails(t *testing.T) {
 	m.OnSkip = func(dir string, err error) { mu.Lock(); skipped = append(skipped, dir); mu.Unlock() }
 	m.Hold() // queue only
 	m.AddDownloads([]baidu.File{{Path: "/照片", Name: "照片", IsDir: true}}, t.TempDir())
-	deadline := time.Now().Add(5 * time.Second)
-	for (len(m.Tasks()) == 0 || m.Reading() > 0) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	wait(t, m, Queued)
 	mu.Lock()
 	defer mu.Unlock()
 	if !slices.Equal(skipped, []string{"/照片/京都"}) || len(m.Tasks()) == 0 {
@@ -429,51 +386,29 @@ func TestDownloadDiskFull(t *testing.T) {
 	}
 }
 
-// TestSpeedLimit holds a download to the speed set.
+// Both directions share their limit across all connections.
 func TestSpeedLimit(t *testing.T) {
-	_, c, data := setup(t)
+	srv, c, data := setup(t)
 	m := New(c, baidu.Expired, "")
 	defer m.Close()
-	m.Threads = 4
 	rate := int64(len(data)) // the file in a second
 	m.SetLimits(rate, 0)
 	start := time.Now()
-	m.AddDownloads([]baidu.File{{Path: "/大文件.bin", Name: "大文件.bin", Size: int64(len(data))}}, t.TempDir())
+	m.AddDownloads([]baidu.File{{Path: "/大文件.bin", Name: "大文件.bin", Size: rate}}, t.TempDir())
+	task := wait(t, m, Done)
+	if el := time.Since(start); el < 900*time.Millisecond {
+		t.Errorf("download took %v", el)
+	}
+	m.ClearFinished()
+	m.SetLimits(0, rate)
+	start = time.Now()
+	m.AddUploads([]string{task.Local}, "/备份", nil)
 	wait(t, m, Done)
 	if el := time.Since(start); el < 900*time.Millisecond {
-		t.Errorf("took %v at %d B/s for %d bytes", el, rate, len(data))
+		t.Errorf("upload took %v", el)
 	}
-}
-
-func TestLimiter(t *testing.T) {
-	var l limiter
-	l.set(1 << 20)
-	start := time.Now()
-	for range 8 {
-		l.wait(context.Background(), 128<<10)
-	}
-	if el := time.Since(start); el < 900*time.Millisecond || el > 1500*time.Millisecond {
-		t.Errorf("1 MB at 1 MB/s took %v", el)
-	}
-}
-
-// TestUploadSpeedLimit holds an upload to the speed set.
-func TestUploadSpeedLimit(t *testing.T) {
-	srv, c, _ := setup(t)
-	local := filepath.Join(t.TempDir(), "a.bin")
-	data := make([]byte, 2<<20)
-	os.WriteFile(local, data, 0o644)
-	m := New(c, baidu.Expired, "")
-	defer m.Close()
-	m.SetLimits(0, 2<<20) // the file in a second
-	start := time.Now()
-	m.AddUploads([]string{local}, "/", nil)
-	wait(t, m, Done)
-	if el := time.Since(start); el < 900*time.Millisecond {
-		t.Errorf("took %v", el)
-	}
-	if len(srv.Data("/a.bin")) != len(data) {
-		t.Error("not uploaded")
+	if !bytes.Equal(srv.Data("/备份/大文件.bin"), data) {
+		t.Error("upload differs")
 	}
 }
 

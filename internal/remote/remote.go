@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 )
 
 // Source gives links to a file and reads ranges of them; baidu.Client is
@@ -24,8 +25,10 @@ type Expired func(error) bool
 // ErrTooLarge is what ReadAll returns for a file over its limit.
 var ErrTooLarge = errors.New("文件太大，无法预览")
 
-// Parallel is how many ranges ReadAll fetches at once.
-var Parallel = 4
+// Parallel controls the number of concurrent ranges for previews and playback.
+var Parallel atomic.Int32
+
+func init() { Parallel.Store(4) }
 
 // ReadAll reads a whole file into memory, calling progress with the bytes
 // read so far, and fails with ErrTooLarge past limit bytes. The netdisk
@@ -38,54 +41,27 @@ func ReadAll(ctx context.Context, src Source, expired Expired, path string, size
 	if size == 0 {
 		return []byte{}, nil
 	}
-	f := Open(ctx, src, expired, path, size)
 	buf := make([]byte, size)
-	n := int((size + chunkSize - 1) / chunkSize)
-	var (
-		mu    sync.Mutex
-		done  int64
-		first error
-		next  int
-		wg    sync.WaitGroup
-	)
-	for range min(max(Parallel, 1), n) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				mu.Lock()
-				i := next
-				next++
-				stop := first != nil
-				mu.Unlock()
-				if i >= n || stop {
-					return
-				}
-				c, err := f.fetchChunk(int64(i))
-				mu.Lock()
-				if err != nil {
-					if first == nil {
-						first = err
-					}
-					mu.Unlock()
-					return
-				}
-				copy(buf[int64(i)*chunkSize:], c)
-				done += int64(len(c))
-				d := done
-				mu.Unlock()
-				if progress != nil {
-					progress(d)
-				}
-			}
-		}()
-	}
-	wg.Wait()
-	if first != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	f := Open(ctx, src, expired, path, size)
+	var mu sync.Mutex
+	var done int64
+	parts := 1 + (len(buf)-1)/chunkSize
+	err := ForEach(ctx, parts, int(Parallel.Load()), func(ctx context.Context, i int) error {
+		off := i * chunkSize
+		part := buf[off:min(off+chunkSize, len(buf))]
+		if err := f.fetch(ctx, int64(off), part); err != nil {
+			return err
 		}
-		return nil, first
+		if progress != nil {
+			mu.Lock()
+			done += int64(len(part))
+			progress(done)
+			mu.Unlock()
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return buf, nil
 }
@@ -101,8 +77,10 @@ type File struct {
 	path    string
 	size    int64
 
-	mu     sync.Mutex
+	linkMu sync.Mutex
 	url    string
+
+	mu     sync.Mutex
 	pos    int64
 	chunks map[int64][]byte
 	order  []int64
@@ -174,8 +152,9 @@ func (f *File) chunk(idx int64) ([]byte, error) {
 		return c, nil
 	}
 	f.mu.Unlock()
-	data, err := f.fetchChunk(idx)
-	if err != nil {
+	off := idx * chunkSize
+	data := make([]byte, min(chunkSize, f.size-off))
+	if err := f.fetch(f.ctx, off, data); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
@@ -189,46 +168,42 @@ func (f *File) chunk(idx int64) ([]byte, error) {
 	return data, nil
 }
 
-// fetchChunk reads chunk idx with a bounded range, asking for a new link
-// when the one it has expired.
-func (f *File) fetchChunk(idx int64) ([]byte, error) {
-	f.mu.Lock()
-	u := f.url
-	f.mu.Unlock()
+// ReadRange fills dst from one bounded request. Short responses must be retried.
+func ReadRange(ctx context.Context, src Source, url string, off int64, dst []byte) error {
+	resp, err := src.Fetch(ctx, url, off, int64(len(dst)))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.ReadFull(resp.Body, dst)
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
 
-	start := idx * chunkSize
-	n := min(int64(chunkSize), f.size-start)
-	var data []byte
+// Resolve once for concurrent readers. A late failure cannot evict a newer URL.
+func (f *File) fetch(ctx context.Context, off int64, dst []byte) error {
+	var stale string
 	for attempt := 0; ; attempt++ {
-		if u == "" {
-			var err error
-			if u, err = f.src.DownloadURL(f.ctx, f.path); err != nil {
-				return nil, err
-			}
+		f.linkMu.Lock()
+		var err error
+		if f.url == "" || f.url == stale {
+			f.url, err = f.src.DownloadURL(ctx, f.path)
 		}
-		resp, err := f.src.Fetch(f.ctx, u, start, n)
-		if err == nil {
-			data, err = io.ReadAll(io.LimitReader(resp.Body, n))
-			resp.Body.Close()
-			if err == nil && int64(len(data)) == n {
-				break
-			}
-			if err == nil {
-				err = io.ErrUnexpectedEOF
-			}
+		u := f.url
+		f.linkMu.Unlock()
+		if err != nil {
+			return err
 		}
-		if attempt >= 2 || f.ctx.Err() != nil {
-			return nil, err
+		err = ReadRange(ctx, f.src, u, off, dst)
+		if err == nil || attempt >= 2 || ctx.Err() != nil {
+			return err
 		}
 		if f.expired != nil && f.expired(err) {
-			u = ""
+			stale = u
 		}
 	}
-
-	f.mu.Lock()
-	f.url = u
-	f.mu.Unlock()
-	return data, nil
 }
 
 // Close forgets what was read.

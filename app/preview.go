@@ -191,15 +191,16 @@ func (a *App) loadPreview(pv *previewState) {
 		}
 		switch pv.kind {
 		case kindImage:
-			img, video, err := decodePreviewImage(data)
+			img, decoder, err := decodePreviewImage(data)
 			a.update(func() {
 				if ctx.Err() != nil || a.pv != pv {
-					if video != nil {
-						video.Close()
-					}
 					return
 				}
 				pv.loading, pv.progress = false, 1
+				if decoder != nil && err == nil {
+					// The player creates reactive UI state on the main thread.
+					pv.video, err = ui.NewVideoPlayer(decoder)
+				}
 				if err != nil {
 					pv.err = "这种图片格式无法预览"
 					if errors.Is(err, remote.ErrTooLarge) {
@@ -207,9 +208,9 @@ func (a *App) loadPreview(pv *previewState) {
 					}
 					return
 				}
-				pv.image, pv.video, pv.data = img, video, data
-				if video != nil {
-					video.SetLoop(true)
+				pv.image, pv.data = img, data
+				if pv.video != nil {
+					pv.video.SetLoop(true)
 				}
 			})
 		case kindPDF:

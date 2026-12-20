@@ -17,11 +17,6 @@ import (
 	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
 
-const (
-	keyEscape = ui.KeyEscape
-	keyRight  = ui.KeyRight
-)
-
 func fileNamed(t *testing.T, a *App, dir, name string) baidu.File {
 	t.Helper()
 	for _, f := range a.listings[dir].files {
@@ -33,32 +28,33 @@ func fileNamed(t *testing.T, a *App, dir, name string) baidu.File {
 	return baidu.File{}
 }
 
+func waitPreview(t *testing.T, a *App, tt *ui.Tester, ready func() bool) {
+	t.Helper()
+	waitUntil(t, tt, a.pv.file.Name, func() bool {
+		if a.pv.err != "" {
+			t.Fatalf("preview %s: %s", a.pv.file.Name, a.pv.err)
+		}
+		return ready()
+	})
+}
+
 func TestPreviewText(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	a.router.Push(filesRoute("/文档"))
 	waitFor(t, tt, "读我.txt")
 	a.open(fileNamed(t, a, "/文档", "读我.txt"))
-	deadline := time.Now().Add(5 * time.Second)
-	for a.pv.buf == nil {
-		if a.pv.err != "" || time.Now().After(deadline) {
-			t.Fatalf("text did not load: %q", a.pv.err)
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
+	waitPreview(t, a, tt, func() bool { return a.pv.buf != nil })
 	if got := a.pv.buf.Line(0); got != "NetdiskGo 演示文件" {
 		t.Errorf("first line %q", got)
 	}
 	tt.Advance(time.Second)
 	save(t, tt, "preview-text")
-	if err := tt.Click("复制全文"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "复制全文")
 	tt.Advance(100 * time.Millisecond)
 	if got := tt.Clipboard(); !strings.HasPrefix(got, "NetdiskGo 演示文件\n") {
 		t.Errorf("clipboard %q", got)
 	}
-	tt.Key(0, keyEscape)
+	tt.Key(0, ui.KeyEscape)
 	tt.Advance(time.Second)
 	if a.pv != nil {
 		t.Error("Escape did not close the preview")
@@ -88,14 +84,10 @@ func TestPreviewCodeLanguages(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			a.open(fileNamed(t, a, "/代码", tc.name))
-			deadline := time.Now().Add(5 * time.Second)
-			for a.pv == nil || a.pv.buf == nil {
-				if a.pv == nil || a.pv.kind != kindCode || a.pv.err != "" || time.Now().After(deadline) {
-					t.Fatalf("code preview did not load: %+v", a.pv)
-				}
-				time.Sleep(10 * time.Millisecond)
-				tt.Advance(50 * time.Millisecond)
+			if a.pv == nil || a.pv.kind != kindCode {
+				t.Fatal("not a code preview")
 			}
+			waitPreview(t, a, tt, func() bool { return a.pv.buf != nil })
 			if lang := a.pv.buf.Language(); lang == nil || lang.Name != tc.language {
 				t.Fatalf("highlighting %v, want %s", lang, tc.language)
 			}
@@ -110,7 +102,7 @@ func TestPreviewCodeLanguages(t *testing.T) {
 	a.closePreview()
 }
 
-func TestPreviewMarkdownAndPDF(t *testing.T) {
+func TestPreviewMarkdown(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	const meta = "title: 京都行程"
 	const markdownPath = "/文档/旅行计划.md"
@@ -123,28 +115,12 @@ func TestPreviewMarkdownAndPDF(t *testing.T) {
 	if tt.HasText(meta) {
 		t.Fatal("front matter should start collapsed")
 	}
-	if err := tt.Click("Front Matter"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "Front Matter")
 	waitFor(t, tt, meta)
 	if _, ok := tt.Find("隐藏目录"); ok {
 		t.Fatal("a single heading should not open an outline")
 	}
 	save(t, tt, "preview-md")
-	a.open(fileNamed(t, a, "/文档", "年度报告.pdf"))
-	deadline := time.Now().Add(20 * time.Second)
-	for a.pv.doc == nil || a.pv.pages[0].bmp == nil {
-		if a.pv.err != "" || time.Now().After(deadline) {
-			t.Fatalf("pdf did not render: %q", a.pv.err)
-		}
-		time.Sleep(20 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
-	tt.Advance(time.Second)
-	save(t, tt, "preview-pdf")
-	if len(a.pv.doc.Pages) != 4 {
-		t.Errorf("pages %d", len(a.pv.doc.Pages))
-	}
 }
 
 func TestPreviewPDFZoom(t *testing.T) {
@@ -155,7 +131,8 @@ func TestPreviewPDFZoom(t *testing.T) {
 	a.open(fileNamed(t, a, "/文档", "年度报告.pdf"))
 	settle := func(what string, done func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
+		// A cold PDFium WebAssembly compile can take over 30s under -race.
+		deadline := time.Now().Add(time.Minute)
 		for !done() {
 			if a.pv.err != "" || time.Now().After(deadline) {
 				t.Fatalf("%s: %q", what, a.pv.err)
@@ -167,14 +144,16 @@ func TestPreviewPDFZoom(t *testing.T) {
 	settle("pdf did not render", func() bool { return a.pv.doc != nil && a.pv.pages[0].bmp != nil })
 	tt.Advance(time.Second)
 	pv := a.pv
+	save(t, tt, "preview-pdf")
+	if len(pv.doc.Pages) != 4 {
+		t.Errorf("pages %d", len(pv.doc.Pages))
+	}
 	if pv.pages[0].width != int(pv.pdfBase*2) {
 		t.Errorf("drawn %d wide, fits %v", pv.pages[0].width, pv.pdfBase)
 	}
 
 	// The buttons and the keys zoom, about the middle of the view.
-	if err := tt.Click("放大"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "放大")
 	tt.Advance(100 * time.Millisecond)
 	if pv.zoom != 1.5 {
 		t.Errorf("放大 zoomed to %v", pv.zoom)
@@ -208,7 +187,7 @@ func TestPreviewPDFZoom(t *testing.T) {
 	tt.Pinch(ui.Point{X: v.X + x, Y: v.Y + y}, 3)
 	tt.Advance(100 * time.Millisecond)
 	i1, fx1, fy1 := where()
-	if pv.zoom != 3 || i1 != i0 || abs(fx1-fx0) > 0.002 || abs(fy1-fy0) > 0.002 {
+	if pv.zoom != 3 || i1 != i0 || abs32(fx1-fx0) > 0.002 || abs32(fy1-fy0) > 0.002 {
 		t.Errorf("pinch: zoom %v, page %d at %v,%v, was %d at %v,%v", pv.zoom, i1, fx1, fy1, i0, fx0, fy0)
 	}
 
@@ -243,13 +222,6 @@ func TestPreviewPDFZoom(t *testing.T) {
 	}
 }
 
-func abs(f float32) float32 {
-	if f < 0 {
-		return -f
-	}
-	return f
-}
-
 func TestPreviewImage(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	a.gridView = true
@@ -257,20 +229,13 @@ func TestPreviewImage(t *testing.T) {
 	a.router.Push(filesRoute("/照片"))
 	waitFor(t, tt, "IMG_2310.jpg")
 	a.open(fileNamed(t, a, "/照片", "IMG_2312.jpg"))
-	deadline := time.Now().Add(5 * time.Second)
-	for !a.pv.hasImage() {
-		if a.pv.err != "" || time.Now().After(deadline) {
-			t.Fatalf("image did not load: %q", a.pv.err)
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
+	waitPreview(t, a, tt, a.pv.hasImage)
 	tt.Advance(time.Second)
 	save(t, tt, "preview-image")
 	if !tt.HasText("图片 · 15 KB · 640×480 · 3 / 24") {
 		t.Errorf("counter missing: %q", tt.Texts())
 	}
-	tt.Key(0, keyRight)
+	tt.Key(0, ui.KeyRight)
 	tt.Advance(100 * time.Millisecond)
 	if a.pv.file.Name != "IMG_2313.jpg" {
 		t.Errorf("Right went to %s", a.pv.file.Name)
@@ -291,21 +256,17 @@ func TestPreviewImage(t *testing.T) {
 // clipboardPicture waits for a picture on the clipboard and decodes it.
 func clipboardPicture(t *testing.T, tt *ui.Tester) image.Image {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if data, err := tt.ClipboardData().Read(transfer.PNG); err == nil {
-			img, err := png.Decode(bytes.NewReader(data))
-			if err != nil {
-				t.Fatal(err)
-			}
-			return img
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no picture was copied")
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
+	var data []byte
+	waitUntil(t, tt, "clipboard picture", func() bool {
+		var err error
+		data, err = tt.ClipboardData().Read(transfer.PNG)
+		return err == nil
+	})
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return img
 }
 
 func TestPreviewCopyImage(t *testing.T) {
@@ -313,14 +274,7 @@ func TestPreviewCopyImage(t *testing.T) {
 	a.router.Push(filesRoute("/照片"))
 	waitFor(t, tt, "IMG_2310.jpg")
 	a.open(fileNamed(t, a, "/照片", "IMG_2311.jpg"))
-	deadline := time.Now().Add(5 * time.Second)
-	for !a.pv.hasImage() {
-		if a.pv.err != "" || time.Now().After(deadline) {
-			t.Fatalf("image did not load: %q", a.pv.err)
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
+	waitPreview(t, a, tt, a.pv.hasImage)
 	tt.Advance(500 * time.Millisecond)
 	tt.Key(ui.Cmd, ui.KeyC)
 	if b := clipboardPicture(t, tt).Bounds(); b.Dx() != 640 || b.Dy() != 480 {
@@ -351,14 +305,7 @@ func TestPreviewPinchAndPan(t *testing.T) {
 	a.router.Push(filesRoute("/照片"))
 	waitFor(t, tt, "IMG_2310.jpg")
 	a.open(fileNamed(t, a, "/照片", "IMG_2311.jpg"))
-	deadline := time.Now().Add(5 * time.Second)
-	for !a.pv.hasImage() {
-		if a.pv.err != "" || time.Now().After(deadline) {
-			t.Fatalf("image did not load: %q", a.pv.err)
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
+	waitPreview(t, a, tt, a.pv.hasImage)
 	tt.Advance(500 * time.Millisecond)
 	v := a.pv.view
 	cx, cy := v.X+v.W/2, v.Y+v.H/2
@@ -430,14 +377,7 @@ func TestPreviewAudioStreams(t *testing.T) {
 	a.router.Push(filesRoute("/音乐"))
 	waitFor(t, tt, "和弦.wav")
 	a.open(fileNamed(t, a, "/音乐", "和弦.wav"))
-	deadline := time.Now().Add(5 * time.Second)
-	for a.pv.player == nil {
-		if a.pv.err != "" || time.Now().After(deadline) {
-			t.Fatalf("audio did not open: %q", a.pv.err)
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
+	waitPreview(t, a, tt, func() bool { return a.pv.player != nil })
 	if d := a.pv.player.Duration(); d < 5*time.Second || d > 7*time.Second {
 		t.Errorf("duration %v", d)
 	}
@@ -456,14 +396,7 @@ func TestPreviewNavigation(t *testing.T) {
 	waitFor(t, tt, "demo.go")
 	open := func(name string) {
 		a.open(fileNamed(t, a, "/文档", name))
-		deadline := time.Now().Add(5 * time.Second)
-		for a.pv.buf == nil {
-			if a.pv.err != "" || time.Now().After(deadline) {
-				t.Fatalf("%s failed to load: %s", name, a.pv.err)
-			}
-			time.Sleep(10 * time.Millisecond)
-			tt.Advance(50 * time.Millisecond)
-		}
+		waitPreview(t, a, tt, func() bool { return a.pv.buf != nil })
 		tt.Advance(time.Second)
 	}
 	check := func(label string, want bool) ui.Rect {
@@ -477,9 +410,7 @@ func TestPreviewNavigation(t *testing.T) {
 	}
 	click := func(label string) {
 		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
+		mustClick(t, tt, label)
 		tt.Advance(time.Second)
 	}
 	open("demo.go")

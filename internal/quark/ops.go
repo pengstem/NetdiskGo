@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,11 +16,12 @@ import (
 )
 
 type operationResult struct {
-	FID    string `json:"fid"`
-	Task   string `json:"task_id"`
-	Finish bool   `json:"finish"`
-	Status *int   `json:"status"`
-	Result struct {
+	FID     string `json:"fid"`
+	ShareID string `json:"share_id"`
+	Task    string `json:"task_id"`
+	Finish  bool   `json:"finish"`
+	Status  *int   `json:"status"`
+	Result  struct {
 		Code json.Number `json:"code"`
 		List []struct {
 			Status int         `json:"status"`
@@ -51,29 +53,48 @@ func (r operationResult) checked(op, endpoint string) (operationResult, error) {
 }
 
 // Quark completes some requests inline and others in a background task.
-// A lost response does not mean a write failed. Poll only the returned task.
 func (c *Client) mutate(ctx context.Context, op, endpoint string, body any) (operationResult, error) {
-	var r struct{ Data operationResult }
+	var r response[operationResult]
 	if err := c.api(ctx, drive+endpoint, nil, body, &r); err != nil {
 		return operationResult{}, err
 	}
 	if r.Data.Task == "" || r.Data.Finish {
 		return r.Data.checked(op, endpoint)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	result, err := c.waitTask(ctx, r.Data.Task, 2*time.Minute)
+	switch err {
+	case nil:
+		return result.checked(op, endpoint)
+	case errNoStatus:
+		return operationResult{}, fmt.Errorf("未取得%s任务状态，请刷新后确认结果", op)
+	case errTaskFailed:
+		return operationResult{}, fmt.Errorf("夸克%s任务失败，请刷新后重试", op)
+	default:
+		return operationResult{}, fmt.Errorf("%s任务已提交，请刷新后确认结果：%w", op, err)
+	}
+}
+
+var (
+	errNoStatus   = errors.New("未取得任务状态")
+	errTaskFailed = errors.New("任务失败")
+)
+
+// Never repeat a write after a lost response. Poll only its task ID.
+func (c *Client) waitTask(ctx context.Context, task string, timeout time.Duration) (operationResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for retry := 0; ; retry++ {
-		var state struct{ Data operationResult }
-		q := url.Values{"task_id": {r.Data.Task}, "retry_index": {strconv.Itoa(retry)}}
+		var state response[operationResult]
+		q := url.Values{"task_id": {task}, "retry_index": {strconv.Itoa(retry)}}
 		if err := c.api(ctx, drive+"/task", q, nil, &state); err != nil {
-			return operationResult{}, fmt.Errorf("%s任务已提交，请刷新后确认结果：%w", op, err)
+			return operationResult{}, err
 		}
 		if state.Data.Status == nil {
-			return operationResult{}, fmt.Errorf("未取得%s任务状态，请刷新后确认结果", op)
+			return operationResult{}, errNoStatus
 		}
 		switch *state.Data.Status {
 		case 2:
-			return state.Data.checked(op, endpoint)
+			return state.Data, nil
 		case 0, 1:
 			select {
 			case <-ctx.Done():
@@ -81,7 +102,7 @@ func (c *Client) mutate(ctx context.Context, op, endpoint string, body any) (ope
 			case <-time.After(min(time.Duration(retry+1)*300*time.Millisecond, 2*time.Second)):
 			}
 		default:
-			return operationResult{}, fmt.Errorf("夸克%s任务失败，请刷新后重试", op)
+			return operationResult{}, errTaskFailed
 		}
 	}
 }
@@ -129,39 +150,31 @@ func (c *Client) ensureDir(ctx context.Context, dir string) (string, error) {
 	if !validPath(dir) {
 		return "", errors.New("无效的上传目录")
 	}
-	if dir == "/" {
-		return "0", nil
+	if id := c.cachedID(dir); id != "" {
+		return id, nil
 	}
 	c.dirMu.Lock()
 	defer c.dirMu.Unlock()
 	parent, p := "0", "/"
-	for _, name := range strings.Split(dir[1:], "/") {
+	for name := range strings.SplitSeq(dir[1:], "/") {
 		child := path.Join(p, name)
-		c.mu.Lock()
-		id := c.ids[child]
-		c.mu.Unlock()
+		id := c.cachedID(child)
 		if id == "" {
 			files, err := c.List(ctx, p, baidu.Order{})
 			if err != nil {
 				return "", err
 			}
-			for _, f := range files {
-				if f.Name == name {
-					if !f.IsDir {
-						return "", fmt.Errorf("上传目录与文件「%s」同名", name)
-					}
-					id, err = c.resolve(ctx, child)
-					if err != nil {
-						return "", err
-					}
-					break
-				}
-			}
-			if id == "" {
+			i := slices.IndexFunc(files, func(f baidu.File) bool { return f.Name == name })
+			switch {
+			case i < 0:
 				id, err = c.createDir(ctx, parent, child)
-				if err != nil {
-					return "", err
-				}
+			case !files[i].IsDir:
+				return "", fmt.Errorf("上传目录与文件「%s」同名", name)
+			default:
+				id, err = c.resolve(ctx, child)
+			}
+			if err != nil {
+				return "", err
 			}
 		}
 		parent, p = id, child
@@ -173,11 +186,20 @@ func (c *Client) ensureDir(ctx context.Context, dir string) (string, error) {
 func (c *Client) forget(paths []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.forgetLocked(paths)
+}
+
+// Walk ancestors once per cached path, even if a whole folder was cleared.
+func (c *Client) forgetLocked(paths []string) {
+	stale := make(map[string]bool, len(paths))
 	for _, p := range paths {
-		delete(c.ids, p)
-		for child := range c.ids {
-			if strings.HasPrefix(child, p+"/") {
-				delete(c.ids, child)
+		stale[p] = true
+	}
+	for p := range c.ids {
+		for ancestor := p; len(ancestor) > 1; ancestor = path.Dir(ancestor) {
+			if stale[ancestor] {
+				delete(c.ids, p)
+				break
 			}
 		}
 	}
@@ -197,8 +219,8 @@ func (c *Client) Rename(ctx context.Context, p, name string) error {
 	if err = c.renameID(ctx, id, name); err != nil {
 		return err
 	}
-	c.forget([]string{p})
 	c.mu.Lock()
+	c.forgetLocked([]string{p})
 	c.ids[path.Join(path.Dir(p), name)] = id
 	c.mu.Unlock()
 	return nil
@@ -314,9 +336,7 @@ func (c *Client) relocate(ctx context.Context, paths, names []string, dir string
 			if copied.Name == names[i] {
 				continue
 			}
-			c.mu.Lock()
-			copyID := c.ids[copied.Path]
-			c.mu.Unlock()
+			copyID := c.cachedID(copied.Path)
 			if copyID == "" || key(copyID) != copied.FsID {
 				return errors.New("副本位置已变化，请刷新目标目录")
 			}

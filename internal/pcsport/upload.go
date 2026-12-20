@@ -12,13 +12,13 @@ import (
 	"crypto/md5"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,6 +32,8 @@ import (
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/multipartreader"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/rio"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/uploader"
+
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // Progress reports bytes sent of the total.
@@ -78,7 +80,7 @@ func Upload(ctx context.Context, pcs *baidupcs.BaiduPCS, local, savePath string,
 	if err != nil {
 		return err
 	}
-	nd := &pcsDisk{pcs: pcs, target: savePath, parts: &partUpload{pcs: pcs, target: savePath, client: uploadClient(pcs)}}
+	nd := newPCSDisk(pcs, savePath)
 	return upload(ctx, nd, f, info.Size(), info.ModTime().UnixNano(), parallel, progress, from, note)
 }
 
@@ -199,57 +201,28 @@ func send(ctx context.Context, nd disk, f io.ReaderAt, r *Resume, block int64, p
 // sendParts sends the parts not sent yet over parallel connections,
 // noting each as the netdisk has it.
 func sendParts(ctx context.Context, nd disk, f io.ReaderAt, r *Resume, block int64, parallel int, progress Progress, note func(Resume)) error {
-	partLen := func(i int) int64 { return min(block, r.Size-int64(i)*block) }
+	var mu sync.Mutex
 	var sent atomic.Int64
 	sent.Store(r.completed(block))
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var (
-		mu       sync.Mutex
-		next     int
-		firstErr error
-		wg       sync.WaitGroup
-	)
-	take := func() int {
+	err := remote.ForEach(ctx, len(r.Parts), parallel, func(ctx context.Context, i int) error {
+		if r.Parts[i] != "" {
+			return nil
+		}
+		off := int64(i) * block
+		sum, err := sendPart(ctx, nd, f, r.ID, i, off, min(block, r.Size-off), &sent, func() { progress(sent.Load(), r.Size) })
+		if err != nil {
+			return err
+		}
 		mu.Lock()
-		defer mu.Unlock()
-		for next < len(r.Parts) && r.Parts[next] != "" {
-			next++
-		}
-		if next >= len(r.Parts) || firstErr != nil {
-			return -1
-		}
-		next++
-		return next - 1
+		r.Parts[i] = sum
+		note(r.clone())
+		mu.Unlock()
+		return nil
+	})
+	if err != nil && ctx.Err() == nil {
+		return fmt.Errorf("上传失败：%w", err)
 	}
-	for range max(parallel, 1) {
-		wg.Go(func() {
-			for {
-				i := take()
-				if i < 0 {
-					return
-				}
-				sum, err := sendPart(ctx, nd, f, r.ID, i, int64(i)*block, partLen(i), &sent, func() { progress(sent.Load(), r.Size) })
-				mu.Lock()
-				if err != nil {
-					if firstErr == nil && ctx.Err() == nil {
-						firstErr = err
-					}
-					mu.Unlock()
-					cancel()
-					return
-				}
-				r.Parts[i] = sum
-				note(r.clone())
-				mu.Unlock()
-			}
-		})
-	}
-	wg.Wait()
-	if firstErr != nil {
-		return fmt.Errorf("上传失败：%w", firstErr)
-	}
-	return context.Cause(ctx)
+	return err
 }
 
 // sendPart sends one part, trying again after a pause when it fails,
@@ -289,7 +262,14 @@ func sendPart(ctx context.Context, nd disk, f io.ReaderAt, id string, seq int, o
 type pcsDisk struct {
 	pcs    *baidupcs.BaiduPCS
 	target string
-	parts  *partUpload
+	client *http.Client
+}
+
+func newPCSDisk(pcs *baidupcs.BaiduPCS, target string) *pcsDisk {
+	// Reuse the session transport and cookies with a longer timeout for parts.
+	c := pcs.GetClient()
+	client := &http.Client{Jar: c.Jar, Transport: c.Client.Transport, Timeout: 200 * time.Second}
+	return &pcsDisk{pcs: pcs, target: target, client: client}
 }
 
 func (d *pcsDisk) precreate(f io.ReaderAt, r *Resume, id string) (bool, string, error) {
@@ -298,17 +278,14 @@ func (d *pcsDisk) precreate(f io.ReaderAt, r *Resume, id string) (bool, string, 
 		return false, "", fmt.Errorf("获取用户信息失败：%w", perr)
 	}
 	now := time.Now().Unix()
-	offset, err := dataOffset(r.MD5, uk, now, r.Size, sliceContent)
-	if err != nil {
-		return false, "", err
-	}
+	offset := dataOffset(r.MD5, uk, now, r.Size, sliceContent)
 	content := make([]byte, sliceContent)
 	n, err := f.ReadAt(content, offset)
 	if err != nil && err != io.EOF {
 		return false, "", err
 	}
 	content, length := content[:n], int64(n)
-	b64 := strings.TrimRight(base64.StdEncoding.EncodeToString(content), "=")
+	b64 := base64.RawStdEncoding.EncodeToString(content)
 	perr, res := d.pcs.RapidUpload(d.target, baidupcs.OverWritePolicy, id, r.MD5, r.Slice, b64,
 		strconv.FormatUint(uint64(r.CRC32), 10), offset, length, r.Size, now, r.Blocks)
 	if perr != nil {
@@ -323,68 +300,37 @@ func (d *pcsDisk) precreate(f io.ReaderAt, r *Resume, id string) (bool, string, 
 	return res.ReturnType == 2, res.UploadID, nil
 }
 
-func (d *pcsDisk) part(ctx context.Context, id string, seq int, off int64, r rio.ReaderLen64) (string, error) {
-	return d.parts.TmpFile(ctx, id, d.target, seq, off, r)
-}
-
 func (d *pcsDisk) create(id string, size int64, parts []string) error {
 	sums := make(map[int]string, len(parts))
 	for i, p := range parts {
 		sums[i] = p
 	}
-	return d.parts.CreateSuperFile(d.pcs.GetPCSAddr(), baidupcs.OverWritePolicy, id, size, sums)
+	return d.pcs.UploadCreateSuperFile(id, baidupcs.OverWritePolicy, size, d.target, sums)
 }
 
-// partUpload sends parts to the PCS host of the session, whose
-// certificate is checked.
-type partUpload struct {
-	pcs    *baidupcs.BaiduPCS
-	target string
-	client *requester.HTTPClient
-}
-
-// uploadClient sends parts over the session's transport, with a longer
-// timeout for a whole part.
-func uploadClient(pcs *baidupcs.BaiduPCS) *requester.HTTPClient {
-	c := requester.NewHTTPClient()
-	c.SetCookiejar(pcs.GetClient().Jar)
-	c.SetTimeout(200 * time.Second)
-	c.SetKeepAlive(true) // makes the library's transport, which we replace
-	c.Client.Transport = pcs.GetClient().Client.Transport
-	return c
-}
-
-func (pu *partUpload) Precreate() (string, pcserror.Error) {
-	return pu.pcs.GetPCSAddr(), nil
-}
-
-func (pu *partUpload) TmpFile(ctx context.Context, uploadID, target string, seq int, off int64, r rio.ReaderLen64) (string, error) {
+func (d *pcsDisk) part(ctx context.Context, id string, seq int, off int64, r rio.ReaderLen64) (string, error) {
 	var hardErr *uploader.MultiError
-	sum, perr := pu.pcs.UploadTmpFile(uploadID, target, seq, off, func(u string, jar http.CookieJar) (*http.Response, error) {
+	sum, perr := d.pcs.UploadTmpFile(id, d.target, seq, off, func(u string, _ http.CookieJar) (*http.Response, error) {
 		mr := multipartreader.NewMultipartReader()
 		mr.AddFormFile("uploadedfile", "", r)
-		mr.CloseMultipart()
-		type result struct {
-			resp *http.Response
-			err  error
+		if err := mr.CloseMultipart(); err != nil {
+			return nil, err
 		}
-		done := make(chan result, 1)
-		go func() {
-			resp, err := pu.client.Req(http.MethodPost, u, mr, nil)
-			if resp != nil {
-				switch resp.StatusCode {
-				case 400, 401, 403, 413:
-					hardErr = &uploader.MultiError{Terminated: true}
-				}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, mr)
+		if err != nil {
+			return nil, err
+		}
+		req.ContentLength = mr.Len()
+		req.Header.Set("Content-Type", mr.ContentType())
+		req.Header.Set("User-Agent", requester.UserAgent)
+		resp, err := d.client.Do(req)
+		if resp != nil {
+			switch resp.StatusCode {
+			case 400, 401, 403, 413:
+				hardErr = &uploader.MultiError{Terminated: true}
 			}
-			done <- result{resp, err}
-		}()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case r := <-done:
-			return r.resp, r.err
 		}
+		return resp, err
 	})
 	// Only on this temporary part endpoint does a missing file mean
 	// the upload session is gone.
@@ -395,18 +341,7 @@ func (pu *partUpload) TmpFile(ctx context.Context, uploadID, target string, seq 
 		hardErr.Err = perr
 		return sum, hardErr
 	}
-	if perr != nil {
-		return sum, perr
-	}
-	return sum, nil
-}
-
-func (pu *partUpload) CreateSuperFile(host, policy, uploadID string, size int64, sums map[int]string) error {
-	pu.pcs.SetPCSAddr(host)
-	if perr := pu.pcs.UploadCreateSuperFile(uploadID, policy, size, pu.target, sums); perr != nil {
-		return perr
-	}
-	return nil
+	return sum, perr
 }
 
 func blockSizeFor(size int64) int64 {
@@ -421,22 +356,13 @@ func blockSizeFor(size int64) int64 {
 
 // dataOffset is where the netdisk asks for a slice of the content to
 // prove a rapid upload has it.
-func dataOffset(contentMD5 string, uk, t, size, sub int64) (int64, error) {
-	h := md5.New()
-	io.WriteString(h, fmt.Sprintf("%d%s%d", uk, contentMD5, t))
-	mixed := hex.EncodeToString(h.Sum(nil))
-	raw, err := strconv.ParseInt(mixed[:8], 16, 64)
-	if err != nil {
-		return 0, err
+func dataOffset(contentMD5 string, uk, t, size, sub int64) int64 {
+	if size <= sub {
+		return 0
 	}
-	if size-sub+1 <= 1 {
-		return 0, nil
-	}
-	return raw % (size - sub + 1), nil
+	sum := md5.Sum([]byte(fmt.Sprintf("%d%s%d", uk, contentMD5, t)))
+	return int64(binary.BigEndian.Uint32(sum[:4])) % (size - sub + 1)
 }
-
-// Dir returns the directory of a netdisk path, for making it first.
-func Dir(p string) string { return path.Dir(p) }
 
 // ProbeUpload sends random parts over parallel connections for up to d,
 // to an upload it never joins, so the netdisk keeps nothing, and returns
@@ -451,7 +377,7 @@ func ProbeUpload(ctx context.Context, pcs *baidupcs.BaiduPCS, target string, par
 	}
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	pu := &partUpload{pcs: pcs, target: target, client: uploadClient(pcs)}
+	pu := newPCSDisk(pcs, target)
 	part := make([]byte, baidupcs.MinUploadBlockSize)
 	rand.Read(part)
 	var (
@@ -460,12 +386,10 @@ func ProbeUpload(ctx context.Context, pcs *baidupcs.BaiduPCS, target string, par
 		wg    sync.WaitGroup
 	)
 	for w := range max(parallel, 1) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for seq := w; ctx.Err() == nil; seq += parallel {
 				r := &countReader{r: bytes.NewReader(part), n: int64(len(part)), sent: &total}
-				if _, err := pu.TmpFile(ctx, res.UploadID, target, seq%2, int64(seq%2)*int64(len(part)), r); err != nil && ctx.Err() == nil {
+				if _, err := pu.part(ctx, res.UploadID, seq%2, int64(seq%2)*int64(len(part)), r); err != nil && ctx.Err() == nil {
 					mu.Lock()
 					errs++
 					lastErr = err
@@ -473,7 +397,7 @@ func ProbeUpload(ctx context.Context, pcs *baidupcs.BaiduPCS, target string, par
 					time.Sleep(300 * time.Millisecond)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	return total.Load(), errs, lastErr

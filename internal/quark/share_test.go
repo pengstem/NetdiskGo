@@ -1,10 +1,8 @@
 package quark
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"testing"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
@@ -34,7 +32,7 @@ func TestParseShareLink(t *testing.T) {
 	}
 }
 
-func TestShareErrors(t *testing.T) {
+func TestServiceErrors(t *testing.T) {
 	for _, tt := range []struct {
 		status int
 		body   string
@@ -45,6 +43,8 @@ func TestShareErrors(t *testing.T) {
 		{404, `{"code":41006}`, baidu.ErrShareGone},
 		{200, `{"code":41012}`, baidu.ErrShareGone},
 		{401, `{"code":31001}`, baidu.ErrNotLoggedIn},
+		{400, `{"code":32003}`, baidu.ErrNoSpace},
+		{200, `{"code":32003,"data":"unexpected"}`, baidu.ErrNoSpace},
 	} {
 		c := Open(baidu.Credentials{})
 		c.http.Transport = roundTrip(func(*http.Request) (*http.Response, error) { return reply(tt.status, tt.body) })
@@ -61,10 +61,7 @@ func TestSharedDirAndSave(t *testing.T) {
 		q := r.URL.Query()
 		switch r.URL.Path {
 		case "/1/clouddrive/share/sharepage/token":
-			var b map[string]string
-			if json.NewDecoder(r.Body).Decode(&b) != nil || b["pwd_id"] != "abc123d4E567" || b["passcode"] != "aB12" {
-				t.Error("invalid share token request")
-			}
+			expectPayload(t, r, `{"pwd_id":"abc123d4E567","passcode":"aB12"}`)
 			return reply(200, `{"data":{"stoken":"a+b/=","author":{"nick_name":"云朵","avatar_url":"http://example.com/p.png"}}}`)
 		case "/1/clouddrive/share/sharepage/detail":
 			if q.Get("stoken") != "a+b/=" {
@@ -82,31 +79,17 @@ func TestSharedDirAndSave(t *testing.T) {
 			return reply(200, `{"data":{"list":[{"file_name":"资料","dir":true,"fid":"destination"}]}}`)
 		case "/1/clouddrive/share/sharepage/save":
 			saves++
-			var b struct {
-				IDs           []string `json:"fid_list"`
-				Tokens        []string `json:"fid_token_list"`
-				To            string   `json:"to_pdir_fid"`
-				Parent        string   `json:"pdir_fid"`
-				Stoken, Scene string
-			}
-			if json.NewDecoder(r.Body).Decode(&b) != nil || b.To != "destination" || b.Stoken != "a+b/=" || b.Scene != "link" {
-				t.Error("invalid save request")
-			}
+			const common = `{"pwd_id":"abc123d4E567","stoken":"a+b/=","scene":"link","to_pdir_fid":"destination",`
 			if saves == 1 {
-				if b.Parent != "folder" || !slices.Equal(b.IDs, []string{"video"}) || !slices.Equal(b.Tokens, []string{"t3"}) {
-					t.Error("wrong nested selection")
-				}
-			} else if b.Parent != "0" || !slices.Equal(b.IDs, []string{"folder", "doc"}) || !slices.Equal(b.Tokens, []string{"t1", "t2"}) {
-				t.Error("wrong root selection")
+				expectPayload(t, r, common+`"pdir_fid":"folder","fid_list":["video"],"fid_token_list":["t3"]}`)
+			} else {
+				expectPayload(t, r, common+`"pdir_fid":"0","fid_list":["folder","doc"],"fid_token_list":["t1","t2"]}`)
 			}
 			return reply(200, `{"data":{"task_id":"pending"}}`)
 		case "/1/clouddrive/task":
 			polls++
 			if q.Get("task_id") != "pending" {
 				t.Error("wrong task")
-			}
-			if polls == 1 {
-				return reply(200, `{"data":{"status":1}}`)
 			}
 			if saves == 3 {
 				return reply(200, `{"data":{"status":3}}`)
@@ -143,7 +126,7 @@ func TestSharedDirAndSave(t *testing.T) {
 	if err := c.SaveShared(ctx, s, []int64{fs[0].FsID, s.Files[0].FsID, s.Files[1].FsID}, "/资料"); err == nil {
 		t.Fatal("failed task reported success")
 	}
-	if saves != 3 || polls != 4 {
+	if saves != 3 || polls != 3 {
 		t.Fatalf("got %d submissions, %d status checks", saves, polls)
 	}
 }

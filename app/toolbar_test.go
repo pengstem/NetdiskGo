@@ -29,9 +29,7 @@ func TestSortMenu(t *testing.T) {
 	a.gridView = true
 	a.refresh()
 	tt.Advance(time.Second)
-	if err := tt.Click("排序方式"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "排序方式")
 	if m := menuLabels(tt); !slices.Contains(m, "修改日期") || !slices.Contains(m, "降序") {
 		t.Fatalf("menu %q", m)
 	}
@@ -41,7 +39,7 @@ func TestSortMenu(t *testing.T) {
 	if a.order.By != "size" || !a.order.Desc {
 		t.Errorf("order %+v", a.order)
 	}
-	tt.Click("排序方式")
+	mustClick(t, tt, "排序方式")
 	if err := chooseMenu(tt, "升序"); err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +74,7 @@ func TestCompactToolbar(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.ClickAt(ui.Point{X: 600, Y: 400})
 	tt.Advance(time.Second)
-	if err := tt.Click("视图"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "视图")
 	if err := chooseMenu(tt, "网格"); err != nil {
 		t.Fatalf("%v; menu %q", err, menuLabels(tt))
 	}
@@ -89,9 +85,7 @@ func TestCompactToolbar(t *testing.T) {
 	a.router.Push("/transfers")
 	tt.Advance(time.Second)
 	save(t, tt, "compact-transfers")
-	if err := tt.Click("进行中 0"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "进行中 0")
 	if m := menuLabels(tt); len(m) != 2 {
 		t.Fatalf("menu %q", m)
 	}
@@ -171,9 +165,7 @@ func TestPathFolds(t *testing.T) {
 	if !tt.HasText(path.Base(dir)) {
 		t.Errorf("the folder's name is gone; texts %q", tt.Texts())
 	}
-	if err := tt.Click("上层文件夹"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, tt, "上层文件夹")
 	parent := path.Base(path.Dir(dir))
 	m := menuLabels(tt)
 	if len(m) == 0 || m[0] != parent {

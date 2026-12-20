@@ -153,7 +153,7 @@ func (a *App) offlineDialog(t *ui.Theme, p *palette) {
 		if c == nil {
 			return
 		}
-		a.runOperation(func(ctx context.Context) error {
+		a.run(func(ctx context.Context, _ diskClient) error {
 			return c.AddOffline(ctx, src, dir)
 		}, nil, "已添加离线任务", func() {
 			o.url = ""

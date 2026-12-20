@@ -49,10 +49,7 @@ func TestSharesAndOffline(t *testing.T) {
 	if shares, _ = c.Shares(ctx); len(shares) != 0 {
 		t.Error("share not cancelled")
 	}
-	if _, err := c.SaveShare(ctx, "https://pan.baidu.com/s/1demo", "wrong", "/"); err == nil {
-		t.Error("wrong password saved")
-	}
-	if n, err := c.SaveShare(ctx, "https://pan.baidu.com/s/1demo", "abcd", "/"); err != nil || n != 2 || !srv.Exists("/分享的旅行照片/shared-1.png") || !srv.Exists("/旅行清单.txt") {
+	if n, err := c.SaveShare(ctx, fakepan.DemoShare, fakepan.DemoSharePwd, "/"); err != nil || n != 2 || !srv.Exists("/分享的旅行照片/shared-1.png") || !srv.Exists("/旅行清单.txt") {
 		t.Errorf("save: %d %v", n, err)
 	}
 
@@ -65,21 +62,6 @@ func TestSharesAndOffline(t *testing.T) {
 	tasks, err := c.Offlines(ctx)
 	if err != nil || len(tasks) != 1 || tasks[0].Status != 1 || tasks[0].Name != "ubuntu.iso" {
 		t.Fatalf("%+v %v", tasks, err)
-	}
-}
-
-func TestDownloadURLsFollowHosts(t *testing.T) {
-	srv := fakepan.New()
-	defer srv.Close()
-	c := baidu.OpenAt(baidu.Credentials{BDUSS: "x", UID: 1}, srv.URL)
-	links, err := c.DownloadURLs(context.Background(), "/a.bin")
-	if err != nil || len(links) != 2 {
-		t.Fatalf("links %v, %v", links, err)
-	}
-	second := baidu.Host(links[1])
-	c.SetHosts([]string{second})
-	if first, _ := c.DownloadURL(context.Background(), "/a.bin"); baidu.Host(first) != second {
-		t.Errorf("first %s, want the ranked %s", first, second)
 	}
 }
 

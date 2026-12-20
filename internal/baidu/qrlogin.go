@@ -1,6 +1,7 @@
 package baidu
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -56,7 +57,6 @@ func NewQRLogin(ctx context.Context) (*QRLogin, error) {
 	var res struct {
 		ImgURL string `json:"imgurl"`
 		Sign   string `json:"sign"`
-		Errno  int    `json:"errno"`
 	}
 	params := url.Values{
 		"lp":          {"pc"},
@@ -148,11 +148,10 @@ func (q *QRLogin) Finish(ctx context.Context) (Credentials, error) {
 	if q.v == "" {
 		return Credentials{}, errors.New("二维码尚未确认")
 	}
-	home := "https://pan.baidu.com/disk/home"
 	params := url.Values{
 		"v":            {millis()},
 		"bduss":        {q.v},
-		"u":            {home},
+		"u":            {diskHome},
 		"loginVersion": {"v4"},
 		"qrcode":       {"1"},
 		"tpl":          {"netdisk"},
@@ -165,14 +164,13 @@ func (q *QRLogin) Finish(ctx context.Context) (Credentials, error) {
 		return Credentials{}, fmt.Errorf("登录失败：%w", err)
 	}
 	// The netdisk's STOKEN comes from passport's auth redirect to it.
-	auth := url.Values{"return_type": {"5"}, "tpl": {"netdisk"}, "u": {home}}
+	auth := url.Values{"return_type": {"5"}, "tpl": {"netdisk"}, "u": {diskHome}}
 	if _, err := q.get(ctx, passport+"/v3/login/api/auth/?"+auth.Encode()); err != nil {
 		return Credentials{}, fmt.Errorf("获取 STOKEN 失败：%w", err)
 	}
-	pan, _ := url.Parse("https://pan.baidu.com/")
 	cr := Credentials{}
 	var parts []string
-	for _, ck := range q.hc.Jar.Cookies(pan) {
+	for _, ck := range q.hc.Jar.Cookies(panURL) {
 		parts = append(parts, ck.Name+"="+ck.Value)
 		switch ck.Name {
 		case "BDUSS":
@@ -211,12 +209,11 @@ func (q *QRLogin) get(ctx context.Context, u string) ([]byte, error) {
 
 // jsonp returns the JSON object inside a JSONP or parenthesized body.
 func jsonp(b []byte) []byte {
-	s := string(b)
-	i, j := strings.IndexByte(s, '{'), strings.LastIndexByte(s, '}')
+	i, j := bytes.IndexByte(b, '{'), bytes.LastIndexByte(b, '}')
 	if i < 0 || j < i {
 		return b
 	}
-	return []byte(s[i : j+1])
+	return b[i : j+1]
 }
 
 func millis() string { return strconv.FormatInt(time.Now().UnixMilli(), 10) }

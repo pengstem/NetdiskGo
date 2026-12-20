@@ -143,10 +143,7 @@ func (a *App) load(l *listing) {
 	order := a.order
 	go func() {
 		files, err := s.client.List(context.Background(), l.dir, order)
-		a.update(func() {
-			if a.sess != s {
-				return
-			}
+		a.updateFor(s.client, func() {
 			l.loading = false
 			if a.restoringDir == l.dir {
 				a.finishDirRestore(err)
@@ -178,6 +175,18 @@ func (a *App) reload(dir string) {
 
 // sortFiles puts folders first, then sorts by the order asked.
 func sortFiles(files []baidu.File, o baidu.Order) {
+	// Build each collation key once for large folders. Small folders are
+	// cheaper to compare directly without allocating a key table.
+	var keys map[string]string
+	if o.By == "name" && len(files) >= 64 {
+		var buf collate.Buffer
+		keys = make(map[string]string, len(files))
+		for i := range files {
+			name := files[i].Name
+			keys[name] = string(nameCollator.KeyFromString(&buf, name))
+			buf.Reset()
+		}
+	}
 	slices.SortStableFunc(files, func(x, y baidu.File) int {
 		if x.IsDir != y.IsDir {
 			if x.IsDir {
@@ -192,7 +201,11 @@ func sortFiles(files []baidu.File, o baidu.Order) {
 		case "size":
 			r = cmp.Compare(x.Size, y.Size)
 		default:
-			r = naturalCompare(x.Name, y.Name)
+			if keys != nil {
+				r = cmp.Compare(keys[x.Name], keys[y.Name])
+			} else {
+				r = nameCollator.CompareString(x.Name, y.Name)
+			}
 		}
 		if o.Desc {
 			r = -r
@@ -205,8 +218,6 @@ func sortFiles(files []baidu.File, o baidu.Order) {
 // aside, and numbers by their value, so that "2" comes before "10". It is
 // used on the UI thread only.
 var nameCollator = collate.New(language.SimplifiedChinese, collate.IgnoreCase, collate.Numeric)
-
-func naturalCompare(a, b string) int { return nameCollator.CompareString(a, b) }
 
 // open opens a file: a folder goes into it, a file previews.
 func (a *App) open(f baidu.File) {
