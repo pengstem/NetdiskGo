@@ -119,7 +119,7 @@ func (a *App) updateTray() {
 		return
 	}
 	tray, err := mygo.NewTray(mygo.TrayOptions{
-		ID: "main", Icon: b.Bytes(), IconIsTemplate: true, ToolTip: "云渡 · NetdiskGo",
+		ID: "main", Icon: b.Bytes(), IconIsTemplate: true, ToolTip: "NetdiskGo",
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.ShowWindow() }},
 			mygo.Separator(),

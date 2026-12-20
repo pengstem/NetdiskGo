@@ -91,7 +91,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 				})
 			})
 			section(t, p, "关于", func() {
-				settingRow(t, p, "云渡 · NetdiskGo", "", version()+" · 百度网盘与夸克网盘客户端", func() {
+				settingRow(t, p, "NetdiskGo", "", version()+" · 百度网盘与夸克网盘客户端", func() {
 					if a.CheckForUpdates != nil {
 						pill(t, p, "", "检查更新…", false).OnClick(a.CheckForUpdates)
 					}

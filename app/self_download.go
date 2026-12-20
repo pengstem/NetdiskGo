@@ -15,7 +15,7 @@ import (
 func (a *App) autoSelfDialog(t *ui.Theme, p *palette) {
 	next := a.dlg.fastChoice
 	dialogTitle(t, "要为这个账号启用自动快传吗？", "夸克网盘 · "+a.sess.user.Name)
-	ui.Text("云渡会通过夸克「发给自己」加速单文件下载。预览或播放视频时，只有缺少可用的转码版本才会尝试快传。登录此账号的其他设备也能看到记录。").Style(style.TextColor(t.TextMuted))
+	ui.Text("NetdiskGo 会通过夸克「发给自己」加速单文件下载。预览或播放视频时，只有缺少可用的转码版本才会尝试快传。登录此账号的其他设备也能看到记录。").Style(style.TextColor(t.TextMuted))
 	ui.Text("实际速度取决于网络。可随时在设置中更改。").Style(style.TextColor(t.TextMuted))
 	choose := func(enable bool) {
 		a.cancelDialog()

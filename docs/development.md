@@ -35,7 +35,7 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 
 ### 多网盘与兼容性
 
-应用和模块名为 NetdiskGo，界面显示「云渡」。如果应用数据根目录下已有 BaiduNetGo 目录，启动时会继续使用它。应用标识、钥匙串服务、签名证书和 `BAIDUNETGO_*` 调试变量沿用原名。
+应用、模块和界面统一使用 NetdiskGo。如果应用数据根目录下已有 BaiduNetGo 目录，启动时会继续使用它。应用标识、钥匙串服务、签名证书和 `BAIDUNETGO_*` 调试变量沿用原名。
 
 账号凭据中空的 `provider` 代表百度，`quark` 代表夸克。百度使用原有的正数 UK，夸克使用用户标识映射出的负数作为本地账号键。文件 ID 始终为正数，负数留给界面草稿。切换账号会关闭旧的传输队列和串流服务，异步回调通过 `updateFor` 或会话标识检查丢弃过期结果。
 

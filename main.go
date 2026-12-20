@@ -69,7 +69,7 @@ func main() {
 			}))
 		}
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "云渡 · NetdiskGo",
+			Title:     "NetdiskGo",
 			Width:     1180,
 			Height:    760,
 			MinWidth:  780,

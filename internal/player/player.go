@@ -147,7 +147,7 @@ func (k Kind) Args(address, title string) []string {
 			// Re-read on seeks to preserve PGS subtitles. Keep forward buffering.
 			"--demuxer-seekable-cache=no",
 			"--force-media-title=" + title,
-			"--title=" + title + " — 云渡 · NetdiskGo",
+			"--title=" + title + " — NetdiskGo",
 			"--", address,
 		}
 	}

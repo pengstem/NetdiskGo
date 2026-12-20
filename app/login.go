@@ -161,7 +161,7 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 			ui.Column().Key("login").Style(s.Width(324), s.Gap(12), s.Align(s.Center)).Style(popIn).Children(func() {
 				ui.Column().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					logoMark(t, p, 44)
-					title := "云渡 · NetdiskGo"
+					title := "NetdiskGo"
 					if l.tab == 2 {
 						title = "切换账号"
 					}

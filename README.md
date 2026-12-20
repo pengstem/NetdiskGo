@@ -1,5 +1,5 @@
 <p align="center"><img src="resources/icon.png" width="96" alt="NetdiskGo 图标"></p>
-<h1 align="center">云渡 · NetdiskGo</h1>
+<h1 align="center">NetdiskGo</h1>
 <p align="center">一款适用于 macOS、Windows 和 Linux 的百度网盘和夸克网盘桌面客户端，支持在线预览和断点续传。</p>
 <p align="center"><strong><a href="https://github.com/pengstem/NetdiskGo/releases/latest">下载最新版</a></strong> · <a href="#安装与更新">安装指南</a> · <a href="CHANGELOG.md">更新日志</a></p>
 
@@ -28,7 +28,7 @@
 
 两个网盘共用文件页。右上角可上传文件，也可以直接拖入文件或文件夹。选中文件后可下载、分享、移动、复制、重命名、查看详情或删除。删除的文件可以在回收站还原。在子文件夹发起搜索时可以切换到整个网盘。离线下载和自动测速目前仅适用于百度网盘。夸克接口行为参考了 [GoQuark](https://github.com/ButterFuture/GoQuark)。
 
-在「分享」页可管理已创建的链接、复制提取码或取消分享。点「转存链接」可打开别人的分享，也可以在文件页按 ⌘V（Windows 和 Linux 用 Ctrl+V）粘贴分享文本。切回云渡时会自动识别对应网盘的链接和提取码。选择文件和目标文件夹后，点「全部保存」或「保存所选」才会转存。
+在「分享」页可管理已创建的链接、复制提取码或取消分享。点「转存链接」可打开别人的分享，也可以在文件页按 ⌘V（Windows 和 Linux 用 Ctrl+V）粘贴分享文本。切回 NetdiskGo 时会自动识别对应网盘的链接和提取码。选择文件和目标文件夹后，点「全部保存」或「保存所选」才会转存。
 
 夸克普通用户首次下载单个文件、预览或播放视频时，可选择是否启用「自动快传」，之后可在「设置 → 传输」更改。使用快传会将文件发送到夸克「发给自己」，登录同一账号的其他设备也会看到记录。同一次登录会复用回执，下载暂停后续传也无需重发。仅悬停、批量下载和下载文件夹不会自动发送。会员或会员状态未知时使用普通通道。
 

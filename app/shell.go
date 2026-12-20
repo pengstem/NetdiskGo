@@ -398,7 +398,7 @@ func (a *App) pageStatus() string {
 		if v != "" && v[0] >= '0' && v[0] <= '9' {
 			v = "v" + v
 		}
-		return "云渡 · NetdiskGo " + v
+		return "NetdiskGo " + v
 	}
 	return ""
 }
