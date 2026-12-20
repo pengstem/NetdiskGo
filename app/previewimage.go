@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/remote"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // GIFs keep all their indexed frames plus the player's RGBA buffers.

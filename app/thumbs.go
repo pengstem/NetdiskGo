@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 const (
@@ -78,7 +78,7 @@ type thumbs struct {
 type thumbJob struct {
 	key    thumbKey
 	url    string
-	c      *baidu.Client
+	c      diskClient
 	wanted *atomic.Uint64
 }
 
@@ -91,7 +91,7 @@ func (a *App) thumbDir() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "thumbs")
+	return filepath.Join(dir, "thumbs", fmt.Sprint(a.sess.user.UK))
 }
 
 // startThumbs starts the workers fetching thumbnails for a session.

@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // renaming is a file's name edited in place, where the list or the grid
@@ -195,7 +195,7 @@ func (a *App) renameTo(l *listing, id int64, name string) bool {
 	dir := l.dir
 	go func() {
 		err := s.client.Rename(context.Background(), f.Path, name)
-		a.update(func() {
+		a.updateFor(s.client, func() {
 			if err != nil {
 				a.toast("无法重命名「"+f.Name+"」："+err.Error(), "error")
 			}

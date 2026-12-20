@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/transfer"
+	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
 
 func TestTransferProgress(t *testing.T) {

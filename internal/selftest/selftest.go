@@ -24,14 +24,14 @@ import (
 
 	"github.com/egoist/mygo/audio"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/fakepan"
-	"github.com/pengstem/baidunetgo/internal/pdf"
-	"github.com/pengstem/baidunetgo/internal/player"
-	"github.com/pengstem/baidunetgo/internal/remote"
-	"github.com/pengstem/baidunetgo/internal/stream"
-	"github.com/pengstem/baidunetgo/internal/transfer"
-	"github.com/pengstem/baidunetgo/internal/tune"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/pdf"
+	"github.com/pengstem/NetdiskGo/internal/player"
+	"github.com/pengstem/NetdiskGo/internal/remote"
+	"github.com/pengstem/NetdiskGo/internal/stream"
+	"github.com/pengstem/NetdiskGo/internal/transfer"
+	"github.com/pengstem/NetdiskGo/internal/tune"
 )
 
 // Check is one thing tested.

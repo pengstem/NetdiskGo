@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // shareForm is the dialog sharing files.
@@ -86,13 +86,13 @@ func (a *App) shareDialog(t *ui.Theme, p *palette) {
 			dialogTitle(t, "分享"+countLabel(d.files), "")
 			ui.Column().Style(style.Gap(8)).Children(func() {
 				ui.Text("有效期").Style(style.TextColor(t.TextMuted), style.FontSize(t.Rem(0.9)))
-				segmented(t, p, period, "1 天", "7 天", "30 天", "永久").Style(style.Width(style.Fill))
+				segmented(t, p, period, "1 天", "7 天", "30 天", "永久").Disabled(a.dialogBusy).Style(style.Width(style.Fill))
 			})
 			ui.Column().Style(style.Gap(8)).Children(func() {
 				ui.Text("提取码").Style(style.TextColor(t.TextMuted), style.FontSize(t.Rem(0.9)))
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					shareCode(password).Disabled(a.dialogBusy)
-					iconButton(t, p, "refresh-cw", "换一个").OnClick(func() {
+					iconButton(t, p, "refresh-cw", "换一个").Disabled(a.dialogBusy).OnClick(func() {
 						password.Set(newPassword())
 					})
 					ui.Text("4 位字母或数字").Style(style.TextColor(t.TextMuted), style.FontSize(t.Rem(0.86)))
@@ -109,14 +109,14 @@ func (a *App) shareDialog(t *ui.Theme, p *palette) {
 				a.refresh()
 				go func() {
 					link, err := s.client.CreateShare(context.Background(), paths(files), pwd, days)
-					a.update(func() {
+					a.updateFor(s.client, func() {
 						d.busy = false
+						a.sharesDirty = true // a task can finish even when fetching its link fails
 						if err != nil {
 							d.err = err.Error()
 							return
 						}
 						f.link, f.created = link, true
-						a.sharesDirty = true
 					})
 				}()
 			})
@@ -162,14 +162,22 @@ func (a *App) loadShares() {
 		return
 	}
 	s.loading, s.err = true, ""
-	c := a.sess.client
+	c, version := a.sess.client, s.version
 	go func() {
 		items, err := c.Shares(context.Background())
-		a.update(func() {
-			s.version++
+		a.updateFor(c, func() {
 			s.loading = false
+			if s.version != version {
+				// A cancellation completed during the refresh. Its old list
+				// could bring the cancelled link back.
+				return
+			}
+			s.version++
 			if err != nil {
 				s.err = err.Error()
+				if s.loaded {
+					a.toast(s.err, "error")
+				}
 				return
 			}
 			s.items, s.loaded = items, true
@@ -180,7 +188,7 @@ func (a *App) loadShares() {
 func (a *App) sharesPage(t *ui.Theme, p *palette) {
 	c := ui.Current()
 	s := &a.shares
-	if (!s.loaded || a.sharesDirty) && !s.loading {
+	if ((!s.loaded && s.err == "") || a.sharesDirty) && !s.loading {
 		a.sharesDirty = false
 		a.loadShares()
 	}
@@ -226,7 +234,7 @@ func (a *App) sharesPage(t *ui.Theme, p *palette) {
 						}
 						chip(status, color)
 						ui.Show(func() bool { a.revision.Get(); return s.busy[it.ID] }, func() { ui.Spinner().Label("处理中") }, func() {
-							iconButton(t, p, "copy", "复制链接和提取码").OnClick(func() {
+							iconButton(t, p, "copy", "复制链接和提取码").Disabled(it.Expired(now) || it.Link == "").OnClick(func() {
 								a.copyShare(it)
 							})
 							cancel := iconButton(t, p, "x", "取消分享")
@@ -243,13 +251,17 @@ func (a *App) sharesPage(t *ui.Theme, p *palette) {
 }
 
 func (a *App) copyShare(it baidu.Share) {
+	if it.Link == "" {
+		a.toast("未获取到有效的分享链接，请刷新后重试", "error")
+		return
+	}
 	s := &a.shares
 	s.busy[it.ID] = true
 	a.refresh()
 	c := a.sess.client
 	go func() {
 		pwd, err := c.SharePassword(context.Background(), it.ID)
-		a.update(func() {
+		a.updateFor(c, func() {
 			delete(s.busy, it.ID)
 			if err != nil {
 				a.toast(err.Error(), "error")
@@ -267,7 +279,7 @@ func (a *App) cancelShare(it baidu.Share) {
 	c := a.sess.client
 	go func() {
 		err := c.CancelShares(context.Background(), []int64{it.ID})
-		a.update(func() {
+		a.updateFor(c, func() {
 			delete(s.busy, it.ID)
 			if err != nil {
 				a.toast(err.Error(), "error")

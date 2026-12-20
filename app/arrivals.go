@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/transfer"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
 
 // Files come and go through specks (effects.go): a file deleted stays in

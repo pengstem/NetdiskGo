@@ -19,7 +19,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // Netdisk is what transfers need of the netdisk; baidu.Client is one.
@@ -51,17 +52,18 @@ const (
 
 // Task is one file going one way.
 type Task struct {
-	ID       int64     `json:"id"`
-	Kind     Kind      `json:"kind"`
-	Name     string    `json:"name"`
-	Remote   string    `json:"remote"`
-	Local    string    `json:"local"`
-	Size     int64     `json:"size"`
-	Done     int64     `json:"done"`
-	State    State     `json:"state"`
-	Err      string    `json:"err,omitempty"`
-	Created  time.Time `json:"created"`
-	Finished time.Time `json:"finished,omitzero"`
+	Self     *remote.SelfReceipt `json:"self,omitempty"`
+	ID       int64               `json:"id"`
+	Kind     Kind                `json:"kind"`
+	Name     string              `json:"name"`
+	Remote   string              `json:"remote"`
+	Local    string              `json:"local"`
+	Size     int64               `json:"size"`
+	Done     int64               `json:"done"`
+	State    State               `json:"state"`
+	Err      string              `json:"err,omitempty"`
+	Created  time.Time           `json:"created"`
+	Finished time.Time           `json:"finished,omitzero"`
 	// MD5 is the content's, as the netdisk lists it, to check a download.
 	MD5 string `json:"md5,omitempty"`
 	// Verifying is set while a download's content is being checked.
@@ -174,7 +176,7 @@ func (m *Manager) Tasks() []Task {
 }
 
 func (t *Task) snapshot() Task {
-	return Task{ID: t.ID, Kind: t.Kind, Name: t.Name, Remote: t.Remote, Local: t.Local, Size: t.Size,
+	return Task{Self: t.Self, ID: t.ID, Kind: t.Kind, Name: t.Name, Remote: t.Remote, Local: t.Local, Size: t.Size,
 		Done: t.done.Load(), State: t.State, Err: t.Err, Created: t.Created, Finished: t.Finished, MD5: t.MD5, Verifying: t.Verifying, Resume: t.Resume, Retries: t.Retries, RetryAt: t.RetryAt, Speed: t.Speed}
 }
 
@@ -226,6 +228,27 @@ func (m *Manager) add(t *Task) {
 	t.Created = time.Now()
 	t.State = Queued
 	m.tasks = append(m.tasks, t)
+}
+
+// AddSelfDownload queues a confirmed self-transfer. Resuming uses the
+// existing receipt, even after the client restarts.
+func (m *Manager) AddSelfDownload(f baidu.File, localDir string, r remote.SelfReceipt) {
+	go func() {
+		m.mu.Lock()
+		if m.closed {
+			m.mu.Unlock()
+			return
+		}
+		taken := map[string]bool{}
+		for _, t := range m.tasks {
+			taken[t.Local] = true
+		}
+		dest := uniquePath(filepath.Join(localDir, f.Name), taken)
+		m.add(&Task{Kind: Download, Name: f.Name, Remote: f.Path, Local: dest, Size: f.Size, MD5: f.MD5, Self: &r})
+		m.save()
+		m.mu.Unlock()
+		m.schedule()
+	}()
 }
 
 // AddDownloads queues files and the files of folders, saving them under

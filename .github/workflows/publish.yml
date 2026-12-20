@@ -66,7 +66,7 @@ jobs:
           TAG: ${{ steps.next.outputs.tag }}
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --draft --verify-tag --title "BaiduNetGo $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --draft --verify-tag --title "NetdiskGo $TAG" --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
   build:
@@ -123,7 +123,7 @@ jobs:
             go tool mygo build -platform "$PLATFORMS" -sign "$identity"
             codesign --verify --strict --all-architectures \
               -R="identifier \"com.pengstem.baidunetgo\" and certificate leaf = H\"$identity\"" \
-              build/darwin-universal/BaiduNetGo.app
+              build/darwin-universal/NetdiskGo.app
           else
             go tool mygo build -platform "$PLATFORMS"
           fi
@@ -147,7 +147,7 @@ jobs:
           # The Windows apps also as a zip, to run without installing.
           for dir in build/windows-*/; do
             arch="${dir%/}"; arch="${arch##*-}"
-            zip="build/BaiduNetGo-$VERSION-windows-$arch.zip"
+            zip="build/NetdiskGo-$VERSION-windows-$arch.zip"
             (cd "$dir" && zip -qr "$OLDPWD/$zip" . -x '*-setup-*.exe' '*.tar.gz' 'update-*.json' '*.delta')
             files+=("$zip")
           done

@@ -1,10 +1,10 @@
 {
-  "name": "BaiduNetGo",
+  "name": "NetdiskGo",
   "identifier": "com.pengstem.baidunetgo",
   "version": "0.16.1",
   "out": "build",
   "updates": {
-    "github": "pengstem/baidunetgo",
+    "github": "pengstem/NetdiskGo",
     "publicKey": "O4gVpOyLAPskTkDUU3HZyPIs7lc3X+sqTW/y06Cg3sM="
   },
   "macos": {

@@ -41,8 +41,9 @@ func init() {
 
 // Credentials sign in to the netdisk.
 type Credentials struct {
-	BDUSS  string `json:"bduss"`
-	STOKEN string `json:"stoken"`
+	Provider string `json:"provider,omitempty"`
+	BDUSS    string `json:"bduss"`
+	STOKEN   string `json:"stoken"`
 	// Cookies is the whole cookie string of a browser or of the QR login,
 	// which carries more than BDUSS and STOKEN; it may be empty.
 	Cookies string `json:"cookies,omitempty"`

@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 const rowHeight = 28

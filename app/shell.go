@@ -159,13 +159,15 @@ func (a *App) section() string {
 func (a *App) sidebar(t *ui.Theme, p *palette) {
 	ui.Box().Style(style.Height(barHeight()), style.NoShrink(true)).DragWindow()
 	ui.ScrollView().Style(style.Grow(1), style.Padding(0, 10)).Children(func() { a.nav(t, p) })
-	ui.DynamicOn(func() session {
-		a.revision.Get()
-		if a.sess != nil {
-			return *a.sess
-		}
-		return session{}
-	}, func(session) { a.profile(t, p) })
+	ui.DynamicOn(a.profileSnapshot, func(session) { a.profile(t, p) })
+}
+
+func (a *App) profileSnapshot() session {
+	a.revision.Get()
+	if a.sess != nil {
+		return *a.sess
+	}
+	return session{}
 }
 
 // navY is where the row of item i starts in the sidebar's list.
@@ -180,8 +182,17 @@ func navY(i int) float32 {
 // nav builds the sidebar's pages over a backdrop of the accent color that
 // glides to the one chosen.
 func (a *App) nav(t *ui.Theme, p *palette) {
+	items := navItems
+	if a.isQuark() {
+		items = nil
+		for _, it := range navItems {
+			if it.path != "/offline" {
+				items = append(items, it)
+			}
+		}
+	}
 	chosen := func() int {
-		for i, it := range navItems {
+		for i, it := range items {
 			if a.section() == it.path {
 				return i
 			}
@@ -202,7 +213,7 @@ func (a *App) nav(t *ui.Theme, p *palette) {
 		pt.Fill(ui.Rect{X: r.X, Y: r.Y + y.Peek(), W: r.W, H: navRowHeight}, fill.Alpha(shown.Peek()), 6)
 	})
 	list.Children(func() {
-		for i, it := range navItems {
+		for i, it := range items {
 			if i == navSplit {
 				ui.Text(navSection).Style(style.Height(navHeader-navGap), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Faint), style.SingleLine(true)).Style(style.Padding(12, 8, 0, 8))
 
@@ -311,7 +322,7 @@ func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 					a.router.Back()
 				})
 			}
-			ui.Text(a.router.Title()).Style(style.FontSize(14), style.FontWeight(700), style.SingleLine(true), style.NoShrink(true))
+			ui.Text(a.router.Title).Style(style.FontSize(14), style.FontWeight(700), style.SingleLine(true), style.NoShrink(true))
 			ui.Spacer()
 			ui.Dynamic(func() {
 				a.revision.Get()
@@ -387,7 +398,7 @@ func (a *App) pageStatus() string {
 		if v != "" && v[0] >= '0' && v[0] <= '9' {
 			v = "v" + v
 		}
-		return "BaiduNetGo " + v
+		return "云渡 · NetdiskGo " + v
 	}
 	return ""
 }

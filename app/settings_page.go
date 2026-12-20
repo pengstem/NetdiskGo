@@ -33,8 +33,8 @@ func (a *App) useSettings() {
 		a.xfer.Threads, a.xfer.Parallel, a.xfer.Upload, a.xfer.Block = cfg.Threads, cfg.Parallel, cfg.Upload, cfg.Block
 		a.xfer.SetLimits(int64(a.settings.DownLimit)<<20, int64(a.settings.UpLimit)<<20)
 	}
-	if a.sess != nil {
-		a.sess.client.SetHosts(cfg.Hosts)
+	if a.sess != nil && !a.isQuark() {
+		a.sess.baidu.SetHosts(cfg.Hosts)
 	}
 	a.useStreaming(cfg)
 	if mb := a.settings.PreviewMB; mb > 0 {
@@ -57,7 +57,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 	s := &a.settings
 	ui.ScrollView().Style(style.Grow(1)).Style(style.Padding(12, 24, 40, 24)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(600), style.Margin(0, style.AutoMargin), style.Gap(24)).Children(func() {
-			a.accountSection(t, p)
+			ui.DynamicOn(a.profileSnapshot, func(session) { a.accountSection(t, p) })
 			section(t, p, "通用", func() {
 				const label = "启动时恢复上次打开的文件夹"
 				settingRow(t, p, label, "", "开启后，下次启动时回到最近浏览的网盘文件夹", func() {
@@ -91,12 +91,12 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 				})
 			})
 			section(t, p, "关于", func() {
-				settingRow(t, p, "BaiduNetGo", "", version()+" · 百度网盘的原生桌面客户端", func() {
+				settingRow(t, p, "云渡 · NetdiskGo", "", version()+" · 百度网盘与夸克网盘客户端", func() {
 					if a.CheckForUpdates != nil {
 						pill(t, p, "", "检查更新…", false).OnClick(a.CheckForUpdates)
 					}
 					pill(t, p, "external-link", "项目主页", false).OnClick(func() {
-						c.OpenURL("https://github.com/pengstem/baidunetgo")
+						c.OpenURL("https://github.com/pengstem/NetdiskGo")
 					})
 				})
 			})
@@ -166,6 +166,13 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 				})
 				detail := ""
 				switch {
+				case a.isQuark():
+					detail = "夸克网盘"
+					if u.VIP == 0 {
+						detail += " · 普通用户"
+					} else if u.VIP < 0 {
+						detail += " · 会员状态未知"
+					}
 				case u.VIP > 0 && !u.VIPUntil.IsZero():
 					detail = "会员至 " + u.VIPUntil.Format("2006年1月2日")
 				case u.VIP == 0:
@@ -182,7 +189,11 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 		})
 		if q := sess.quota; q.Total > 0 {
 			frac := float32(q.Used) / float32(q.Total)
-			settingRow(t, p, "网盘空间", "", "已用 "+humanSize(q.Used)+"，共 "+humanSize(q.Total), func() {
+			detail := "已用 " + humanSize(q.Used) + "，共 " + humanSize(q.Total)
+			if q.Used > q.Total {
+				detail += "，超出 " + humanSize(q.Used-q.Total)
+			}
+			settingRow(t, p, "网盘空间", "", detail, func() {
 				fill := t.Accent
 				if frac > 0.9 {
 					fill = t.Danger

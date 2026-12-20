@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/pcsport"
+	"github.com/pengstem/NetdiskGo/internal/pcsport"
 )
 
 // ErrExists is what Upload returns when the same file is there already.

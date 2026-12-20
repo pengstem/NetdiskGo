@@ -6,8 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
 
 // settle builds frames until the netdisk has answered and animations end.

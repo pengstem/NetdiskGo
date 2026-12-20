@@ -8,10 +8,10 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/pengstem/baidunetgo/app"
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/migrate"
-	"github.com/pengstem/baidunetgo/internal/selftest"
+	"github.com/pengstem/NetdiskGo/app"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/migrate"
+	"github.com/pengstem/NetdiskGo/internal/selftest"
 )
 
 // selfTest runs the self-test with the saved session when
@@ -42,6 +42,11 @@ func selfTest() bool {
 				}
 				fmt.Println("selftest: 使用" + accs[0].Label() + "的登录")
 				cr = accs[0].Creds
+			}
+			if cr.Provider != "" {
+				fmt.Println("selftest: 请先切换到百度网盘账号")
+				code = 1
+				return
 			}
 			rep := selftest.Run(context.Background(), baidu.Open(cr), os.Getenv("BAIDUNETGO_PROBE") != "", func(f string, a ...any) {
 				fmt.Printf(f+"\n", a...)

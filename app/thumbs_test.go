@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // TestThumbSizes fetches list icons small and grid tiles larger, showing

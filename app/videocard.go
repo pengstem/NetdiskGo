@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // videoCard keeps the decoder attached across loading and seek notifications.
@@ -16,7 +16,16 @@ func (a *App) videoCard(f baidu.File, poster func()) func() {
 	active := ui.NewSignal(false)
 	failure := ui.NewSignal("")
 	ready := ui.NewSignal(false)
+	choose := ui.NewSignal(false)
+	var fast bool
 	start := func() {
+		enabled, known := a.autoSelf()
+		if !known {
+			choose.Set(true)
+			return
+		}
+		fast = enabled
+		choose.Set(false)
 		failure.Set("")
 		ready.Set(false)
 		active.Set(true)
@@ -30,7 +39,7 @@ func (a *App) videoCard(f baidu.File, poster func()) func() {
 			fail("无法读取视频")
 			return
 		}
-		url, release := a.stream.PreviewURL(f.Path, f.Size)
+		url, release := a.stream.PreviewURL(f.Path, f.Size, a.fastLink(f, fast))
 		p, err := video.OpenURL(url)
 		if err != nil {
 			release()
@@ -88,6 +97,13 @@ func (a *App) videoCard(f baidu.File, poster func()) func() {
 	return func() {
 		ui.Dynamic(func() {
 			switch {
+			case choose.Get():
+				ui.Text("自动快传会在夸克「发给自己」留下记录。").Style(style.MaxWidth(240))
+				ui.Text("用于单文件下载和没有转码的视频。").Style(style.MaxWidth(240))
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					ui.Button("普通通道").OnClick(func() { a.setAutoSelf(false); start() })
+					ui.Button("启用自动快传").OnClick(func() { a.setAutoSelf(true); start() })
+				})
 			case failure.Get() != "":
 				ui.Text(failure.Get())
 				ui.Row().Style(style.Gap(8)).Children(func() {

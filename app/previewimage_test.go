@@ -12,8 +12,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/fakepan"
-	"github.com/pengstem/baidunetgo/internal/remote"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 const sampleSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160"><rect x="40" y="20" width="240" height="120" rx="24" fill="#007aff"/></svg>`

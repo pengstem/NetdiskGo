@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/pcsimport"
-	"github.com/pengstem/baidunetgo/internal/player"
-	"github.com/pengstem/baidunetgo/internal/stream"
-	"github.com/pengstem/baidunetgo/internal/tune"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/pcsimport"
+	"github.com/pengstem/NetdiskGo/internal/player"
+	"github.com/pengstem/NetdiskGo/internal/stream"
+	"github.com/pengstem/NetdiskGo/internal/tune"
 )
 
 // go test -tags live ./internal/baidu -run LiveVIP -v

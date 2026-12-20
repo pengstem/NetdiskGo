@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
 
 func TestServesOpenRanges(t *testing.T) {
@@ -66,8 +66,8 @@ func TestPreviewURLLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	first, release := s.PreviewURL("/README.md", 166)
-	other, closeOther := s.PreviewURL("/README.md", 166)
+	first, release := s.PreviewURL("/README.md", 166, nil)
+	other, closeOther := s.PreviewURL("/README.md", 166, nil)
 	defer closeOther()
 	release()
 	release()
@@ -103,7 +103,7 @@ func TestPreviewReleaseCancelsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	u, release := s.PreviewURL("/card.mp4", 10*chunk)
+	u, release := s.PreviewURL("/card.mp4", 10*chunk, nil)
 	defer release()
 	go func() {
 		if r, err := http.Get(u); err == nil {

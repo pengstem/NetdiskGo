@@ -1,4 +1,4 @@
-// Package app is BaiduNetGo's interface, drawn with MyGo's native ui
+// Package app is NetdiskGo's interface, drawn with MyGo's native ui
 // package. Its state lives in App; views only read it, and work done on
 // other goroutines writes back through App.update.
 package app
@@ -13,10 +13,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/auth"
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/stream"
-	"github.com/pengstem/baidunetgo/internal/transfer"
+	"github.com/pengstem/NetdiskGo/internal/auth"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/stream"
+	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
 
 // App is the state of the window.
@@ -33,7 +33,7 @@ type App struct {
 	// what was last written.
 	accounts []savedAccount // most recent first, guarded by saveMu
 	saveMu   sync.Mutex
-	saving   *baidu.Client
+	saving   diskClient
 	saved    *baidu.Credentials
 	phase    phase
 	login    loginState
@@ -261,7 +261,7 @@ func (a *App) flushClipboard(c *ui.Context) {
 	if a.copyText != "" || a.copyPNG != nil {
 		if a.copyText != "" {
 			c.WriteClipboard(a.copyText)
-			if link, pwd, ok := baidu.ParseShareLink(a.copyText); ok {
+			if link, pwd, ok := a.parseLink(a.copyText); ok {
 				a.seenShare(link, pwd) // the app's own, not to open
 			}
 		} else {

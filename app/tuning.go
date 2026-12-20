@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/remote"
-	"github.com/pengstem/baidunetgo/internal/tune"
+	"github.com/pengstem/NetdiskGo/internal/remote"
+	"github.com/pengstem/NetdiskGo/internal/tune"
 )
 
 // tunePer is how long each measurement of a probe lasts, a variable for
@@ -31,6 +31,12 @@ func (a *App) vip() int {
 // of connections and files when they chose them.
 func (a *App) transferConfig() tune.Config {
 	cfg := tune.Recommend(a.vip(), a.measured())
+	if a.isQuark() {
+		cfg.Ahead = 4
+		cfg.Threads = 4
+		cfg.Parallel = 2
+		cfg.Upload = 4
+	}
 	if s := a.settings; s.Manual {
 		cfg.Threads, cfg.Parallel, cfg.Upload = s.threads(), s.parallel(), s.upload()
 	}
@@ -40,6 +46,9 @@ func (a *App) transferConfig() tune.Config {
 // measured returns the last measurement, if it was made with the
 // membership the account has now, of all a probe measures now.
 func (a *App) measured() *tune.Result {
+	if a.isQuark() {
+		return nil
+	}
 	if t := a.settings.Tune; t != nil && t.VIP == a.vip() && t.Result != nil && t.Result.Version == tune.Version {
 		return t.Result
 	}
@@ -48,7 +57,7 @@ func (a *App) measured() *tune.Result {
 
 // maybeTune starts at most one automatic probe across all sign-ins.
 func (a *App) maybeTune() {
-	if a.settings.Manual || a.fake || a.tuning || a.sess == nil {
+	if a.isQuark() || a.settings.Manual || a.fake || a.tuning || a.sess == nil {
 		return
 	}
 	if !a.settings.beginAutoTune() {
@@ -75,7 +84,7 @@ func (s *settings) beginAutoTune() bool {
 // nowhere and uploads never finished, and keeps the result.
 func (a *App) runTune(announce bool) {
 	s := a.sess
-	if s == nil || a.tuning {
+	if s == nil || a.isQuark() || a.tuning {
 		return
 	}
 	a.tuning, a.tuneErr, a.tuneStage = true, "", ""
@@ -83,9 +92,9 @@ func (a *App) runTune(announce bool) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 		defer cancel()
-		files, err := tune.FindFiles(ctx, s.client, 128<<20, 2)
+		files, err := tune.FindFiles(ctx, s.baidu, 128<<20, 2)
 		if err != nil {
-			files, err = tune.FindFiles(ctx, s.client, 24<<20, 2)
+			files, err = tune.FindFiles(ctx, s.baidu, 24<<20, 2)
 		}
 		var res *tune.Result
 		if err == nil {
@@ -93,7 +102,7 @@ func (a *App) runTune(announce bool) {
 			if vip == 2 {
 				budget = 1200 << 20
 			}
-			res, err = tune.Probe(ctx, s.client, files, tune.Options{
+			res, err = tune.Probe(ctx, s.baidu, files, tune.Options{
 				VIP: vip, Per: tunePer, Budget: budget, Upload: true,
 				Stage: func(name string) {
 					a.update(func() {
@@ -141,8 +150,18 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 				a.pickDownloadDir()
 			})
 		})
+		if a.isQuark() && a.vip() == 0 {
+			settingRow(t, p, "自动快传", "", "单文件下载和无转码的视频可通过「发给自己」加速", func() {
+				enabled := ui.NewSignal(s.AutoSelf[a.sess.user.UK])
+				ui.Switch(enabled, "").Label("自动快传").OnChange(func() { a.setAutoSelf(enabled.Peek()) })
+			})
+		}
 		auto := !s.Manual
-		settingRow(t, p, "自动优化传输", "", "", func() {
+		detail := ""
+		if a.isQuark() {
+			detail = "默认每个文件 4 个连接，同时传输 2 个文件"
+		}
+		settingRow(t, p, "自动优化传输", "", detail, func() {
 			on := ui.NewSignal(auto)
 			ui.Switch(on, "").Label("自动优化传输").OnChange(func() {
 				auto = on.Peek()
@@ -160,7 +179,9 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 		})
 		// Shown either way: the host and block size stay measured when
 		// the counts are chosen by hand.
-		a.tuneResult(t, p, cfg)
+		if !a.isQuark() {
+			a.tuneResult(t, p, cfg)
+		}
 		// Chosen by hand only: what auto-tuning chose shows in the
 		// measurement's details.
 		threads, parallel, upload := cfg.Threads, cfg.Parallel, cfg.Upload

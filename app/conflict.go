@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // resolution is what to do with an item whose name the folder it goes
@@ -49,9 +49,35 @@ func (a *App) place(verb, dir string, names []string, selves []string, then func
 	if s == nil || len(names) == 0 {
 		return
 	}
+	checkCapacity := a.isQuark() && (verb == "上传" || verb == "复制")
 	go func() {
+		// Check before settling conflicts: replacing an item moves it to
+		// the recycle bin, which cannot fix an over-quota account.
+		if checkCapacity {
+			quota, err := s.client.Quota(context.Background())
+			if err == nil && quota.Total > 0 {
+				a.updateFor(s.client, func() {
+					s.quota = quota
+					if quota.Used >= quota.Total {
+						msg := "夸克网盘空间不足，无法" + verb
+						if quota.Used > quota.Total {
+							msg += "，已超出 " + humanSize(quota.Used-quota.Total)
+						}
+						if a.dlg.open && a.dlg.kind == dlgCopy {
+							a.dlg.busy = false
+							a.dlg.err = msg
+						} else {
+							a.toast(msg, "error")
+						}
+					}
+				})
+				if quota.Used >= quota.Total {
+					return
+				}
+			}
+		}
 		files, err := s.client.List(context.Background(), dir, baidu.Order{})
-		a.update(func() {
+		a.updateFor(s.client, func() {
 			if err != nil {
 				a.dlg.busy = false
 				a.toast(err.Error(), "error")

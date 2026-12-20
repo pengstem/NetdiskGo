@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"path"
 	"strings"
@@ -10,7 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // linkState is a share link someone gave, opened to show what it shares
@@ -22,7 +24,7 @@ type linkState struct {
 	clip    bool   // it came from the clipboard by itself
 	opening bool
 	err     error
-	shared  *baidu.Shared
+	shared  *openedShare
 	avatar  *ui.Bitmap
 	dir     string                  // the share's folder showing, "" for its top
 	back    bool                    // the folder showing was gone up to
@@ -42,7 +44,13 @@ const (
 // openLink shows what a share link in text shares, from the clipboard by
 // itself when clip.
 func (a *App) openLink(text string, clip bool) {
+	if a.sess == nil {
+		return
+	}
 	dest := a.settings.ShareDest
+	if a.isQuark() {
+		dest = a.currentDir()
+	}
 	if dest == "" {
 		dest = "/"
 	}
@@ -58,7 +66,7 @@ func (a *App) checkClipboard() {
 	if len(text) > 4096 {
 		return
 	}
-	link, pwd, ok := baidu.ParseShareLink(text)
+	link, pwd, ok := a.parseLink(text)
 	if !ok || a.seenShare(link, pwd) {
 		return
 	}
@@ -69,15 +77,19 @@ func (a *App) checkClipboard() {
 // remembers that it has, across launches; links the app copied itself
 // count as seen.
 func (a *App) seenShare(link, pwd string) bool {
-	key := link + "#" + pwd
+	// Older builds stored the link and code in clear text.
+	legacy := link + "#" + pwd
+	hash := sha256.Sum256([]byte(legacy))
+	key := hex.EncodeToString(hash[:])
 	if a.settings.SeenShare == key {
 		return true
 	}
+	seen := a.settings.SeenShare == legacy
 	a.settings.SeenShare = key
 	if !a.fake {
 		a.settings.save()
 	}
-	return false
+	return seen
 }
 
 // linkPassword is the password the link is opened with: the one typed,
@@ -103,8 +115,8 @@ func (a *App) openShare(link, pwd string) {
 	l.dir, l.dirs, l.reading, l.dirErr, l.chosen = "", map[string][]baidu.File{}, map[string]bool{}, map[string]string{}, ui.NewSet[int64]()
 	c := a.sess.client
 	go func() {
-		s, err := c.OpenShare(context.Background(), link, pwd)
-		a.update(func() {
+		s, err := openFor(context.Background(), c, link, pwd)
+		a.updateFor(c, func() {
 			if l.key != key {
 				return
 			}
@@ -121,8 +133,8 @@ func (a *App) openShare(link, pwd string) {
 			return
 		}
 		bmp, err := ui.DecodeBitmap(data)
-		a.update(func() {
-			if l.key == key && err == nil {
+		a.updateFor(c, func() {
+			if l.shared == s && err == nil {
 				l.avatar = bmp
 			}
 		})
@@ -130,8 +142,10 @@ func (a *App) openShare(link, pwd string) {
 }
 
 // fetchSmall reads a small file of the web, as a photo.
-func fetchSmall(c *baidu.Client, u string) ([]byte, error) {
-	resp, err := c.Fetch(context.Background(), u, 0, 0)
+func fetchSmall(c diskClient, u string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	resp, err := c.Fetch(ctx, u, 0, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -146,13 +160,13 @@ func (a *App) sharedFiles(dir string) ([]baidu.File, bool) {
 	if fs, ok := l.dirs[dir]; ok {
 		return fs, true
 	}
-	if !l.reading[dir] && l.dirErr[dir] == "" && a.sess != nil {
+	if !l.reading[dir] && l.dirErr[dir] == "" && a.sess != nil && l.shared != nil {
 		l.reading[dir] = true
-		c, s, key := a.sess.client, l.shared, l.key
+		c, s := a.sess.client, l.shared
 		go func() {
-			fs, err := c.SharedDir(context.Background(), s, dir)
-			a.update(func() {
-				if l.key != key {
+			fs, err := s.read(context.Background(), dir)
+			a.updateFor(c, func() {
+				if l.shared != s {
 					return
 				}
 				l.reading[dir] = false
@@ -179,7 +193,7 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 		ok           bool
 	}
 	requestOf := ui.NewMemo(func() request {
-		link, parsed, ok := baidu.ParseShareLink(text.Get())
+		link, parsed, ok := a.parseLink(text.Get())
 		return request{link, parsed, ok}
 	})
 	ui.Watch(text.Get, func(v, prev string) {
@@ -196,17 +210,23 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 		}
 		a.refresh()
 	})
-	ui.DynamicOn(func() *baidu.Shared { a.revision.Get(); return l.shared }, func(shared *baidu.Shared) {
+	ui.DynamicOn(func() *openedShare { a.revision.Get(); return l.shared }, func(shared *openedShare) {
 		if shared != nil {
 			a.sharerHeader(t, p, shared)
-			a.sharedBrowser(t, p)
+			// At the minimum window height, showing both lists at once
+			// would push the save button off the screen.
+			c := ui.Current()
+			ui.Show(func() bool {
+				a.revision.Get()
+				return !l.moving || c.Size().Get().Height >= 740
+			}, func() { a.sharedBrowser(t, p) })
 			a.destRow(t, p)
 			ui.DynamicOn(l.chosen.Len, func(n int) {
 				label := "全部保存"
 				if n > 0 {
 					label = "保存所选 " + itoa(n) + " 项"
 				}
-				a.dialogButtons(t, p, label, func() bool { return false }, a.saveShared)
+				a.dialogButtons(t, p, label, func() bool { return len(shared.Files) == 0 }, a.saveShared)
 			})
 			return
 		}
@@ -221,7 +241,11 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 			dialogTitle(t, title, detail)
 		})
 		if !l.clip {
-			ui.TextArea(text).Lines(2, 4).Placeholder("https://pan.baidu.com/s/1… 提取码: abcd").AutoFocus().Label("分享链接")
+			example := "https://pan.baidu.com/s/1… 提取码: abcd"
+			if a.isQuark() {
+				example = "https://pan.quark.cn/s/… 提取码: abcd"
+			}
+			ui.TextArea(text).Lines(2, 4).Placeholder(example).AutoFocus().Label("分享链接")
 		}
 		ui.DynamicOn(requestOf.Get, func(req request) {
 			if req.ok {
@@ -233,7 +257,7 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 			return requestOf.Get().ok && (errors.Is(l.err, baidu.ErrSharePassword) || pwd.Get() != "")
 		}, func() { a.passwordRow(t, p, pwd) })
 		ui.Show(func() bool { return !requestOf.Get().ok && strings.TrimSpace(text.Get()) != "" }, func() {
-			ui.Text("没有找到 pan.baidu.com 的分享链接").Style(style.TextColor(t.Warning), style.FontSize(t.Rem(0.88)))
+			ui.Text(func() string { return a.linkHint(text.Get()) }).Style(style.TextColor(t.Warning), style.FontSize(t.Rem(0.88)))
 		})
 		ui.Show(func() bool { a.revision.Get(); return l.opening && pwd.Get() == "" }, func() { shareSkeleton(p) })
 		ui.DynamicOn(func() string {
@@ -257,12 +281,15 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 }
 
 // sharerHeader says who shared the link, when, and for how long.
-func (a *App) sharerHeader(t *ui.Theme, p *palette, s *baidu.Shared) {
+func (a *App) sharerHeader(t *ui.Theme, p *palette, s *openedShare) {
 	c := ui.Current()
 	l := &a.link
 	owner := s.Owner
 	if owner == "" {
 		owner = "百度网盘用户"
+		if a.isQuark() {
+			owner = "夸克网盘用户"
+		}
 	}
 	ui.Row().Key("sharer").Style(style.Gap(12), style.Align(style.Center)).Style(popIn).Children(func() {
 		ui.Box().Style(style.Width(38), style.Height(38), style.Radius(19), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Overflow(style.Clip), style.Background(t.Accent.Alpha(0.14))).Children(func() {
@@ -327,7 +354,7 @@ func (a *App) passwordRow(t *ui.Theme, p *palette, pwd *ui.Signal[string]) {
 	ui.Row().Key("pwd").Style(style.Gap(10), style.Align(style.Center), style.Padding(10, 12), style.Radius(10), style.Background(p.Group), rowEnter).Children(func() {
 		ui.DynamicOn(func() bool {
 			a.revision.Get()
-			_, parsed, _ := baidu.ParseShareLink(l.text)
+			_, parsed, _ := a.parseLink(l.text)
 			return errors.Is(l.err, baidu.ErrSharePassword) && (parsed != "" || len(l.pwd) == 4)
 		}, func(wrong bool) {
 			msg, color := "这个分享需要提取码", t.TextMuted
@@ -340,7 +367,7 @@ func (a *App) passwordRow(t *ui.Theme, p *palette, pwd *ui.Signal[string]) {
 		code.OnChange(func() {
 			l.pwd = pwd.Peek()
 			if len(l.pwd) == 4 {
-				link, _, _ := baidu.ParseShareLink(l.text)
+				link, _, _ := a.parseLink(l.text)
 				a.openShare(link, l.pwd)
 			} else {
 				// Discard late answers for a code the user already edited.
@@ -562,17 +589,23 @@ func (a *App) saveShared() {
 	l := &a.link
 	s, dest := l.shared, l.dest.dir
 	ids := l.chosen.PeekKeys()
-	a.settings.ShareDest = dest
-	if !a.fake {
-		a.settings.save()
+	session := a.sess
+	if !a.isQuark() {
+		a.settings.ShareDest = dest
+		if !a.fake {
+			a.settings.save()
+		}
 	}
-	a.run(func(ctx context.Context, c *baidu.Client) error {
-		_, err := c.SaveShared(ctx, s, ids, dest)
-		return err
+	a.runOperation(func(ctx context.Context) error {
+		return s.save(ctx, ids, dest)
 	}, []string{dest}, "", func() {
 		a.pendingToasts = append(a.pendingToasts, ui.Toast{
 			Title: "已保存到「" + dirLabel(dest) + "」", Type: "success", Action: "前往",
-			OnAction: func() { a.router.Push(filesRoute(dest)) },
+			OnAction: func() {
+				if a.sess == session {
+					a.router.Push(filesRoute(dest))
+				}
+			},
 		})
 	})
 }

@@ -8,7 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // recycleState is the recycle bin page.
@@ -31,7 +31,7 @@ func (a *App) loadRecycle() {
 	c := a.sess.client
 	go func() {
 		items, err := c.RecycleList(context.Background())
-		a.update(func() {
+		a.updateFor(c, func() {
 			r.version++
 			r.loading = false
 			if err != nil {
@@ -71,14 +71,20 @@ func (a *App) recyclePage(t *ui.Theme, p *palette) {
 						a.fileIcon(t, p, &it.File, 28)
 						ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(1)).Children(func() {
 							wholeOnHover(ui.Text(it.Name).Style(s.SingleLine(true)), it.Name)
-							ui.Text("原位置："+dirLabel(path.Dir(it.Path))+" · "+humanTime(it.Mtime, now)).
+							detail := humanTime(it.Mtime, now)
+							if it.Path != "" {
+								detail = "原位置：" + dirLabel(path.Dir(it.Path)) + " · " + detail
+							}
+							ui.Text(detail).
 								Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true))
 						})
-						days := itoa(it.LeftDays) + " 天后清除"
-						if it.LeftDays <= 3 {
-							chip(days, t.Warning)
-						} else {
-							figure(days).Style(s.FontSize(12), s.TextColor(t.TextMuted))
+						if it.LeftDays >= 0 {
+							days := itoa(it.LeftDays) + " 天后清除"
+							if it.LeftDays <= 3 {
+								chip(days, t.Warning)
+							} else {
+								figure(days).Style(s.FontSize(12), s.TextColor(t.TextMuted))
+							}
 						}
 						ui.Show(func() bool { a.revision.Get(); return r.busy[it.FsID] }, func() { ui.Spinner().Label("处理中") }, func() {
 							iconButton(t, p, "rotate-ccw", "还原").OnClick(func() {
@@ -127,7 +133,7 @@ func (a *App) recycleAct(it baidu.Recycled, purge bool) {
 		} else {
 			err = c.Restore(context.Background(), []int64{it.FsID})
 		}
-		a.update(func() {
+		a.updateFor(c, func() {
 			delete(r.busy, it.FsID)
 			if err != nil {
 				a.toast(err.Error(), "error")
@@ -139,7 +145,11 @@ func (a *App) recycleAct(it baidu.Recycled, purge bool) {
 				a.toast("已彻底删除「"+it.Name+"」", "success")
 			} else {
 				a.toast("已还原「"+it.Name+"」", "success")
-				a.reload(path.Dir(it.Path))
+				if it.Path != "" {
+					a.reload(path.Dir(it.Path))
+				} else {
+					a.reload(a.lastDir)
+				}
 			}
 		})
 	}()
@@ -150,7 +160,7 @@ func (a *App) emptyRecycle() {
 	c := a.sess.client
 	go func() {
 		err := c.EmptyRecycle(context.Background())
-		a.update(func() {
+		a.updateFor(c, func() {
 			if err != nil {
 				a.toast(err.Error(), "error")
 				return

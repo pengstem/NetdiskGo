@@ -18,9 +18,9 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"golang.org/x/text/encoding/simplifiedchinese"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/pdf"
-	"github.com/pengstem/baidunetgo/internal/remote"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/pdf"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // Preview limits: files larger than these are not loaded into memory.

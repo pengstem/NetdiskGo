@@ -6,7 +6,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // kind is what a file is, for its icon and how it previews.

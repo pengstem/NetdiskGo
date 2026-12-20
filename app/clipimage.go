@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/remote"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // copyImage puts a picture on the clipboard, from data when the preview
@@ -43,7 +43,7 @@ func (a *App) copyImage(f baidu.File, data []byte) {
 		if err == nil {
 			out, err = clipPNG(data)
 		}
-		a.update(func() {
+		a.updateFor(s.client, func() {
 			if err != nil {
 				a.toast("复制失败："+copyError(err), "error")
 				return

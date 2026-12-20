@@ -8,7 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // picker chooses a folder of the netdisk, as the destination of a move or
@@ -17,12 +17,14 @@ type picker struct {
 	dir     string
 	folders map[string][]baidu.File
 	loading map[string]bool
+	problem map[string]string
 }
 
 // pickerFolders returns the folders in dir, loading them the first time.
 func (a *App) pickerFolders(pk *picker, dir string) ([]baidu.File, bool) {
 	if pk.folders == nil {
 		pk.folders, pk.loading = map[string][]baidu.File{}, map[string]bool{}
+		pk.problem = map[string]string{}
 	}
 	if fs, ok := pk.folders[dir]; ok {
 		return fs, true
@@ -37,23 +39,25 @@ func (a *App) pickerFolders(pk *picker, dir string) ([]baidu.File, bool) {
 		pk.folders[dir] = fs
 		return fs, true
 	}
-	if !pk.loading[dir] && a.sess != nil {
+	if !pk.loading[dir] && pk.problem[dir] == "" && a.sess != nil {
 		pk.loading[dir] = true
-		folders, loading := pk.folders, pk.loading
+		folders, loading, problem := pk.folders, pk.loading, pk.problem
 		c := a.sess.client
 		go func() {
 			files, err := c.List(context.Background(), dir, baidu.Order{By: "name"})
-			a.update(func() {
+			a.updateFor(c, func() {
 				loading[dir] = false
-				var fs []baidu.File
-				if err == nil {
-					for _, f := range files {
-						if f.IsDir {
-							fs = append(fs, f)
-						}
-					}
-					sortFiles(fs, baidu.Order{By: "name"})
+				if err != nil {
+					problem[dir] = err.Error()
+					return
 				}
+				var fs []baidu.File
+				for _, f := range files {
+					if f.IsDir {
+						fs = append(fs, f)
+					}
+				}
+				sortFiles(fs, baidu.Order{By: "name"})
 				folders[dir] = fs
 			})
 		}()
@@ -116,7 +120,7 @@ func (a *App) moveOrCopy(kind dialogKind, files []baidu.File, from, to string) {
 			return
 		}
 		replaced := paths(pl.replaced)
-		op := func(ctx context.Context, c *baidu.Client) error {
+		op := func(ctx context.Context, c diskClient) error {
 			if err := c.Delete(ctx, replaced); err != nil {
 				return err
 			}
@@ -136,13 +140,14 @@ func (a *App) moveOrCopy(kind dialogKind, files []baidu.File, from, to string) {
 // one, pk.dir; skip names folders that cannot be chosen.
 func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32, skip map[string]bool) {
 	type location struct {
-		dir   string
-		ready bool
+		dir     string
+		ready   bool
+		problem string
 	}
 	ui.DynamicOn(func() location {
 		a.revision.Get()
 		_, ready := pk.folders[pk.dir]
-		return location{pk.dir, ready}
+		return location{pk.dir, ready, pk.problem[pk.dir]}
 	}, func(_ location) {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			up := iconButton(t, p, "arrow-left", "上一级").Disabled(pk.dir == "/")
@@ -157,6 +162,9 @@ func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32,
 		box.Children(func() {
 			folders, ok := a.pickerFolders(pk, pk.dir)
 			switch {
+			case pk.problem[pk.dir] != "":
+				dir := pk.dir
+				shareProblem(t, p, pk.problem[dir], func() { delete(pk.problem, dir); a.refresh() })
 			case !ok:
 				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Spinner().Label("加载中") })
 			case len(folders) == 0:

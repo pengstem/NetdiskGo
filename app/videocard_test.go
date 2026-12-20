@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
 
 // Run with -tags videocard on a desktop with an H.264 decoder. Both

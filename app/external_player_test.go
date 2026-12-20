@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/pengstem/baidunetgo/internal/player"
+	"github.com/pengstem/NetdiskGo/internal/player"
 )
 
 func TestPlayerSettings(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
 
 const sampleURL = "http://127.0.0.1:1234/token/a.mkv"

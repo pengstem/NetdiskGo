@@ -9,7 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // offlineState is the page of offline downloads, which the netdisk does
@@ -27,14 +27,14 @@ type offlineState struct {
 
 func (a *App) loadOffline() {
 	o := &a.offline
-	if a.sess == nil || o.loading {
+	if a.sess == nil || a.sess.baidu == nil || o.loading {
 		return
 	}
 	o.loading = true
-	c := a.sess.client
+	c := a.sess.baidu
 	go func() {
 		items, err := c.Offlines(context.Background())
-		a.update(func() {
+		a.updateFor(c, func() {
 			o.version++
 			o.loading, o.polled = false, time.Now()
 			if err != nil {
@@ -117,7 +117,7 @@ func (a *App) offlinePage(t *ui.Theme, p *palette) {
 }
 
 func (a *App) offlineAct(it baidu.Offline, del bool) {
-	c := a.sess.client
+	c := a.sess.baidu
 	go func() {
 		var err error
 		if del {
@@ -125,7 +125,7 @@ func (a *App) offlineAct(it baidu.Offline, del bool) {
 		} else {
 			err = c.CancelOffline(context.Background(), it.ID)
 		}
-		a.update(func() {
+		a.updateFor(c, func() {
 			if err != nil {
 				a.toast(err.Error(), "error")
 				return
@@ -149,7 +149,11 @@ func (a *App) offlineDialog(t *ui.Theme, p *palette) {
 	}, func() {
 		src := strings.TrimSpace(url.Peek())
 		dir := o.picker.dir
-		a.run(func(ctx context.Context, c *baidu.Client) error {
+		c := a.sess.baidu
+		if c == nil {
+			return
+		}
+		a.runOperation(func(ctx context.Context) error {
 			return c.AddOffline(ctx, src, dir)
 		}, nil, "已添加离线任务", func() {
 			o.url = ""

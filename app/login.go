@@ -3,20 +3,21 @@ package app
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/migrate"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/migrate"
+	"github.com/pengstem/NetdiskGo/internal/quark"
 )
 
 // loginState is the sign-in screen.
 type loginState struct {
-	page int
-	tab  int // 0 QR code, 1 cookie, 2 saved accounts
+	provider string
+	page     int
+	tab      int // 0 QR code, 1 cookie, 2 saved accounts
 
 	qr        *ui.Bitmap
 	qrState   baidu.QRState
@@ -41,19 +42,39 @@ func (l *loginState) stopQR() {
 	l.qrGen++
 }
 
+type qrSession interface {
+	Poll(context.Context) (baidu.QRState, error)
+	Finish(context.Context) (baidu.Credentials, error)
+}
+
+func newQR(ctx context.Context, provider string) (qrSession, []byte, error) {
+	if provider == quark.Provider {
+		q, err := quark.NewQRLogin(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return q, q.Image, nil
+	}
+	q, err := baidu.NewQRLogin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return q, q.Image, nil
+}
+
 // startQR asks for a QR code and follows it until it is confirmed or
 // expires.
 func (a *App) startQR() {
 	l := &a.login
 	l.stopQR()
-	gen := l.qrGen
+	gen, provider := l.qrGen, l.provider
 	ctx, cancel := context.WithCancel(context.Background())
 	l.qrCancel = cancel
 	l.qrLoading, l.qrErr, l.qr, l.qrState = true, "", nil, baidu.QRWaiting
 	current := func() bool { return a.login.qrGen == gen && a.phase == phaseLogin }
 
 	go func() {
-		q, err := baidu.NewQRLogin(ctx)
+		q, image, err := newQR(ctx, provider)
 		if ctx.Err() != nil {
 			return
 		}
@@ -66,7 +87,7 @@ func (a *App) startQR() {
 				a.login.qrErr = err.Error()
 				return
 			}
-			if bmp, err := ui.DecodeBitmap(q.Image); err == nil {
+			if bmp, err := ui.DecodeBitmap(image); err == nil {
 				a.login.qr = bmp.Pixelated()
 			} else {
 				a.login.qrErr = "二维码无法显示"
@@ -137,12 +158,29 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(barHeight())).DragWindow()
 
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Column().Key("login").Style(s.Width(324), s.Gap(20), s.Align(s.Center)).Style(popIn).Children(func() {
+			ui.Column().Key("login").Style(s.Width(324), s.Gap(12), s.Align(s.Center)).Style(popIn).Children(func() {
 				ui.Column().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					logoMark(t, p, 56).Style(s.Margin(0, 0, 6, 0))
-					ui.Text("登录百度网盘").Style(s.FontSize(20), s.FontWeight(700))
+					logoMark(t, p, 44)
+					title := "云渡 · NetdiskGo"
+					if l.tab == 2 {
+						title = "切换账号"
+					}
+					ui.Text(title).Style(s.FontSize(20), s.FontWeight(700))
 					if l.tab != 2 {
-						ui.Text("用百度网盘 App 扫一扫，或粘贴 Cookie").Style(s.FontSize(12), s.TextColor(t.TextMuted))
+						index := 0
+						if l.provider == quark.Provider {
+							index = 1
+						}
+						choice := ui.NewSignal(index)
+						segmented(t, p, choice, "百度网盘", "夸克网盘").Disabled(l.busy).Style(s.Width(232))
+						ui.Watch(choice.Get, func(i, _ int) {
+							if i == index || l.busy {
+								return
+							}
+							l.stopQR()
+							*l = loginState{provider: []string{"", quark.Provider}[i], qrGen: l.qrGen, tab: l.tab}
+							a.refresh()
+						})
 					}
 				})
 				if l.tab == 2 {
@@ -154,7 +192,7 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 						a.qrPanel(t, p)
 					})
 				} else {
-					ui.Column().Key("cookie").Style(s.Width(324), s.Gap(12)).Style(popIn).Children(func() {
+					ui.Column().Key("cookie"+l.provider).Style(s.Width(324), s.Gap(12)).Style(popIn).Children(func() {
 						a.cookiePanel(t, p)
 					})
 				}
@@ -170,7 +208,7 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 // loginLinks are the other ways in, as quiet links on one line.
 func (a *App) loginLinks(t *ui.Theme, p *palette) {
 	l := &a.login
-	if !l.checked && !a.fake {
+	if l.provider == "" && !l.checked && !a.fake {
 		l.checked = true
 		l.others = migrate.Find()
 	}
@@ -218,7 +256,10 @@ func (a *App) qrPanel(t *ui.Theme, p *palette) {
 		a.qrOverlay(t, p)
 	})
 
-	hint := "百度网盘 App 扫码"
+	hint := "请用百度网盘 App 扫码"
+	if l.provider == quark.Provider {
+		hint = "请用夸克 App 扫码"
+	}
 	switch {
 	case l.busy:
 		hint = "正在登录…"
@@ -277,9 +318,13 @@ func (a *App) qrOverlay(t *ui.Theme, p *palette) {
 
 func (a *App) cookiePanel(t *ui.Theme, p *palette) {
 	l := &a.login
-	ui.Text("粘贴 pan.baidu.com 的 Cookie，或 BDUSS 与 STOKEN").Style(s.TextColor(t.TextMuted))
+	hint, placeholder, parse := "粘贴 pan.baidu.com 的 Cookie，或 BDUSS 与 STOKEN", "BDUSS=…; STOKEN=…", baidu.ParseCredentials
+	if l.provider == quark.Provider {
+		hint, placeholder, parse = "粘贴 pan.quark.cn 的完整 Cookie", "__puus=…; __kps=…", quark.ParseCredentials
+	}
+	ui.Text(hint).Style(s.TextColor(t.TextMuted))
 	cookie := ui.NewSignal(l.cookie)
-	in := ui.TextArea(cookie).OnChange(func() { l.cookie = cookie.Peek() }).Placeholder("BDUSS=…; STOKEN=…").Lines(4, 6).Style(s.Font("monospace"), s.FontSize(12)).Label("Cookie")
+	in := ui.TextArea(cookie).OnChange(func() { l.cookie = cookie.Peek() }).Placeholder(placeholder).Lines(4, 6).Style(s.Font("monospace"), s.FontSize(12)).Label("Cookie")
 	if l.err != "" {
 		in.Error(l.err)
 		ui.Text(l.err).Style(s.TextColor(t.Danger)).Style(rowEnter)
@@ -292,7 +337,7 @@ func (a *App) cookiePanel(t *ui.Theme, p *palette) {
 	}
 	btn.OnClick(func() {
 		defer a.refresh()
-		cr, err := baidu.ParseCredentials(l.cookie)
+		cr, err := parse(l.cookie)
 		if err != nil {
 			l.err = err.Error()
 			return
@@ -335,6 +380,20 @@ func logoMark(t *ui.Theme, p *palette, size float32) ui.Element {
 	})
 }
 
+func accountLabel(acc savedAccount) string { return providerName(acc.Provider) + " · " + acc.Name }
+func providerColor(provider string) s.Color {
+	if provider == quark.Provider {
+		return s.Hex("#7055dc")
+	}
+	return s.Hex("#2478df")
+}
+
+func (a *App) selectAccount(acc savedAccount) {
+	a.login.tab, a.login.provider, a.login.busy, a.login.err = 2, acc.Provider, true, ""
+	go a.signIn(acc.Credentials, false)
+	a.refresh()
+}
+
 func (a *App) accountPicker(t *ui.Theme, p *palette) {
 	l := &a.login
 	accounts := a.accountList()
@@ -343,10 +402,13 @@ func (a *App) accountPicker(t *ui.Theme, p *palette) {
 	start := l.page * count
 	for _, acc := range accounts[start:min(start+count, len(accounts))] {
 		ui.Row().Style(s.Width(324), s.Gap(8), s.Align(s.Center)).Children(func() {
-			label := acc.Name + " · " + strconv.FormatInt(acc.UK, 10)
-			b := ui.ButtonBase().Label(label).Disabled(l.busy).Style(s.Grow(1), s.Shrink(1), s.Height(32), s.Radius(8), s.Background(p.Control), s.Hover(s.Background(p.Hover)))
-			b.Children(func() { ui.Text(label).Style(s.SingleLine(true), s.Shrink(1)) })
-			b.OnClick(func() { l.busy, l.err = true, ""; go a.signIn(acc.Credentials, false); a.refresh() })
+			label := accountLabel(acc)
+			b := ui.ButtonBase().Label(label).Disabled(l.busy).Style(s.Grow(1), s.Shrink(1), s.Height(38), s.Padding(0, 10), s.Gap(8), s.Justify(s.Start), s.Radius(8), s.Background(p.Control), s.Hover(s.Background(p.Hover)))
+			b.Children(func() {
+				chip(providerName(acc.Provider), providerColor(acc.Provider)).Style(s.FontSize(11))
+				ui.Text(acc.Name).Style(s.SingleLine(true), s.Shrink(1))
+			})
+			b.OnClick(func() { a.selectAccount(acc) })
 			pill(t, p, "", "移除", false).Disabled(l.busy).OnClick(func() {
 				a.saveMu.Lock()
 				old := a.accounts

@@ -6,7 +6,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // restoreLastDir opens the saved directory once its account is signed in.

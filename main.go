@@ -1,11 +1,11 @@
-// BaiduNetGo is a desktop client for Baidu Netdisk, drawn natively with
-// MyGo and talking to the netdisk through BaiduPCS-Go.
+// NetdiskGo is a native desktop client for Baidu and Quark Drive.
 package main
 
 import (
 	"log"
 	"math"
 	"os"
+	"path/filepath"
 	"runtime"
 
 	"github.com/egoist/mygo"
@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/app"
+	"github.com/pengstem/NetdiskGo/app"
 )
 
 func main() {
@@ -22,7 +22,14 @@ func main() {
 	mygo.App.SetLanguages("zh-Hans")
 	// One name however it is launched, so that go run, mygo dev and the
 	// packaged app share the session and settings.
-	mygo.App.SetName("BaiduNetGo")
+	mygo.App.SetName("NetdiskGo")
+	// Keep existing encrypted sessions, preferences and transfer queues in place.
+	if base, err := mygo.App.Path(mygo.PathAppData); err == nil {
+		legacy := filepath.Join(base, "BaiduNetGo")
+		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+			mygo.App.SetPath(mygo.PathUserData, legacy)
+		}
+	}
 	if selfTest() {
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal(err)
@@ -62,7 +69,7 @@ func main() {
 			}))
 		}
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "BaiduNetGo",
+			Title:     "云渡 · NetdiskGo",
 			Width:     1180,
 			Height:    760,
 			MinWidth:  780,

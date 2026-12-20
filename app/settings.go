@@ -9,14 +9,15 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/tune"
+	"github.com/pengstem/NetdiskGo/internal/tune"
 )
 
 // settings are the user's choices, kept as JSON in the app's data
 // directory.
 type settings struct {
-	SearchUK      int64    `json:"search_uk,omitempty"`
-	SearchHistory []string `json:"search_history,omitempty"`
+	AutoSelf      map[int64]bool `json:"quark_auto_self,omitempty"`
+	SearchUK      int64          `json:"search_uk,omitempty"`
+	SearchHistory []string       `json:"search_history,omitempty"`
 
 	SettingsKey *ui.KeyShortcut `json:"settings_key,omitempty"`
 	SidebarKey  *ui.KeyShortcut `json:"sidebar_key,omitempty"`
@@ -42,8 +43,8 @@ type settings struct {
 	SkipImport bool `json:"skip_pcs_import,omitempty"`
 	// ShareDest is the folder shares were last saved into.
 	ShareDest string `json:"share_dest,omitempty"`
-	// SeenShare is the last share link found on the clipboard, and its
-	// password, opened once and not again.
+	// SeenShare fingerprints the last clipboard link and extraction code
+	// so the window only opens it once.
 	SeenShare string `json:"seen_share,omitempty"`
 
 	ShowTray       bool            `json:"show_tray,omitempty"`

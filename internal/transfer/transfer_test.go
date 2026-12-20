@@ -16,8 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // counting wraps a client, counting its range requests and failing the
@@ -473,5 +474,41 @@ func TestUploadSpeedLimit(t *testing.T) {
 	}
 	if len(srv.Data("/a.bin")) != len(data) {
 		t.Error("not uploaded")
+	}
+}
+
+type selfDisk struct {
+	*counting
+	calls atomic.Int32
+	fail  bool
+}
+
+func (c *selfDisk) SelfURL(ctx context.Context, r remote.SelfReceipt) (string, error) {
+	c.calls.Add(1)
+	if c.fail || r.Message != "message" {
+		return "", errors.New("expired")
+	}
+	return c.Client.DownloadURL(ctx, "/大文件.bin")
+}
+
+func TestSelfTransfer(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		_, c, data := setup(t)
+		disk := &selfDisk{counting: c, fail: fail}
+		dir := t.TempDir()
+		file := filepath.Join(dir, "tasks.json")
+		m := New(disk, baidu.Expired, file)
+		defer m.Close()
+		c.expire.Store(1)
+		m.AddSelfDownload(baidu.File{Name: "大文件.bin", Path: "/大文件.bin", Size: int64(len(data))}, dir, remote.SelfReceipt{FileID: "id", Message: "message", Conversation: "self"})
+		task := wait(t, m, Done)
+		got, err := os.ReadFile(task.Local)
+		if err != nil || !bytes.Equal(got, data) || task.Self == nil || disk.calls.Load() < 2 || (c.links.Load() > 0) != fail {
+			t.Fatalf("bytes %d, calls %d, normal %d, err %v", len(got), disk.calls.Load(), c.links.Load(), err)
+		}
+		saved, err := os.ReadFile(file)
+		if err != nil || !bytes.Contains(saved, []byte(`"msg_id":"message"`)) {
+			t.Error("missing persisted receipt", err)
+		}
 	}
 }

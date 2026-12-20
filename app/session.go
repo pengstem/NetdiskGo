@@ -13,11 +13,13 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/auth"
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/fakepan"
-	"github.com/pengstem/baidunetgo/internal/migrate"
-	"github.com/pengstem/baidunetgo/internal/stream"
+	"github.com/pengstem/NetdiskGo/internal/auth"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/migrate"
+	"github.com/pengstem/NetdiskGo/internal/quark"
+	"github.com/pengstem/NetdiskGo/internal/stream"
+	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
 
 // Keep active credentials at the top level for older sessions and selftest.
@@ -55,12 +57,54 @@ const (
 	phaseReady                // signed in
 )
 
+// diskClient is the common file browser and transfer surface.
+// Provider-specific share and transfer operations are handled separately.
+type diskClient interface {
+	transfer.Netdisk
+	CreateShare(context.Context, []string, string, int) (string, error)
+	Shares(context.Context) ([]baidu.Share, error)
+	SharePassword(context.Context, int64) (string, error)
+	CancelShares(context.Context, []int64) error
+	Mkdir(context.Context, string) error
+	Rename(context.Context, string, string) error
+	MoveAs(context.Context, []string, []string, string) error
+	CopyAs(context.Context, []string, []string, string) error
+	Delete(context.Context, []string) error
+	RecycleList(context.Context) ([]baidu.Recycled, error)
+	Restore(context.Context, []int64) error
+	Purge(context.Context, []int64) error
+	EmptyRecycle(context.Context) error
+	User(context.Context) (*baidu.User, error)
+	Quota(context.Context) (baidu.Quota, error)
+	Credentials() baidu.Credentials
+	OnChange(func())
+	Search(context.Context, string, string) ([]baidu.File, bool, error)
+}
+
+func openDisk(cr baidu.Credentials) diskClient {
+	if cr.Provider == quark.Provider {
+		return quark.Open(cr)
+	}
+	return baidu.Open(cr)
+}
+
+func providerName(provider string) string {
+	if provider == quark.Provider {
+		return "夸克网盘"
+	}
+	return "百度网盘"
+}
+
+func (a *App) isQuark() bool { return a.sess != nil && a.sess.provider == quark.Provider }
+
 // session is the signed-in account.
 type session struct {
-	client *baidu.Client
-	user   *baidu.User
-	avatar *ui.Bitmap
-	quota  baidu.Quota
+	client   diskClient
+	baidu    *baidu.Client
+	provider string
+	user     *baidu.User
+	avatar   *ui.Bitmap
+	quota    baidu.Quota
 }
 
 // keyService is the keyring service the session's key is kept under, the
@@ -96,6 +140,7 @@ func OpenStore() *auth.Store {
 			sessionKeyring{mygo.Secrets},
 			sessionKeyring{mygo.Secrets.Service(keyService + ".dev")},
 			sessionKeyring{mygo.Secrets.Service(mygo.App.Name())},
+			sessionKeyring{mygo.Secrets.Service("BaiduNetGo")},
 		},
 	}
 }
@@ -120,15 +165,16 @@ func (a *App) boot() {
 		var file accountFile
 		if err := a.store.Load(&file); err == nil {
 			cr = file.Credentials
+			a.update(func() { a.login.provider = file.Provider })
 			if file.UK != 0 {
 				a.saveMu.Lock()
 				a.accounts = append([]savedAccount{file.savedAccount}, file.Others...)
 				a.saveMu.Unlock()
 			}
-			c := baidu.Open(cr)
+			c := openDisk(cr)
 			u, err := c.User(context.Background())
 			if err == nil {
-				if file.UK == 0 && u.UK != 0 {
+				if file.UK == 0 && u.UK > 0 {
 					// Only associate the legacy queue with the verified legacy login.
 					old := filepath.Join(a.store.Dir, "transfers.json")
 					dst := transferPath(a.store.Dir, u.UK)
@@ -184,11 +230,11 @@ func (a *App) migrate(accs []migrate.Account, skip string) bool {
 // signIn checks the credentials and, if they sign in, saves them and shows
 // the netdisk. It runs on any goroutine.
 func (a *App) signIn(cr baidu.Credentials, fresh bool) {
-	a.signInWith(baidu.Open(cr), fresh)
+	a.signInWith(openDisk(cr), fresh)
 }
 
 // signInWith signs in with a client.
-func (a *App) signInWith(c *baidu.Client, fresh bool) {
+func (a *App) signInWith(c diskClient, fresh bool) {
 	u, err := c.User(context.Background())
 	if err != nil {
 		a.signInFailed(err, fresh)
@@ -212,7 +258,7 @@ func (a *App) signInFailed(err error, fresh bool) {
 
 // signedIn keeps the session, now and whenever it changes, and shows the
 // netdisk. fresh is a sign-in the user (or a migration) just made.
-func (a *App) signedIn(c *baidu.Client, u *baidu.User, fresh bool) {
+func (a *App) signedIn(c diskClient, u *baidu.User, fresh bool) {
 	if !a.fake && u.UK == 0 {
 		a.signInFailed(errors.New("无法确认账号 ID，请重新登录"), true)
 		return
@@ -231,7 +277,8 @@ func (a *App) signedIn(c *baidu.Client, u *baidu.User, fresh bool) {
 			a.settings.SkipImport = false
 			a.settings.save()
 		}
-		a.sess = &session{client: c, user: u}
+		b, _ := c.(*baidu.Client)
+		a.sess = &session{client: c, baidu: b, provider: c.Credentials().Provider, user: u}
 		a.login.stopQR()
 		a.login = loginState{qrGen: a.login.qrGen}
 		a.phase = phaseReady
@@ -240,9 +287,18 @@ func (a *App) signedIn(c *baidu.Client, u *baidu.User, fresh bool) {
 	go a.loadProfile(c, u)
 }
 
+// updateFor drops late work from an account that has since been switched out.
+func (a *App) updateFor(c diskClient, fn func()) {
+	a.update(func() {
+		if a.sess != nil && a.sess.client == c {
+			fn()
+		}
+	})
+}
+
 // persist saves what c, the signed-in client, signs in with, when it
 // changed since the last save. It runs on any goroutine.
-func (a *App) persist(c *baidu.Client) {
+func (a *App) persist(c diskClient) {
 	if a.store == nil || a.fake {
 		return
 	}
@@ -261,7 +317,7 @@ func (a *App) persist(c *baidu.Client) {
 }
 
 // loadProfile fetches the avatar and the quota.
-func (a *App) loadProfile(c *baidu.Client, u *baidu.User) {
+func (a *App) loadProfile(c diskClient, u *baidu.User) {
 	ctx := context.Background()
 	if q, err := c.Quota(ctx); err == nil {
 		a.update(func() {
@@ -300,6 +356,7 @@ func transferPath(dir string, uk int64) string {
 }
 
 func (a *App) leaveAccount(forget bool) {
+	provider := a.sess.provider
 	defer a.refresh()
 	a.settings.SearchHistory, a.settings.SearchUK = nil, 0
 	a.query, a.found = "", searchState{}
@@ -321,6 +378,8 @@ func (a *App) leaveAccount(forget bool) {
 	}
 	a.closePreview()
 	a.dlg, a.link, a.shareForm = dialog{}, linkState{}, shareForm{}
+	a.slow, a.tileNames = slowClick{}, nil
+	a.copyText, a.copyPNG = "", nil
 	a.renaming, a.creating, a.flights, a.dying = nil, nil, nil, nil
 	a.tuning, a.tuneErr, a.tuneStage = false, "", ""
 	a.onSignedOut()
@@ -329,7 +388,7 @@ func (a *App) leaveAccount(forget bool) {
 	}
 	a.sess = nil
 	a.login.stopQR()
-	a.login = loginState{qrGen: a.login.qrGen}
+	a.login = loginState{qrGen: a.login.qrGen, provider: provider}
 	a.phase = phaseLogin
 	a.router = ui.NewRouter("/files")
 	a.router.Animation = &motionPanel
@@ -343,6 +402,9 @@ func (a *App) onSignedIn() {
 	a.startThumbs()
 	a.startTransfers()
 	if srv, err := stream.Start(a.sess.client, baidu.Expired); err == nil {
+		if a.isQuark() {
+			srv.Block = 256 << 10
+		}
 		a.stream = srv
 	} else {
 		log.Printf("stream: %v", err)

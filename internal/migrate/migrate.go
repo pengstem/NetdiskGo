@@ -4,8 +4,8 @@
 package migrate
 
 import (
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/pcsimport"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/pcsimport"
 )
 
 // Account is an account another client is signed in with.

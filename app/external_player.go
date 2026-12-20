@@ -1,13 +1,14 @@
 package app
 
 import (
+	"context"
 	"slices"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/player"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/player"
 )
 
 type playerSettings struct {
@@ -103,15 +104,30 @@ func (a *App) playExternal(f baidu.File) {
 		a.toast("本地串流服务没有启动", "error")
 		return
 	}
-	if err := k.Play(exe, a.stream.URL(f.Path, f.Size), f.Name, func(err error) {
-		a.update(func() {
-			if a.sess == s {
-				a.toast(string(k)+" 异常退出，请检查播放器和文件格式："+err.Error(), "error")
-			}
+	launch := func(address string) {
+		if err := k.Play(exe, address, f.Name, func(err error) {
+			a.update(func() {
+				if a.sess == s {
+					a.toast(string(k)+" 异常退出，请检查播放器和文件格式："+err.Error(), "error")
+				}
+			})
+		}); err != nil {
+			a.toast("无法启动 "+string(k)+"："+err.Error(), "error")
+			return
+		}
+		a.toast("正在用 "+string(k)+" 播放「"+f.Name+"」", "")
+	}
+	srv := a.stream
+	if a.isQuark() && kindOf(&f) == kindVideo {
+		a.chooseFast(func(enabled bool) {
+			fast := a.fastLink(f, enabled)
+			a.toast("正在准备视频…", "")
+			go func() {
+				address := srv.VideoURL(context.Background(), f.Path, f.Size, fast)
+				a.updateFor(s.client, func() { launch(address) })
+			}()
 		})
-	}); err != nil {
-		a.toast("无法启动 "+string(k)+"："+err.Error(), "error")
 		return
 	}
-	a.toast("正在用 "+string(k)+" 播放「"+f.Name+"」", "")
+	launch(srv.URL(f.Path, f.Size))
 }

@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/pengstem/baidunetgo/internal/transfer"
+	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
 
 // systemState is what the app has told the system, and heard from it.

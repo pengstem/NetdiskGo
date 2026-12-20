@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/pengstem/baidunetgo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
 
 func TestRender(t *testing.T) {

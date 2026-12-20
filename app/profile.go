@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,6 +23,7 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 			avatar(t, s, 28)
 			ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
 				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					chip(strings.TrimSuffix(providerName(s.provider), "网盘"), providerColor(s.provider)).Style(style.FontSize(9), style.Padding(0, 4))
 					ui.Text(s.user.Name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
 					if v := s.user.VIPLabel(); v != "" {
 						chip(v, p.VIP).Style(style.FontSize(9), style.Padding(0, 5))
@@ -35,7 +38,12 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 			open.Set(!open.Peek())
 		})
 		ui.PopoverBase(card, open, func(panel ui.Element) {
-			panel.Style(style.Width(196), style.Padding(5), style.Radius(10), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{Y: 10, Blur: 30, Spread: -8, Color: p.Shadow}), popIn)
+			panel.Style(style.Width(228), style.Padding(5), style.Radius(10), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{Y: 10, Blur: 30, Spread: -8, Color: p.Shadow}), popIn)
+			caption := providerName(s.provider)
+			if a.isQuark() && a.vip() == 0 {
+				caption += " · 普通用户"
+			}
+			ui.Text(caption).Style(style.Padding(5, 8), style.FontWeight(600), style.FontSize(12))
 			if q := s.quota; q.Total > 0 {
 				frac := float32(float64(q.Used) / float64(q.Total))
 				ui.Column().Style(style.Padding(6, 8, 8, 8)).Style(style.Gap(6)).Children(func() {
@@ -51,6 +59,18 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 				ui.Divider().Style(style.Margin(2, 4))
 			}
 			if !a.fake && a.store != nil && s.user.UK != 0 {
+				accounts := a.accountList()
+				for _, acc := range accounts[min(1, len(accounts)):min(4, len(accounts))] {
+					b := ui.ButtonBase().Label(accountLabel(acc)).Style(style.Height(32), style.Padding(0, 8), style.Gap(8), style.Justify(style.Start), style.Radius(6), style.Hover(style.Background(p.Hover)))
+					b.Children(func() {
+						chip(providerName(acc.Provider), providerColor(acc.Provider)).Style(style.FontSize(10))
+						ui.Text(acc.Name).Style(style.SingleLine(true), style.Shrink(1))
+					})
+					b.OnClick(func() { open.Set(false); a.leaveAccount(false); a.selectAccount(acc) })
+				}
+				if len(accounts) > 1 {
+					ui.Divider().Style(style.Margin(2, 4))
+				}
 				for _, label := range []string{"切换账号", "添加账号"} {
 					b := ui.ButtonBase().Label(label).Style(style.Height(28), style.Padding(0, 8), style.Radius(6), style.Justify(style.Start), style.Hover(style.Background(p.Hover)))
 					b.Children(func() { ui.Text(label) })

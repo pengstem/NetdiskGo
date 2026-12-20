@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // dialogKind is what the open dialog asks.
@@ -22,17 +22,19 @@ const (
 	dlgOffline
 	dlgInfo
 	dlgConflict
+	dlgAutoSelf
 )
 
 // dialog is the dialog over the window, if any.
 type dialog struct {
-	kind  dialogKind
-	open  bool
-	name  string
-	files []baidu.File
-	dir   string // the folder it acts in
-	busy  bool
-	err   string
+	fastChoice func(bool)
+	kind       dialogKind
+	open       bool
+	name       string
+	files      []baidu.File
+	dir        string // the folder it acts in
+	busy       bool
+	err        string
 
 	picker picker // the destination of a move or copy
 	clash  *clash // the names a destination already has
@@ -61,7 +63,15 @@ func (a *App) ask(kind dialogKind, dir string, files []baidu.File) {
 
 // run does an operation on the netdisk, then reloads the folders it
 // changed and says how it went.
-func (a *App) run(op func(ctx context.Context, c *baidu.Client) error, dirs []string, done string, after func()) {
+func (a *App) run(op func(ctx context.Context, c diskClient) error, dirs []string, done string, after func()) {
+	s := a.sess
+	if s == nil {
+		return
+	}
+	a.runOperation(func(ctx context.Context) error { return op(ctx, s.client) }, dirs, done, after)
+}
+
+func (a *App) runOperation(op func(context.Context) error, dirs []string, done string, after func()) {
 	s := a.sess
 	if s == nil {
 		return
@@ -69,8 +79,11 @@ func (a *App) run(op func(ctx context.Context, c *baidu.Client) error, dirs []st
 	a.dlg.busy, a.dlg.err = true, ""
 	a.refresh()
 	go func() {
-		err := op(context.Background(), s.client)
+		err := op(context.Background())
 		a.update(func() {
+			if a.sess != s {
+				return
+			}
 			a.dlg.busy = false
 			if err != nil {
 				a.dlg.err = err.Error()
@@ -128,7 +141,7 @@ func (a *App) remove(dir string, files []baidu.File) {
 	}
 	go func() {
 		err := s.client.Delete(context.Background(), paths(files))
-		a.update(func() {
+		a.updateFor(s.client, func() {
 			a.reload(dir)
 			if err != nil {
 				a.spare(ids)
@@ -138,8 +151,11 @@ func (a *App) remove(dir string, files []baidu.File) {
 			a.pendingToasts = append(a.pendingToasts, ui.Toast{
 				Title: "已将" + countLabel(files) + "移到回收站", Type: "success", Action: "撤销", Timeout: undoToast,
 				OnAction: func() {
+					if a.sess != s {
+						return
+					}
 					a.spare(ids)
-					a.run(func(ctx context.Context, c *baidu.Client) error { return c.Restore(ctx, ids) }, []string{dir}, "已还原", nil)
+					a.run(func(ctx context.Context, c diskClient) error { return c.Restore(ctx, ids) }, []string{dir}, "已还原", nil)
 				},
 			})
 			a.recycleDirty = true
@@ -183,6 +199,8 @@ func (a *App) dialogs(t *ui.Theme, p *palette) {
 			a.offlineDialog(t, p)
 		case dlgInfo:
 			a.infoDialog(t, p)
+		case dlgAutoSelf:
+			a.autoSelfDialog(t, p)
 		case dlgConflict:
 			a.conflictDialog(t, p)
 		}
@@ -256,8 +274,11 @@ func (a *App) fileActions(l *listing) {
 		ui.Shortcut(ui.Cmd, ui.KeyR, func() { a.reload(l.dir) })
 		ui.Shortcut(ui.Cmd, ui.KeyV, func() {
 			if text := c.Clipboard().Text(); len(text) < 4096 {
-				if _, _, ok := baidu.ParseShareLink(text); ok {
+				if link, pwd, ok := a.parseLink(text); ok {
+					a.seenShare(link, pwd)
 					a.openLink(text, false)
+				} else if hint := a.otherShareHint(text); hint != "" {
+					a.toast(hint, "info")
 				}
 			}
 		})

@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
 
 const (
@@ -46,7 +46,7 @@ func TestPreviewText(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 		tt.Advance(50 * time.Millisecond)
 	}
-	if got := a.pv.buf.Line(0); got != "BaiduNetGo 演示文件" {
+	if got := a.pv.buf.Line(0); got != "NetdiskGo 演示文件" {
 		t.Errorf("first line %q", got)
 	}
 	tt.Advance(time.Second)
@@ -55,7 +55,7 @@ func TestPreviewText(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(100 * time.Millisecond)
-	if got := tt.Clipboard(); !strings.HasPrefix(got, "BaiduNetGo 演示文件\n") {
+	if got := tt.Clipboard(); !strings.HasPrefix(got, "NetdiskGo 演示文件\n") {
 		t.Errorf("clipboard %q", got)
 	}
 	tt.Key(0, keyEscape)

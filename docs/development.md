@@ -21,7 +21,7 @@ go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证�
 | `BAIDUNETGO_ROUTE=/files/照片` | 启动后打开的页面 |
 | `BAIDUNETGO_GRID=1` | 以网格视图启动 |
 | `BAIDUNETGO_CAPTURE=out.png` | 窗口打开几秒后截图并退出（`BAIDUNETGO_CAPTURE_AFTER=4s` 调等待时间） |
-| `BAIDUNETGO_SELFTEST=report.json` | 用真实账号无界面地自检每项功能（在临时文件夹里进行，结束后删除）；加 `BAIDUNETGO_PROBE=1` 再测一次下载速度 |
+| `BAIDUNETGO_SELFTEST=report.json` | 用真实百度账号无界面地自检每项功能（在临时文件夹里进行，结束后删除）；加 `BAIDUNETGO_PROBE=1` 再测一次下载速度 |
 | `BAIDUNETGO_SNAPSHOTS=dir` | 配合 `go test ./app`，把界面测试的画面存成 PNG |
 | `MYGO_AUTOMATION=/tmp/baidunetgo.sock` | 配合 `go run -tags e2e .`，开放仅当前用户可访问的窗口自动化 socket；正式版不包含此入口 |
 
@@ -32,6 +32,16 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 ```
 
 真实网盘的接口测试：`go test -tags live ./internal/baidu -run Live -v`（使用 BaiduPCS-Go 的登录）。
+
+### 多网盘与兼容性
+
+应用和模块名为 NetdiskGo，界面显示「云渡」。如果应用数据根目录下已有 BaiduNetGo 目录，启动时会继续使用它。应用标识、钥匙串服务、签名证书和 `BAIDUNETGO_*` 调试变量沿用原名。
+
+账号凭据中空的 `provider` 代表百度，`quark` 代表夸克。百度使用原有的正数 UK，夸克使用用户标识映射出的负数作为本地账号键。文件 ID 始终为正数，负数留给界面草稿。切换账号会关闭旧的传输队列和串流服务，异步回调通过 `updateFor` 或会话标识检查丢弃过期结果。
+
+- `go test ./app -run 'TestProvider|TestQuark|TestSwitchBetweenProviders|TestAutoSelf'` 验证账号选择、旧会话兼容、跨网盘切换、分享转存和快传授权。
+- `go test -race ./internal/quark ./internal/stream` 用模拟响应验证登录、分页、预览、链接刷新和本地 HLS 串流。
+- `go test -tags live ./internal/quark -run TestLiveQR -count=1 -v` 匿名获取夸克二维码并轮询一次，无需扫码。真实账号测试可在窗口内扫码，再检查目录、头像、容量、重启后的登录状态和视频跳转。分享日志前请移除 Cookie、二维码和带签名的链接。
 
 ### 发布
 

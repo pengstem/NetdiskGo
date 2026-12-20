@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
 // NetdiskPath returns the cookie store of Baidu's own Linux client (an

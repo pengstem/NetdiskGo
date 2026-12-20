@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/transfer"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
 
 // transfersState is the transfers page.
@@ -102,6 +102,20 @@ func (a *App) download(files []baidu.File) {
 	if a.xfer == nil || len(files) == 0 {
 		return
 	}
+	if len(files) == 1 && !files[0].IsDir && files[0].Size > 0 && a.isQuark() {
+		a.chooseFast(func(enabled bool) {
+			if enabled {
+				a.autoDownload(files[0])
+				return
+			}
+			a.queueDownloads(files)
+		})
+		return
+	}
+	a.queueDownloads(files)
+}
+
+func (a *App) queueDownloads(files []baidu.File) {
 	a.xfer.AddDownloads(files, a.settings.downloadDir())
 	defer a.refresh()
 	a.pendingToasts = append(a.pendingToasts, ui.Toast{
@@ -139,7 +153,7 @@ func (a *App) upload(locals []string, dir string) {
 			return
 		}
 		// What they replace goes to the recycle bin first, dissolving.
-		a.run(func(ctx context.Context, c *baidu.Client) error { return c.Delete(ctx, paths(pl.replaced)) }, []string{dir}, "", func() {
+		a.run(func(ctx context.Context, c diskClient) error { return c.Delete(ctx, paths(pl.replaced)) }, []string{dir}, "", func() {
 			a.recycleDirty = true
 			a.queueUploads(going, dir, renamed)
 		})
@@ -172,13 +186,17 @@ func (a *App) queueUploads(locals []string, dir string, names map[string]string)
 // pickUpload asks for files to upload into dir, which come into it from
 // the box in the window that asked.
 func (a *App) pickUpload(dir string, from ui.Rect) {
+	if a.sess == nil {
+		return
+	}
+	client := a.sess.client
 	win := a.win
 	go func() {
 		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "选择要上传的文件", ButtonLabel: "上传", Multiple: true})
 		if err != nil || len(files) == 0 {
 			return
 		}
-		a.update(func() {
+		a.updateFor(client, func() {
 			a.upload(files, dir)
 			a.land(dir, files, from)
 		})

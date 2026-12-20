@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pengstem/baidunetgo/internal/baidu"
-	"github.com/pengstem/baidunetgo/internal/pcsimport"
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/pcsimport"
 )
 
 // BAIDUNETGO_SHARE='https://pan.baidu.com/s/1…?pwd=abcd' go test -tags live ./internal/baidu -run LiveShare -v

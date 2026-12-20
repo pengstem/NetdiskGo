@@ -157,7 +157,7 @@ func (s *Server) addIn(nodes map[string]*Node, n Node) *Node {
 }
 
 func (s *Server) seed() {
-	text := "BaiduNetGo 演示文件\n\n这是一段放在假网盘里的文本，用来预览。\n"
+	text := "NetdiskGo 演示文件\n\n这是一段放在假网盘里的文本，用来预览。\n"
 	code := "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"你好，网盘\")\n}\n"
 	md := "# 旅行计划\n\n- **第一天**：抵达京都，入住町屋\n- **第二天**：伏见稻荷、清水寺\n\n> 慢慢走，比较快。\n\n```go\nfmt.Println(\"出发\")\n```\n"
 	s.add(Node{Path: "/照片/京都", IsDir: true})

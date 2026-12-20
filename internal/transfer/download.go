@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 const (
@@ -100,7 +102,18 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 		if link != "" && stale != linkGen {
 			return link, linkGen, nil
 		}
-		u, err := m.nd.DownloadURL(ctx, t.Remote)
+		var u string
+		var err error
+		if t.Self != nil {
+			source, ok := m.nd.(remote.SelfSource)
+			if !ok {
+				return "", 0, errors.New("当前网盘不支持快传")
+			}
+			u, err = source.SelfURL(ctx, *t.Self)
+		}
+		if t.Self == nil || (err != nil && ctx.Err() == nil) {
+			u, err = m.nd.DownloadURL(ctx, t.Remote)
+		}
 		if err != nil {
 			return "", 0, err
 		}
