@@ -13,10 +13,10 @@
 
 打开[最新版下载页](https://github.com/pengstem/NetdiskGo/releases/latest)，在 **Assets** 中按系统选择文件。Intel 和 AMD 的 64 位电脑选 `amd64`，ARM 电脑选 `arm64`。
 
-- **macOS**　下载通用版 `.dmg`，打开后将 NetdiskGo 拖入「应用程序」。同时支持 Apple 芯片和 Intel。应用使用自签名证书，未经 Apple 公证。
+- **macOS**　下载通用版 `.dmg`，打开后将 NetdiskGo 拖入「应用程序」。同时支持 Apple 芯片和 Intel。如果从旧版更新后仍显示为 `BaiduNetGo.app`，退出应用后在「应用程序」中将它改名为 `NetdiskGo.app` 即可。应用使用自签名证书，未经 Apple 公证。
 - **Windows**　下载 `netdiskgo-setup-*.exe` 安装，或下载 `NetdiskGo-*-windows-*.zip`，完整解压后运行。
 - **Linux**　需要 GTK 4。Debian / Ubuntu 可下载 `.deb`，在下载目录运行 `sudo apt install ./文件名.deb`，将文件名替换为实际包名。其他发行版可解压 `*-linux-*.tar.gz` 后运行其中的程序。
-- **Arch Linux**　通过 AUR 安装 [baidunetgo-bin](https://aur.archlinux.org/packages/baidunetgo-bin)，支持 x86_64 和 aarch64。运行 `yay -S baidunetgo-bin` 安装，之后用 `yay -Syu` 升级，也可以使用 `paru`。从手动安装迁移时，先确认 `/usr/bin/baidunetgo` 能启动，再停用旧版更新任务并移除旧启动器。
+- **Arch Linux**　通过 AUR 安装 [netdiskgo-bin](https://aur.archlinux.org/packages/netdiskgo-bin)，支持 x86_64 和 aarch64。运行 `yay -S netdiskgo-bin`，已安装 `baidunetgo-bin` 的用户在提示冲突时确认移除旧包。新包保留 `baidunetgo` 命令，之后用 `yay -Syu` 升级，也可以使用 `paru`。从手动安装迁移时，先确认 `/usr/bin/netdiskgo` 能启动，再停用旧版更新任务并移除旧启动器。
 
 正式版启动后会自动检查更新，也可以打开「设置 → 关于 → 检查更新」。应用内安装更新需要安装目录可写。通过包管理器安装的版本请用包管理器升级。
 

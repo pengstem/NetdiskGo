@@ -76,10 +76,16 @@ func TestQuarkFileActions(t *testing.T) {
 	tt := ui.NewTester(a.View, 900, 600)
 	waitFor(t, tt, "云渡.txt")
 	tt.Advance(time.Second)
-	if !tt.HasText("上传") || !tt.HasText("分享") || !tt.HasText("回收站") || !tt.HasText("夸克") || tt.HasText("转存链接") {
+	if !tt.HasText("上传") || !tt.HasText("分享") || !tt.HasText("回收站") || tt.HasText("转存链接") {
 		t.Fatal(tt.Texts())
 	}
 	save(t, tt, "quark-files")
+	if err := tt.Click("账户"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, "夸克")
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
 	rightClickRow(t, tt, "云渡.txt")
 	tt.Advance(time.Second)
 	if !tt.HasText("删除") || !tt.HasText("重命名") || !tt.HasText("移动到…") || !tt.HasText("复制到…") || !tt.HasText("下载") {
