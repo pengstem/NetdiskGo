@@ -38,8 +38,15 @@ jobs:
         timeout-minutes: 2
         shell: pwsh
         run: |
-          winget install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements --no-upgrade
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $argsList = "install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements --no-upgrade --verbose-logs"
+          $process = Start-Process winget.exe -ArgumentList $argsList -NoNewWindow -PassThru
+          if (-not $process.WaitForExit(60000)) {
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match "winget|netdisk|smartscreen" } | Select-Object Name, ProcessId, CommandLine | Format-List
+            $report = Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            Get-Content $report.FullName | Select-String 'Installer args|ShellExecute|silent|Launching|Execute installer|Running installer|installer execution|InstallFlow|Waiting for' | Select-Object -Last 15
+            throw 'WinGet did not finish within one minute'
+          }
+          if ($process.ExitCode) { exit $process.ExitCode }
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.pengstem.baidunetgo' | Select-Object DisplayName, DisplayVersion, InstallLocation
       - name: Verify NSIS separately if the local catalog is unavailable
         if: failure()
