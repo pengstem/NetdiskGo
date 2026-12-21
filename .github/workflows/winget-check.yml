@@ -1,0 +1,26 @@
+name: Validate NetdiskGo WinGet manifests
+on:
+  push:
+    branches: [codex/winget-check]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery -Scope CurrentUser
+            Repair-WinGetPackageManager -Latest -Force
+          }
+          winget --version
+          winget validate --manifest winget
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          winget settings --enable LocalManifestFiles
+          winget install --manifest winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.pengstem.baidunetgo' | Select-Object DisplayName, DisplayVersion, InstallLocation
