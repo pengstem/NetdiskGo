@@ -371,14 +371,23 @@ func (a *App) speedCard(t *ui.Theme, p *palette) {
 	}
 	totals := ui.NewMemo(func() stats { a.revision.Get(); d, u, q, s := a.transferCounts(); return stats{d, u, q, s} })
 	cfg := a.transferConfig()
+	a.speedSummary(t, p, "当前速度", func() float64 { return totals.Get().speed }, &a.transfers.speeds, &a.transfers.sampled, func(stat func(string, func() string)) {
+		stat("下载", func() string { return itoa(totals.Get().down) })
+		stat("上传", func() string { return itoa(totals.Get().up) })
+		stat("排队", func() string { return itoa(totals.Get().queued) })
+		stat("连接", func() string { return itoa(cfg.Threads) + " × " + itoa(cfg.Parallel) })
+	})
+}
+
+func (a *App) speedSummary(t *ui.Theme, p *palette, title string, speedValue func() float64, speeds *[]float64, sampled *time.Time, stats func(func(string, func() string))) {
 	green := navItems[1].tile
 	group(p).Style(style.Margin(4, 20, 8, 20), style.Padding(16, 18), style.Gap(12), popIn).Children(func() {
 		ui.Row().Style(style.Gap(36), style.Align(style.End)).Children(func() {
 			ui.Column().Style(style.Gap(2)).Children(func() {
-				ui.Text("当前速度").Style(style.FontSize(12), style.TextColor(t.TextMuted))
+				ui.Text(title).Style(style.FontSize(12), style.TextColor(t.TextMuted))
 				ui.Row().Style(style.Gap(5), style.Align(style.Baseline)).Children(func() {
 					parts := ui.NewMemo(func() [2]string {
-						if speed := totals.Get().speed; speed > 0 {
+						if speed := speedValue(); speed > 0 {
 							n, unit, _ := strings.Cut(humanSpeed(speed), " ")
 							return [2]string{n, unit}
 						}
@@ -394,19 +403,16 @@ func (a *App) speedCard(t *ui.Theme, p *palette) {
 					ui.Text(value).Style(style.FontWeight(600), style.FontFeatures("tnum")).ContentTransition(ui.ContentTransition{Numeric: true})
 				})
 			}
-			stat("下载", func() string { return itoa(totals.Get().down) })
-			stat("上传", func() string { return itoa(totals.Get().up) })
-			stat("排队", func() string { return itoa(totals.Get().queued) })
-			stat("连接", func() string { return itoa(cfg.Threads) + " × " + itoa(cfg.Parallel) })
+			stats(stat)
 		})
 		chart := ui.Box().Style(style.Height(64), style.Width(style.Fill), style.Radius(8), style.Background(green.Alpha(0.07))).Draw(func(pt *ui.Painter, r ui.Rect) {
-			dotChart(pt, ui.Rect{X: r.X + 10, Y: r.Y + 8, W: r.W - 20, H: r.H - 16}, a.transfers.speeds, green)
+			dotChart(pt, ui.Rect{X: r.X + 10, Y: r.Y + 8, W: r.W - 20, H: r.H - 16}, *speeds, green)
 		})
-		sample := ui.NewMemo(func() time.Time { a.revision.Get(); return a.transfers.sampled })
+		sample := ui.NewMemo(func() time.Time { a.revision.Get(); return *sampled })
 		ui.Effect(func() { sample.Get(); chart.Repaint() })
 		pointerTip(chart, func(f float32) string {
 			sample.Get()
-			values := a.transfers.speeds
+			values := *speeds
 			width := chart.Size().Get().Width
 			f = clamp((f*width-10)/max(1, width-20), 0, 1)
 			ago := int((1-f)*(speedHistory-1) + 0.5)
@@ -506,19 +512,23 @@ func (a *App) transferRow(t *ui.Theme, p *palette, current *ui.Signal[transfer.T
 				if task.Kind == transfer.Upload && task.State == transfer.Running {
 					fill = t.Success
 				}
-				ui.Row().Style(style.Gap(10), style.Align(style.Center), style.PaddingStart(26)).Children(func() {
-					bar := ui.Box().Style(style.Grow(1), style.Height(5), style.Radius(3), style.Background(p.Control))
-					shown := ui.AnimateTo(frac.Get, motionPanel)
-					ui.Effect(func() { shown.Get(); bar.Repaint() })
-					bar.Draw(func(pt *ui.Painter, r ui.Rect) {
-						if w := r.W * shown.Peek(); w > 0 {
-							pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(w, r.H), H: r.H}, fill, r.H/2)
-						}
-					})
-					ui.Text(func() string { return itoa(int(frac.Get()*100)) + "%" }).Style(style.FontFeatures("tnum"), style.Width(34), style.FontSize(11), style.TextAlign(style.End), style.TextColor(t.TextMuted))
-				})
+				transferBar(p, t, fill, frac.Get)
 			}
 		})
+	})
+}
+
+func transferBar(p *palette, t *ui.Theme, fill style.Color, frac func() float32) {
+	ui.Row().Style(style.Gap(10), style.Align(style.Center), style.PaddingStart(26)).Children(func() {
+		bar := ui.Box().Style(style.Grow(1), style.Height(5), style.Radius(3), style.Background(p.Control))
+		shown := ui.AnimateTo(frac, motionPanel)
+		ui.Effect(func() { shown.Get(); bar.Repaint() })
+		bar.Draw(func(pt *ui.Painter, r ui.Rect) {
+			if w := r.W * shown.Peek(); w > 0 {
+				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(w, r.H), H: r.H}, fill, r.H/2)
+			}
+		})
+		ui.Text(func() string { return itoa(int(frac()*100)) + "%" }).Style(style.FontFeatures("tnum"), style.Width(34), style.FontSize(11), style.TextAlign(style.End), style.TextColor(t.TextMuted))
 	})
 }
 

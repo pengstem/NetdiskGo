@@ -81,6 +81,7 @@ type App struct {
 	shares        sharesState
 	sharesDirty   bool
 	offline       offlineState
+	relay         *relayState
 	copied        string // the toast after copying
 	query         string
 	copyText      string // to put on the clipboard in the next frame
@@ -130,6 +131,11 @@ func (a *App) Attach(win *mygo.Window) {
 // It runs on the main thread.
 func (a *App) askToQuit() bool {
 	n := a.activeTransfers()
+	detail := "退出后它们会暂停，下次打开时接着传。"
+	if a.relay != nil && a.relay.cancel != nil {
+		n += len(a.relay.queue)
+		detail = "跨网盘分享会停止，已传好的文件会保留。其他传输会在下次打开时继续。"
+	}
 	switch {
 	case n == 0 || a.quitOK.Load():
 		return false
@@ -145,7 +151,7 @@ func (a *App) askToQuit() bool {
 		r, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: win, Type: mygo.MessageWarning,
 			Message: "还有 " + itoa(n) + " 个传输在进行，要退出吗？",
-			Detail:  "退出后它们会暂停，下次打开时接着传。",
+			Detail:  detail,
 			Buttons: []string{"退出", "取消"}, DefaultButton: 1, CancelButton: 1,
 		})
 		quit := err == nil && r.Button == 0
@@ -167,6 +173,7 @@ func (a *App) copyPicture(png []byte, msg string) { a.copyPNG, a.copied = png, m
 
 // Shutdown saves what must outlast the app, as it quits.
 func (a *App) Shutdown() {
+	a.stopRelay()
 	a.removeTray()
 	if a.sess != nil {
 		a.saveLastDir()

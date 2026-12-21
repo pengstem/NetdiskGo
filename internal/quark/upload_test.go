@@ -21,10 +21,12 @@ import (
 	"testing"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 func TestUpload(t *testing.T) {
-	for _, scenario := range []string{"dedup", "bad-md5", "parallel", "resume", "restarted", "empty", "incomplete", "rejected", "malformed"} {
+	for _, scenario := range []string{"relay", "dedup", "bad-md5", "parallel", "resume", "restarted", "empty", "incomplete", "rejected", "malformed"} {
 		t.Run(scenario, func(t *testing.T) {
 			c := Open(baidu.Credentials{Cookies: "__puus=only-on-quark"})
 			local := filepath.Join(t.TempDir(), "local")
@@ -58,11 +60,17 @@ func TestUpload(t *testing.T) {
 					switch r.URL.Path {
 					case "/1/clouddrive/file/upload/pre":
 						pre++
+						if req["ccp_hash_update"] != (scenario != "relay") {
+							t.Error("unexpected hash mode")
+						}
 						if req["pdir_fid"] != "0" || req["file_name"] != "test.txt" || int(req["size"].(float64)) != len(data) {
 							t.Error("wrong upload destination")
 						}
 						return reply(200, `{"data":{"task_id":"task","upload_id":"oss-id","obj_key":"dir/file","bucket":"test","auth_info":"protected","callback":{"test":"ok"},"upload_url":"http://oss-cn-hangzhou.aliyuncs.com"},"metadata":{"part_size":4,"part_thread":2}}`)
 					case "/1/clouddrive/file/update/hash":
+						if scenario == "relay" {
+							t.Error("unexpected whole-file hash pass")
+						}
 						if req["md5"] != fmt.Sprintf("%x", md5.Sum(data)) || req["sha1"] != fmt.Sprintf("%x", sha1.Sum(data)) {
 							t.Error("bad digest")
 						}
@@ -157,7 +165,16 @@ func TestUpload(t *testing.T) {
 					last = 0
 				}
 			}
-			err := c.Upload(t.Context(), local, "/test.txt", 3, progress, resume, nil)
+			var err error
+			if scenario == "relay" {
+				srv := fakepan.New()
+				defer srv.Close()
+				srv.Add(fakepan.Node{Path: "/source", Data: data})
+				src := baidu.OpenAt(baidu.Credentials{BDUSS: "fake"}, srv.URL)
+				err = c.Receive(t.Context(), "/test.txt", remote.Relay{Source: src, Path: "/source", Size: int64(len(data)), Progress: func(n int64) { progress(n, int64(len(data))) }})
+			} else {
+				err = c.Upload(t.Context(), local, "/test.txt", 3, progress, resume, nil)
+			}
 			if scenario == "rejected" || scenario == "bad-md5" || scenario == "malformed" || scenario == "incomplete" {
 				if err == nil || strings.Contains(err.Error(), "protected") {
 					t.Error("failed upload reported as success or leaked reply")

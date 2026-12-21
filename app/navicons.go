@@ -34,6 +34,11 @@ func navGlyph(pt *ui.Painter, r ui.Rect, page string, ms float32, color style.Co
 		g.move(8, 19).line(8, 5).move(4.5, 8.5).line(8, 5).line(11.5, 8.5).stroke()
 		g.at(pose{sx: 1, sy: 1, ty: 3 * bump(local(ms, 40)), alpha: 1})
 		g.move(16, 5).line(16, 19).move(12.5, 15.5).line(16, 19).line(19.5, 15.5).stroke()
+	case "/relay":
+		g.at(pose{sx: 1, sy: 1, tx: 2 * bump(local(ms, 0)), alpha: 1})
+		g.move(3, 8).line(20, 8).move(16, 4).line(20, 8).line(16, 12).stroke()
+		g.at(pose{sx: 1, sy: 1, tx: -2 * bump(local(ms, 40)), alpha: 1})
+		g.move(21, 16).line(4, 16).move(8, 12).line(4, 16).line(8, 20).stroke()
 	case "/shares":
 		// The nodes swell in turn, a signal passed from you to two others.
 		g.at(rest())

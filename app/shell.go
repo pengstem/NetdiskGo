@@ -19,6 +19,7 @@ var navItems = []navItem{
 	{"/files", "我的文件", style.Hex("#2f7cf6")},
 	{"/transfers", "传输", style.Hex("#34c759")},
 	{"/shares", "分享", style.Hex("#ff9500")},
+	{"/relay", "跨网盘分享", style.Hex("#7758d6")},
 	{"/offline", "离线下载", style.Hex("#30b0c7")},
 	{"/recycle", "回收站", style.Hex("#8e8e93")},
 }
@@ -102,6 +103,9 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 				case r.Match("/shares"):
 					r.Title("我的分享")
 					a.sharesPage(t, p)
+				case r.Match("/relay"):
+					r.Title("跨网盘分享")
+					a.relayPage(t, p)
 				case r.Match("/offline"):
 					r.Title("离线下载")
 					a.offlinePage(t, p)
@@ -276,6 +280,10 @@ func (a *App) navValue(page string) string {
 	case "/shares":
 		if a.shares.loaded && len(a.shares.items) > 0 {
 			return itoa(len(a.shares.items))
+		}
+	case "/relay":
+		if a.relay != nil && a.relay.cancel != nil {
+			return "传输中"
 		}
 	case "/offline":
 		if a.offline.loaded && len(a.offline.items) > 0 {

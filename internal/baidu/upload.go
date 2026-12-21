@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pengstem/NetdiskGo/internal/pcsport"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // ErrExists is what Upload returns when the same file is there already.
@@ -185,4 +186,24 @@ func (c *Client) fakeProbeUpload(ctx context.Context, parallel int, d time.Durat
 	}
 	wg.Wait()
 	return total.Load(), errs, err
+}
+
+// Receive copies a remote stream directly into a multipart upload.
+func (c *Client) Receive(ctx context.Context, target string, src remote.Relay) error {
+	if !c.fake() {
+		if _, err := c.uid(); err != nil {
+			return err
+		}
+		return pcsport.Relay(ctx, c.pcs, target, src)
+	}
+	id := strconv.FormatInt(time.Now().UnixNano(), 36)
+	tags, err := src.Parts(ctx, 4<<20, func(ctx context.Context, i int, _ int64, data []byte) (string, error) {
+		var res struct{ MD5 string }
+		err := c.fakePost(ctx, url.Values{"id": {id}, "part": {strconv.Itoa(i)}}, bytes.NewReader(data), int64(len(data)), &res)
+		return res.MD5, err
+	})
+	if err != nil {
+		return err
+	}
+	return c.fakePost(ctx, url.Values{"id": {id}, "path": {target}, "parts": {strconv.Itoa(len(tags))}}, http.NoBody, 0, nil)
 }

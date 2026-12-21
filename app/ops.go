@@ -23,6 +23,8 @@ const (
 	dlgInfo
 	dlgConflict
 	dlgAutoSelf
+	dlgRelay
+	dlgRelayDest
 )
 
 // dialog is the dialog over the window, if any.
@@ -186,6 +188,8 @@ func (a *App) dialogs(t *ui.Theme, p *palette) {
 			a.infoDialog(t, p)
 		case dlgAutoSelf:
 			a.autoSelfDialog(t, p)
+		case dlgRelay, dlgRelayDest:
+			a.relayDialog(t, p)
 		case dlgConflict:
 			a.conflictDialog(t, p)
 		}

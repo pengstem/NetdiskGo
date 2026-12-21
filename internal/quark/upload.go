@@ -1,6 +1,7 @@
 package quark
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5"
 	"crypto/sha1"
@@ -76,7 +77,7 @@ func (c *Client) Upload(ctx context.Context, local, remote string, parallel int,
 			return errUploadChanged
 		}
 		state.MD5 = hex.EncodeToString(sum.Sum(nil))
-		s, err = c.beginUpload(ctx, remote, parent, info, state.MD5, hex.EncodeToString(sha.Sum(nil)))
+		s, err = c.beginUpload(ctx, remote, parent, state.Size, info.ModTime(), state.MD5, hex.EncodeToString(sha.Sum(nil)))
 		if err != nil {
 			return err
 		}
@@ -120,15 +121,22 @@ func (c *Client) Upload(ctx context.Context, local, remote string, parallel int,
 		}
 		s.joined = true
 	}
+	if err = c.finishUpload(ctx, s); err != nil {
+		return err
+	}
+	completed = true
+	progress(state.Size, state.Size)
+	return nil
+}
+
+func (c *Client) finishUpload(ctx context.Context, s *uploadSession) error {
 	var result response[struct{ Finish *bool }]
-	if err = c.api(ctx, uploadAPI+"/file/upload/finish", nil, map[string]string{"task_id": s.Task, "obj_key": s.Object}, &result); err != nil {
+	if err := c.api(ctx, uploadAPI+"/file/upload/finish", nil, map[string]string{"task_id": s.Task, "obj_key": s.Object}, &result); err != nil {
 		return fmt.Errorf("夸克确认上传失败：%w", err)
 	}
 	if result.Data.Finish != nil && !*result.Data.Finish {
 		return errors.New("夸克尚未确认上传完成")
 	}
-	completed = true
-	progress(state.Size, state.Size)
 	return nil
 }
 
@@ -146,15 +154,15 @@ func uploadSnapshot(state baidu.UploadState) baidu.UploadState {
 
 func (s *uploadSession) parts(size int64) int { return 1 + int(max(0, size-1)/s.partSize) }
 
-func (c *Client) beginUpload(ctx context.Context, remote, parent string, info os.FileInfo, md5sum, sha1sum string) (*uploadSession, error) {
+func (c *Client) beginUpload(ctx context.Context, remote, parent string, size int64, mtime time.Time, md5sum, sha1sum string) (*uploadSession, error) {
 	typ, _, _ := mime.ParseMediaType(mime.TypeByExtension(path.Ext(remote)))
 	if typ == "" {
 		typ = "application/octet-stream"
 	}
 	request := map[string]any{
-		"pdir_fid": parent, "file_name": path.Base(remote), "size": info.Size(), "dir_name": "",
-		"l_created_at": info.ModTime().UnixMilli(), "l_updated_at": info.ModTime().UnixMilli(),
-		"format_type": typ, "ccp_hash_update": true, "same_path_reuse": false,
+		"pdir_fid": parent, "file_name": path.Base(remote), "size": size, "dir_name": "",
+		"l_created_at": mtime.UnixMilli(), "l_updated_at": mtime.UnixMilli(),
+		"format_type": typ, "ccp_hash_update": md5sum != "", "same_path_reuse": false,
 	}
 	var pre struct {
 		apiStatus
@@ -174,13 +182,15 @@ func (c *Client) beginUpload(ctx context.Context, remote, parent string, info os
 	if s.Task == "" {
 		return nil, errors.New("夸克未分配上传任务")
 	}
-	var hashes response[struct{ Finish bool }]
-	if err := c.api(ctx, uploadAPI+"/file/update/hash", nil, map[string]string{"md5": md5sum, "sha1": sha1sum, "task_id": s.Task}, &hashes); err != nil {
-		return nil, fmt.Errorf("夸克校验文件失败：%w", err)
-	}
-	if hashes.Data.Finish {
-		s.Finish = true
-		return s, nil
+	if md5sum != "" {
+		var hashes response[struct{ Finish bool }]
+		if err := c.api(ctx, uploadAPI+"/file/update/hash", nil, map[string]string{"md5": md5sum, "sha1": sha1sum, "task_id": s.Task}, &hashes); err != nil {
+			return nil, fmt.Errorf("夸克校验文件失败：%w", err)
+		}
+		if hashes.Data.Finish {
+			s.Finish = true
+			return s, nil
+		}
 	}
 	if _, err := s.address(); err != nil {
 		return nil, err
@@ -191,7 +201,7 @@ func (c *Client) beginUpload(ctx context.Context, remote, parent string, info os
 		s.Type = typ
 	}
 	s.partSize, s.workers = pre.Metadata.Size, pre.Metadata.Parallel
-	if s.partSize <= 0 || s.parts(info.Size()) > 10000 {
+	if s.partSize <= 0 || s.parts(size) > 10000 {
 		return nil, errors.New("夸克返回的上传分片大小无效")
 	}
 	return s, nil
@@ -257,4 +267,33 @@ func (c *Client) sendParts(ctx context.Context, f *os.File, s *uploadSession, st
 		note(uploadSnapshot(*state))
 		return nil
 	})
+}
+
+// Receive requests an ordinary multipart upload without the optional
+// whole-file deduplication pass, so the source is read only once.
+func (c *Client) Receive(ctx context.Context, target string, src remote.Relay) error {
+	if !validPath(target) || target == "/" || src.Size < 0 {
+		return errors.New("夸克上传路径或大小无效")
+	}
+	parent, err := c.resolve(ctx, path.Dir(target))
+	if err != nil {
+		return err
+	}
+	s, err := c.beginUpload(ctx, target, parent, src.Size, time.Now(), "", "")
+	if err != nil {
+		return err
+	}
+	if s.Finish {
+		return nil
+	}
+	tags, err := src.Parts(ctx, s.partSize, func(ctx context.Context, i int, _ int64, data []byte) (string, error) {
+		return c.oss(ctx, s, i+1, bytes.NewReader(data), int64(len(data)), "")
+	})
+	if err != nil {
+		return err
+	}
+	if err = c.joinParts(ctx, s, tags); err != nil {
+		return err
+	}
+	return c.finishUpload(ctx, s)
 }

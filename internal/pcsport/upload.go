@@ -301,11 +301,15 @@ func (d *pcsDisk) precreate(f io.ReaderAt, r *Resume, id string) (bool, string, 
 }
 
 func (d *pcsDisk) create(id string, size int64, parts []string) error {
+	return d.join(id, size, parts, baidupcs.OverWritePolicy)
+}
+
+func (d *pcsDisk) join(id string, size int64, parts []string, policy string) error {
 	sums := make(map[int]string, len(parts))
 	for i, p := range parts {
 		sums[i] = p
 	}
-	return d.pcs.UploadCreateSuperFile(id, baidupcs.OverWritePolicy, size, d.target, sums)
+	return d.pcs.UploadCreateSuperFile(id, policy, size, d.target, sums)
 }
 
 func (d *pcsDisk) part(ctx context.Context, id string, seq int, off int64, r rio.ReaderLen64) (string, error) {
@@ -423,3 +427,26 @@ func (c *countReader) Read(p []byte) (int, error) {
 }
 
 func (c *countReader) Len() int64 { return c.n }
+
+// Relay skips whole-file rapid upload. Only the hashes of the parts
+// actually acknowledged by PCS are submitted for assembly.
+func Relay(ctx context.Context, pcs *baidupcs.BaiduPCS, target string, src remote.Relay) error {
+	if src.Size < 0 || src.Size > baidupcs.MaxUploadSize {
+		return errors.New("文件大小超出百度网盘上传范围")
+	}
+	perr, res := pcs.FakeRapidUpload(target, baidupcs.SkipPolicy, src.Size)
+	if perr != nil {
+		return fmt.Errorf("百度预上传失败：%w", perr)
+	}
+	if res.UploadID == "" {
+		return errors.New("百度网盘未分配上传任务")
+	}
+	d := newPCSDisk(pcs, target)
+	tags, err := src.Parts(ctx, blockSizeFor(src.Size), func(ctx context.Context, i int, off int64, data []byte) (string, error) {
+		return d.part(ctx, res.UploadID, i, off, &countReader{r: bytes.NewReader(data), n: int64(len(data)), sent: &atomic.Int64{}})
+	})
+	if err != nil {
+		return err
+	}
+	return d.join(res.UploadID, src.Size, tags, baidupcs.SkipPolicy)
+}

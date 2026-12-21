@@ -66,6 +66,7 @@ const (
 // diskClient is the common file browser and transfer surface.
 type diskClient interface {
 	transfer.Netdisk
+	Receive(context.Context, string, remote.Relay) error
 	CreateShare(context.Context, []string, string, int) (string, error)
 	Shares(context.Context) ([]baidu.Share, error)
 	SharePassword(context.Context, int64) (string, error)
@@ -403,6 +404,7 @@ func (a *App) onSignedIn() {
 // onSignedOut stops the work of the session.
 func (a *App) onSignedOut() {
 	a.login.stopQR()
+	a.stopRelay()
 	a.stopThumbs()
 	if a.stream != nil {
 		a.stream.Close()
