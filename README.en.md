@@ -7,7 +7,7 @@
   <a href="https://github.com/pengstem/NetdiskGo/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/pengstem/NetdiskGo"></a>
   <a href="LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/github/license/pengstem/NetdiskGo"></a>
 </p>
-<p align="center"><strong><a href="https://github.com/pengstem/NetdiskGo/releases/latest">Download</a></strong> · <a href="#installation-and-updates">Install</a> · <a href="#faq">FAQ</a> · <a href="CHANGELOG.md">Changelog (Chinese)</a> · <a href="README.md">简体中文</a></p>
+<p align="center"><a href="https://pengstem.github.io/NetdiskGo/en/">Website</a> · <strong><a href="https://github.com/pengstem/NetdiskGo/releases/latest">Download</a></strong> · <a href="#installation-and-updates">Install</a> · <a href="#faq">FAQ</a> · <a href="CHANGELOG.md">Changelog (Chinese)</a> · <a href="README.md">简体中文</a></p>
 <p align="center">If NetdiskGo makes your day a little easier, give it a ⭐ on GitHub! 🐱</p>
 
 ![NetdiskGo in light mode showing a demo drive with storage usage, file list, search and upload controls](docs/screenshots/list.png)

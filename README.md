@@ -7,7 +7,7 @@
   <a href="https://github.com/pengstem/NetdiskGo/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/pengstem/NetdiskGo"></a>
   <a href="LICENSE"><img alt="Apache-2.0 许可证" src="https://img.shields.io/github/license/pengstem/NetdiskGo"></a>
 </p>
-<p align="center"><strong><a href="https://github.com/pengstem/NetdiskGo/releases/latest">下载最新版</a></strong> · <a href="#安装与更新">安装指南</a> · <a href="#常见问题">常见问题</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://pengstem.github.io/NetdiskGo/">官网</a> · <strong><a href="https://github.com/pengstem/NetdiskGo/releases/latest">下载最新版</a></strong> · <a href="#安装与更新">安装指南</a> · <a href="#常见问题">常见问题</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="README.en.md">English</a></p>
 <p align="center">如果 NetdiskGo 让你用网盘更顺手了，点一下右上角的 ⭐ Star 鼓励我吧 🐱</p>
 
 ![NetdiskGo 浅色模式下的模拟网盘，左侧为导航和容量，右侧为文件列表、搜索和上传入口](docs/screenshots/list.png)

@@ -1,0 +1,52 @@
+name: NetdiskGo website
+on:
+  push:
+    branches: [main]
+    paths: ['docs/site/**', 'docs/screenshots/**', 'resources/icon.png', '.github/workflows/pages.yml']
+  # Releases published with GITHUB_TOKEN do not trigger a release event.
+  workflow_run:
+    workflows: ['CI and Release']
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    if: >-
+      github.repository == 'pengstem/NetdiskGo' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Generate static pages from the latest public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          node docs/site/build.mjs "$RUNNER_TEMP/release.json" _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: publish
+        uses: actions/deploy-pages@v5
+      - name: Notify IndexNow
+        continue-on-error: true
+        run: node docs/site/notify.mjs _site
