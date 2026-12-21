@@ -13,10 +13,8 @@ jobs:
           persist-credentials: false
       - shell: pwsh
         run: |
-          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery -Scope CurrentUser
-            Repair-WinGetPackageManager -Latest -Force
-          }
+          Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery -Scope CurrentUser
+          Repair-WinGetPackageManager -Latest -Force
           winget --version
           winget validate --manifest winget
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
