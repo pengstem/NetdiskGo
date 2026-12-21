@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 func expectPayload(t *testing.T, r *http.Request, want string) {
@@ -61,10 +62,10 @@ func TestOperations(t *testing.T) {
 		t.Fatal("stale folder cache")
 	}
 	paths := []string{"/新目录"}
-	if err := c.Copy(ctx, paths, "/目标"); err != nil {
+	if err := c.Relocate(ctx, remote.Copy, paths, nil, "/目标"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Move(ctx, paths, "/目标"); err != nil {
+	if err := c.Relocate(ctx, remote.Move, paths, nil, "/目标"); err != nil {
 		t.Fatal(err)
 	}
 	if c.ids["/新目录"] != "" {
@@ -113,7 +114,7 @@ func TestInvalidOperations(t *testing.T) {
 		return nil, nil
 	})
 	ctx := t.Context()
-	if c.Mkdir(ctx, "/") == nil || c.Rename(ctx, "/a", "../b") == nil || c.Copy(ctx, []string{"/a"}, "/a/b") == nil || c.Move(ctx, []string{"/a"}, "/") == nil || c.Delete(ctx, []string{"/"}) == nil || c.CopyAs(ctx, []string{"/f"}, []string{}, "/d") == nil {
+	if c.Mkdir(ctx, "/") == nil || c.Rename(ctx, "/a", "../b") == nil || c.Relocate(ctx, remote.Copy, []string{"/a"}, nil, "/a/b") == nil || c.Relocate(ctx, remote.Move, []string{"/a"}, nil, "/") == nil || c.Delete(ctx, []string{"/"}) == nil || c.Relocate(ctx, remote.Copy, []string{"/f"}, []string{}, "/d") == nil {
 		t.Fatal("invalid operation accepted")
 	}
 	if c.Delete(ctx, nil) != nil || c.Purge(ctx, nil) != nil || c.Restore(ctx, nil) != nil {
@@ -167,7 +168,7 @@ func TestCopyAs(t *testing.T) {
 			t.Fatal(r.URL.Path)
 			return nil, nil
 		})
-		err := c.CopyAs(t.Context(), []string{"/a.txt"}, []string{"a (1).txt"}, "/")
+		err := c.Relocate(t.Context(), remote.Copy, []string{"/a.txt"}, []string{"a (1).txt"}, "/")
 		if ambiguous != (err != nil) || renamed == ambiguous || c.ids["/a.txt"] != "source" {
 			t.Fatal(err, c.ids)
 		}
@@ -198,7 +199,7 @@ func TestMoveAsAndBatchFailure(t *testing.T) {
 		t.Fatal(r.URL.Path)
 		return nil, nil
 	})
-	if err := c.MoveAs(t.Context(), []string{"/a"}, []string{"a (1)"}, "/dir"); err != nil || !renamed {
+	if err := c.Relocate(t.Context(), remote.Move, []string{"/a"}, []string{"a (1)"}, "/dir"); err != nil || !renamed {
 		t.Fatal(err, renamed)
 	}
 	if err := c.Delete(t.Context(), []string{"/dir"}); !errors.Is(err, baidu.ErrNoSpace) {

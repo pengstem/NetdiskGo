@@ -88,103 +88,57 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 		}
 	}
 
-	var (
-		mu       sync.Mutex
-		next     int
-		link     string
-		linkGen  int
-		firstErr error
-		lastSave = time.Now()
-		told     string // the MD5 the download host gives
-	)
-
-	// getLink returns the link, asking for a new one when the one a
-	// worker used (gen) expired.
-	getLink := func(stale int) (string, int, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if link != "" && stale != linkGen {
-			return link, linkGen, nil
+	link := remote.Link{Source: m.nd, Expired: m.expired, Path: t.Remote}
+	if t.Self != nil {
+		source, ok := m.nd.(remote.SelfSource)
+		if !ok {
+			f.Close()
+			return errors.New("当前网盘不支持快传")
 		}
-		var u string
-		var err error
-		if t.Self != nil {
-			source, ok := m.nd.(remote.SelfSource)
-			if !ok {
-				return "", 0, errors.New("当前网盘不支持快传")
+		link.Renew = func(ctx context.Context) (string, error) {
+			u, err := source.SelfURL(ctx, *t.Self)
+			if err != nil && ctx.Err() == nil {
+				return m.nd.DownloadURL(ctx, t.Remote)
 			}
-			u, err = source.SelfURL(ctx, *t.Self)
+			return u, err
 		}
-		if t.Self == nil || (err != nil && ctx.Err() == nil) {
-			u, err = m.nd.DownloadURL(ctx, t.Remote)
-		}
-		if err != nil {
-			return "", 0, err
-		}
-		link = u
-		linkGen++
-		return link, linkGen, nil
 	}
+	var mu sync.Mutex
+	var told string // the MD5 the download host gives
+	lastSave := time.Now()
 	saveMeta := func() {
 		data, _ := json.Marshal(meta)
 		os.WriteFile(metaPath, data, 0o644)
 	}
-	take := func() int {
-		mu.Lock()
-		defer mu.Unlock()
-		for next < n && meta.Blocks[next] {
-			next++
-		}
-		if next >= n || firstErr != nil {
-			return -1
-		}
-		next++
-		return next - 1
-	}
-	if _, _, err := getLink(0); err != nil {
-		f.Close()
-		return err
-	}
-
-	var wg sync.WaitGroup
-	for range min(max(threads, 1), remaining) {
-		wg.Go(func() {
-			buf := make([]byte, min(64<<10, blockSize, t.Size))
-			for {
-				i := take()
-				if i < 0 || ctx.Err() != nil {
-					return
-				}
-				err := m.fetchBlock(ctx, t, f, i, blockSize, buf, getLink, func(sum string) {
-					mu.Lock()
-					told = sum
-					mu.Unlock()
-				})
-				mu.Lock()
-				if err != nil {
-					if firstErr == nil && ctx.Err() == nil {
-						firstErr = err
-					}
-					mu.Unlock()
-					return
-				}
-				meta.Blocks[i] = true
-				if time.Since(lastSave) > time.Second {
-					saveMeta()
-					lastSave = time.Now()
-				}
-				mu.Unlock()
+	// Each worker owns one buffer. Claim each block once, including on resume.
+	err = remote.ForEachWorker(ctx, n, min(max(threads, 1), remaining), func() remote.Work {
+		buf := make([]byte, min(64<<10, blockSize, t.Size))
+		return func(ctx context.Context, i int) error {
+			if meta.Blocks[i] {
+				return nil
 			}
-		})
-	}
-	wg.Wait()
+			err := m.fetchBlock(ctx, t, f, i, blockSize, buf, &link, func(sum string) {
+				mu.Lock()
+				told = sum
+				mu.Unlock()
+			})
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			meta.Blocks[i] = true
+			if time.Since(lastSave) > time.Second {
+				saveMeta()
+				lastSave = time.Now()
+			}
+			mu.Unlock()
+			return nil
+		}
+	})
 	saveMeta()
 	f.Close()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if firstErr != nil {
-		return firstErr
+	if err != nil {
+		return err
 	}
 	for _, ok := range meta.Blocks {
 		if !ok {
@@ -270,30 +224,22 @@ func blockLen(i int, block, size int64) int64 {
 
 // fetchBlock reads block i into f, trying again with a new link when it
 // expired and after a pause when the connection failed.
-func (m *Manager) fetchBlock(ctx context.Context, t *Task, f *os.File, i int, block int64, buf []byte, getLink func(int) (string, int, error), told func(md5 string)) error {
+func (m *Manager) fetchBlock(ctx context.Context, t *Task, f *os.File, i int, block int64, buf []byte, link *remote.Link, told func(md5 string)) error {
 	start := int64(i) * block
 	length := blockLen(i, block, t.Size)
-	gen := 0
 	var lastErr error
 	for attempt := range 5 {
 		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(attempt) * 800 * time.Millisecond):
+			if err := remote.Wait(ctx, time.Duration(attempt)*800*time.Millisecond); err != nil {
+				return err
 			}
 		}
-		u, g, err := getLink(gen)
-		if err != nil {
+		resp, resolved, err := link.Fetch(ctx, start, length)
+		if !resolved {
 			return err
 		}
-		gen = g
-		resp, err := m.nd.Fetch(ctx, u, start, length)
 		if err != nil {
 			lastErr = err
-			if m.expired == nil || !m.expired(err) {
-				gen = -1 // keep the link
-			}
 			continue
 		}
 		if sum := resp.Header.Get("Content-MD5"); sum != "" {
@@ -327,7 +273,6 @@ func (m *Manager) fetchBlock(ctx context.Context, t *Task, f *os.File, i int, bl
 			return nil
 		}
 		t.done.Add(-got) // the block starts over
-		gen = -1
 		if lastErr == nil {
 			lastErr = io.ErrUnexpectedEOF
 		}

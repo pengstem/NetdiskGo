@@ -13,24 +13,21 @@ import (
 
 const cas = "https://uop.quark.cn/cas/ajax/"
 
-type QRLogin struct {
-	Image                 []byte
+type QRLogin = baidu.QRLogin
+
+type casLogin struct {
 	client                *Client
 	device, token, ticket string
-	started               time.Time
 }
 
-type qrResult struct {
-	apiStatus
-	Data struct {
-		Members struct {
-			Token  string
-			Ticket string `json:"service_ticket"`
-		}
+type qrResult = response[struct {
+	Members struct {
+		Token  string
+		Ticket string `json:"service_ticket"`
 	}
-}
+}]
 
-func (q *QRLogin) query(ctx context.Context, method string) (qrResult, error) {
+func (q *casLogin) query(ctx context.Context, method string) (qrResult, error) {
 	params := url.Values{"client_id": {"386"}, "v": {"1.2"}, "request_id": {uuid.NewString()}, "ut": {q.device}, "uc_param_str": {"utprfr"}}
 	if q.token != "" {
 		params.Set("token", q.token)
@@ -45,7 +42,8 @@ func NewQRLogin(ctx context.Context) (*QRLogin, error) {
 }
 
 func startQR(ctx context.Context, c *Client) (*QRLogin, error) {
-	q := &QRLogin{client: c, device: uuid.NewString(), started: time.Now()}
+	q := &casLogin{client: c, device: uuid.NewString()}
+	login := baidu.NewQRSession(2*time.Second, q.poll, q.finish)
 	r, err := q.query(ctx, "getTokenForQrcodeLogin")
 	if err != nil {
 		return nil, err
@@ -55,19 +53,11 @@ func startQR(ctx context.Context, c *Client) (*QRLogin, error) {
 		return nil, errors.New("无法获取夸克二维码，请重试或使用 Cookie 登录")
 	}
 	params := url.Values{"token": {q.token}, "client_id": {"386"}, "sch": {"pckk@information_ch"}, "sve": {version}, "ssb": {"weblogin"}, "uc_param_str": {""}, "uc_biz_str": {"S:custom|OPT:SAREA@0|OPT:IMMERSIVE@1|OPT:BACK_BTN_STYLE@0"}}
-	q.Image, err = qrcode.Encode("https://su.quark.cn/4_eMHBJ?"+params.Encode(), qrcode.Medium, 512)
-	return q, err
+	login.Image, err = qrcode.Encode("https://su.quark.cn/4_eMHBJ?"+params.Encode(), qrcode.Medium, 512)
+	return login, err
 }
 
-func (q *QRLogin) Poll(ctx context.Context) (baidu.QRState, error) {
-	select {
-	case <-ctx.Done():
-		return baidu.QRWaiting, ctx.Err()
-	case <-time.After(2 * time.Second):
-	}
-	if time.Since(q.started) > 3*time.Minute {
-		return baidu.QRExpired, nil
-	}
+func (q *casLogin) poll(ctx context.Context) (baidu.QRState, error) {
 	r, err := q.query(ctx, "getServiceTicketByQrcodeToken")
 	if err != nil {
 		return baidu.QRWaiting, err
@@ -82,7 +72,7 @@ func (q *QRLogin) Poll(ctx context.Context) (baidu.QRState, error) {
 	return baidu.QRWaiting, nil
 }
 
-func (q *QRLogin) Finish(ctx context.Context) (baidu.Credentials, error) {
+func (q *casLogin) finish(ctx context.Context) (baidu.Credentials, error) {
 	if q.ticket == "" {
 		return baidu.Credentials{}, errors.New("请先在夸克 App 确认登录")
 	}

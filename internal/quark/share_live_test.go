@@ -20,13 +20,13 @@ func TestLiveShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.selection(nil); err != nil {
+	if _, err := s.ShareAccess.(*sharedLink).selection(baidu.FileIDs(s.Files)); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("root entries %d, author %t, avatar %t", len(s.Files), s.Owner != "", s.Avatar != "")
 	for _, f := range s.Files {
 		if f.IsDir {
-			fs, err := c.SharedDir(t.Context(), s, f.Path)
+			fs, err := s.ReadDir(t.Context(), f.Path)
 			if err != nil {
 				t.Fatal(err)
 			}

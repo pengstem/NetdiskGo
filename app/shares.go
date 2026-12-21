@@ -69,9 +69,7 @@ func (a *App) shareDialog(t *ui.Theme, p *palette) {
 					})
 				})
 				ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-					pill(t, p, "", "完成", false).OnClick(func() {
-						a.cancelDialog()
-					})
+					pill(t, p, "", "完成", false).OnClick(a.cancelDialog)
 					pill(t, p, "copy", "复制链接和提取码", true).AutoFocus().OnClick(func() {
 						a.copy(shareText(f.link, f.pwd), "已复制分享链接")
 						a.cancelDialog()
@@ -99,8 +97,7 @@ func (a *App) shareDialog(t *ui.Theme, p *palette) {
 				})
 			})
 			a.dialogButtons(t, p, "创建链接", func() bool {
-				pwd := password.Get()
-				return len(pwd) != 4 || !isAlnum(pwd)
+				return !baidu.ValidShareCode(password.Get())
 			}, func() {
 				f.period, f.pwd = period.Peek(), password.Peek()
 				files, pwd, days := d.files, f.pwd, sharePeriods[f.period]
@@ -130,15 +127,6 @@ func shareCode(code *ui.Signal[string]) ui.Element {
 	return ui.OneTimeCodeInput(code).Length(4).Alphanumeric().Label("提取码").Style(style.Width(148), style.Height(36), style.Font("monospace"), style.FontSize(17), style.Gap(5))
 }
 
-func isAlnum(s string) bool {
-	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
-}
-
 func periodLabel(days int) string {
 	if days == 0 {
 		return "永久有效"
@@ -147,42 +135,12 @@ func periodLabel(days int) string {
 }
 
 // sharesState is the page of the account's shares.
-type sharesState struct {
-	items   []baidu.Share
-	loaded  bool
-	loading bool
-	err     string
-	version uint64 // changes only when the server response changes
-	busy    map[int64]bool
-}
+type sharesState = accountList[baidu.Share]
 
 func (a *App) loadShares() {
-	s := &a.shares
-	if a.sess == nil || s.loading {
-		return
+	if a.sess != nil {
+		a.shares.load(a, a.sess.client.Shares, nil)
 	}
-	s.loading, s.err = true, ""
-	c, version := a.sess.client, s.version
-	go func() {
-		items, err := c.Shares(context.Background())
-		a.updateFor(c, func() {
-			s.loading = false
-			if s.version != version {
-				// A cancellation completed during the refresh. Its old list
-				// could bring the cancelled link back.
-				return
-			}
-			s.version++
-			if err != nil {
-				s.err = err.Error()
-				if s.loaded {
-					a.toast(s.err, "error")
-				}
-				return
-			}
-			s.items, s.loaded = items, true
-		})
-	}()
 }
 
 func (a *App) sharesPage(t *ui.Theme, p *palette) {
@@ -192,60 +150,45 @@ func (a *App) sharesPage(t *ui.Theme, p *palette) {
 		a.sharesDirty = false
 		a.loadShares()
 	}
-	if s.busy == nil {
-		s.busy = map[int64]bool{}
-	}
-	ui.Column().Style(style.Grow(1)).Children(func() {
-		ui.DynamicOn(func() uint64 { a.revision.Get(); return s.version }, func(_ uint64) {
+	labels := listLabels{"无法读取分享", "share-2", "还没有分享", "在文件上右键选择「分享」即可创建链接"}
+	s.view(a, t, p, labels, a.loadShares, func(it baidu.Share) int64 { return it.ID }, func(it baidu.Share, index ui.ListRow) {
+		now := c.Now()
+		i := index.Index()
+		row := stripe(ui.Row().Key(it.ID).Style(style.Height(44), style.Padding(0, 10, 0, 10), style.Gap(10), style.Align(style.Center)), p, i)
+		f := baidu.File{Name: path.Base(it.Path), Path: it.Path, IsDir: path.Ext(it.Path) == ""}
+		row.Children(func() {
+			a.fileIcon(t, p, &f, 28)
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
+				name := f.Name
+				if len(it.FsIDs) > 1 {
+					name += " 等 " + itoa(len(it.FsIDs)) + " 项"
+				}
+				wholeOnHover(ui.Text(name).Style(style.SingleLine(true)), name)
+				figure(strings.TrimPrefix(it.Link, "https://")+" · "+itoa(it.Views)+" 次浏览").
+					Style(style.FontSize(11), style.TextColor(t.TextMuted))
+			})
+			status, color := "永久有效", t.Success
 			switch {
-			case !s.loaded && s.err != "":
-				emptyState(t, p, "triangle-alert", "无法读取分享", s.err, a.loadShares)
-			case !s.loaded:
-				skeletonRows(t, p)
-			case len(s.items) == 0:
-				emptyState(t, p, "share-2", "还没有分享", "在文件上右键选择「分享」即可创建链接", nil)
-			default:
-				now := c.Now()
-				ui.List(s.items, func(it baidu.Share) int64 { return it.ID }, func(it baidu.Share, index ui.ListRow) {
-					i := index.Index()
-					row := stripe(ui.Row().Key(it.ID).Style(style.Height(44), style.Padding(0, 10, 0, 10), style.Gap(10), style.Align(style.Center)), p, i)
-					f := baidu.File{Name: path.Base(it.Path), Path: it.Path, IsDir: path.Ext(it.Path) == ""}
-					row.Children(func() {
-						a.fileIcon(t, p, &f, 28)
-						ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
-							name := f.Name
-							if len(it.FsIDs) > 1 {
-								name += " 等 " + itoa(len(it.FsIDs)) + " 项"
-							}
-							wholeOnHover(ui.Text(name).Style(style.SingleLine(true)), name)
-							figure(strings.TrimPrefix(it.Link, "https://")+" · "+itoa(it.Views)+" 次浏览").
-								Style(style.FontSize(11), style.TextColor(t.TextMuted))
-						})
-						status, color := "永久有效", t.Success
-						switch {
-						case it.Expired(now):
-							status, color = "已失效", t.TextMuted
-						case it.Expires > 0:
-							left := time.Unix(it.Expires, 0).Sub(now)
-							status = itoa(int(left.Hours()/24)+1) + " 天后过期"
-							if left < 48*time.Hour {
-								color = t.Warning
-							}
-						}
-						chip(status, color)
-						ui.Show(func() bool { a.revision.Get(); return s.busy[it.ID] }, func() { ui.Spinner().Label("处理中") }, func() {
-							iconButton(t, p, "copy", "复制链接和提取码").Disabled(it.Expired(now) || it.Link == "").OnClick(func() {
-								a.copyShare(it)
-							})
-							cancel := iconButton(t, p, "x", "取消分享")
-							cancel.Style(style.Hover(style.TextColor(t.Danger)))
-							cancel.OnClick(func() {
-								a.cancelShare(it)
-							})
-						})
-					})
-				}).Style(style.Grow(1), style.Padding(4, 10, 20))
+			case it.Expired(now):
+				status, color = "已失效", t.TextMuted
+			case it.Expires > 0:
+				left := time.Unix(it.Expires, 0).Sub(now)
+				status = itoa(int(left.Hours()/24)+1) + " 天后过期"
+				if left < 48*time.Hour {
+					color = t.Warning
+				}
 			}
+			chip(status, color)
+			ui.Show(func() bool { a.revision.Get(); return s.busy[it.ID] }, func() { ui.Spinner().Label("处理中") }, func() {
+				iconButton(t, p, "copy", "复制链接和提取码").Disabled(it.Expired(now) || it.Link == "").OnClick(func() {
+					a.copyShare(it)
+				})
+				cancel := iconButton(t, p, "x", "取消分享")
+				cancel.Style(style.Hover(style.TextColor(t.Danger)))
+				cancel.OnClick(func() {
+					a.cancelShare(it)
+				})
+			})
 		})
 	})
 }
@@ -255,41 +198,24 @@ func (a *App) copyShare(it baidu.Share) {
 		a.toast("未获取到有效的分享链接，请刷新后重试", "error")
 		return
 	}
-	s := &a.shares
-	s.busy[it.ID] = true
-	a.refresh()
 	c := a.sess.client
-	go func() {
-		pwd, err := c.SharePassword(context.Background(), it.ID)
-		a.updateFor(c, func() {
-			delete(s.busy, it.ID)
-			if err != nil {
-				a.toast(err.Error(), "error")
-				return
-			}
-			a.copy(shareText(it.Link, pwd), "已复制分享链接")
-		})
-	}()
+	var pwd string
+	a.shares.act(a, it.ID, func(ctx context.Context) error {
+		var err error
+		pwd, err = c.SharePassword(ctx, it.ID)
+		return err
+	}, func() { a.copy(shareText(it.Link, pwd), "已复制分享链接") })
 }
 
 func (a *App) cancelShare(it baidu.Share) {
-	s := &a.shares
-	s.busy[it.ID] = true
-	a.refresh()
-	c := a.sess.client
-	go func() {
-		err := c.CancelShares(context.Background(), []int64{it.ID})
-		a.updateFor(c, func() {
-			delete(s.busy, it.ID)
-			if err != nil {
-				a.toast(err.Error(), "error")
-				return
-			}
-			s.version++
-			s.items = slices.DeleteFunc(s.items, func(x baidu.Share) bool { return x.ID == it.ID })
-			a.toast("已取消分享", "success")
-		})
-	}()
+	c, s := a.sess.client, &a.shares
+	s.act(a, it.ID, func(ctx context.Context) error {
+		return c.CancelShares(ctx, []int64{it.ID})
+	}, func() {
+		s.version++
+		s.items = slices.DeleteFunc(s.items, func(x baidu.Share) bool { return x.ID == it.ID })
+		a.toast("已取消分享", "success")
+	})
 }
 
 // sharesToolbar is the title bar's controls on the shares page.

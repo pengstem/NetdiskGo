@@ -3,11 +3,14 @@ package baidu
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/url"
 	"path"
 	"strconv"
 	"time"
+
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // webQuery returns the query the web API's writes take, with the session's
@@ -60,35 +63,48 @@ func (c *Client) fileOp(ctx context.Context, op, opera string, list any) error {
 	if err := c.postForm(ctx, op, "/api/filemanager", q, url.Values{"filelist": {string(data)}}, &res); err != nil {
 		return err
 	}
-	if res.TaskID == 0 {
-		return nil
-	}
-	return c.waitTask(ctx, op, res.TaskID)
+	return c.waitTask(ctx, op, res.TaskID, false)
 }
 
 // waitTask waits for an operation the netdisk carries on in the
 // background.
-func (c *Client) waitTask(ctx context.Context, op string, id int64) error {
+func (c *Client) waitTask(ctx context.Context, op string, id int64, shared bool) error {
+	if id == 0 {
+		return nil
+	}
+	q := url.Values{"taskid": {strconv.FormatInt(id, 10)}, "clienttype": {"0"}, "web": {"1"}}
+	interval := 700 * time.Millisecond
+	if shared {
+		q = shareQuery(q)
+		interval = time.Second
+	}
 	for {
 		var st struct {
 			panError
 			Status    string `json:"status"`
 			TaskErrno int    `json:"task_errno"`
 		}
-		q := url.Values{"taskid": {strconv.FormatInt(id, 10)}, "clienttype": {"0"}, "web": {"1"}}
-		if err := c.getJSON(ctx, op, "/share/taskquery", q, &st); err != nil {
+		if shared {
+			tctx, cancel := timeout(ctx)
+			err := c.getJSON(tctx, op, "/share/taskquery", q, &st)
+			cancel()
+			if err != nil {
+				return transferError(err)
+			}
+		} else if err := c.getJSON(ctx, op, "/share/taskquery", q, &st); err != nil {
 			return err
 		}
 		switch st.Status {
 		case "success":
 			return nil
 		case "failed":
+			if shared {
+				return errors.New("转存失败")
+			}
 			return &APIError{Op: op, Errno: st.TaskErrno}
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(700 * time.Millisecond):
+		if err := remote.Wait(ctx, interval); err != nil {
+			return err
 		}
 	}
 }
@@ -98,35 +114,16 @@ func (c *Client) Rename(ctx context.Context, p, name string) error {
 	return c.fileOp(ctx, "重命名", "rename", []map[string]string{{"path": p, "newname": name}})
 }
 
-// Move moves files into a directory.
-func (c *Client) Move(ctx context.Context, paths []string, dir string) error {
-	return c.MoveAs(ctx, paths, nil, dir)
-}
-
-// Copy copies files into a directory.
-func (c *Client) Copy(ctx context.Context, paths []string, dir string) error {
-	return c.CopyAs(ctx, paths, nil, dir)
-}
-
-// MoveAs moves files into a directory, each under the name names gives
-// it, or its own where names is nil.
-func (c *Client) MoveAs(ctx context.Context, paths, names []string, dir string) error {
-	return c.fileOp(ctx, "移动", "move", moveList(paths, names, dir))
-}
-
-// CopyAs copies files into a directory, each under the name names gives
-// it, or its own where names is nil.
-func (c *Client) CopyAs(ctx context.Context, paths, names []string, dir string) error {
-	return c.fileOp(ctx, "复制", "copy", moveList(paths, names, dir))
-}
-
-type moveItem struct {
-	Path string `json:"path"`
-	Dest string `json:"dest"`
-	Name string `json:"newname"`
-}
-
-func moveList(paths, names []string, dir string) []moveItem {
+// Relocate uses the original names unless the conflict dialog supplied others.
+func (c *Client) Relocate(ctx context.Context, action remote.Relocation, paths, names []string, dir string) error {
+	if names != nil && len(paths) != len(names) {
+		return errors.New("无效的目标文件名")
+	}
+	type moveItem struct {
+		Path string `json:"path"`
+		Dest string `json:"dest"`
+		Name string `json:"newname"`
+	}
 	list := make([]moveItem, len(paths))
 	for i, p := range paths {
 		name := path.Base(p)
@@ -135,7 +132,7 @@ func moveList(paths, names []string, dir string) []moveItem {
 		}
 		list[i] = moveItem{Path: p, Dest: dir, Name: name}
 	}
-	return list
+	return c.fileOp(ctx, action.Label(), action.Method(), list)
 }
 
 // Delete moves files to the recycle bin.
@@ -154,27 +151,15 @@ type Recycled struct {
 
 // RecycleList returns what is in the recycle bin.
 func (c *Client) RecycleList(ctx context.Context) ([]Recycled, error) {
-	var all []Recycled
-	for page := 1; page < 50; page++ {
-		pctx, cancel := timeout(ctx)
-		var res listResponse[struct {
-			diskFile
-			LeftTime int `json:"leftTime"`
-		}]
-		q := url.Values{"num": {"100"}, "page": {strconv.Itoa(page)}, "clienttype": {"0"}, "web": {"1"}}
-		err := c.getJSON(pctx, "读取回收站", "/api/recycle/list", q, &res)
-		cancel()
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range res.List {
-			all = append(all, Recycled{File: r.file(), LeftDays: r.LeftTime})
-		}
-		if len(res.List) < 100 {
-			break
-		}
+	type item struct {
+		diskFile
+		LeftTime int `json:"leftTime"`
 	}
-	return all, nil
+	req := listRequest{op: "读取回收站", path: "/api/recycle/list", query: url.Values{}, size: 100, limit: 49}
+	files, _, err := collect(ctx, c, req, func(r item) Recycled {
+		return Recycled{File: r.file(), LeftDays: r.LeftTime}
+	}, nil)
+	return files, err
 }
 
 func fidList(ids []int64) string {

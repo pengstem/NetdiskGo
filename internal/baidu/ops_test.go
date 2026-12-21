@@ -7,6 +7,7 @@ import (
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/fakepan"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 func TestOps(t *testing.T) {
@@ -22,8 +23,8 @@ func TestOps(t *testing.T) {
 	}
 	must(c.Mkdir(ctx, "/新的"))
 	must(c.Rename(ctx, "/文档/读我.txt", "说明.txt"))
-	must(c.Move(ctx, []string{"/文档/说明.txt", "/代码"}, "/新的"))
-	must(c.Copy(ctx, []string{"/新的/说明.txt"}, "/"))
+	must(c.Relocate(ctx, remote.Move, []string{"/文档/说明.txt", "/代码"}, nil, "/新的"))
+	must(c.Relocate(ctx, remote.Copy, []string{"/新的/说明.txt"}, nil, "/"))
 	for _, p := range []string{"/新的/说明.txt", "/新的/代码/main.go", "/说明.txt"} {
 		if !srv.Exists(p) {
 			t.Errorf("%s missing", p)

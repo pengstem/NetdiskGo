@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 type operationResult struct {
@@ -96,10 +97,8 @@ func (c *Client) waitTask(ctx context.Context, task string, timeout time.Duratio
 		case 2:
 			return state.Data, nil
 		case 0, 1:
-			select {
-			case <-ctx.Done():
-				return operationResult{}, ctx.Err()
-			case <-time.After(min(time.Duration(retry+1)*300*time.Millisecond, 2*time.Second)):
+			if err := remote.Wait(ctx, min(time.Duration(retry+1)*300*time.Millisecond, 2*time.Second)); err != nil {
+				return operationResult{}, err
 			}
 		default:
 			return operationResult{}, errTaskFailed
@@ -261,23 +260,7 @@ func (c *Client) Delete(ctx context.Context, paths []string) error {
 	return err
 }
 
-func (c *Client) Move(ctx context.Context, paths []string, dir string) error {
-	return c.MoveAs(ctx, paths, nil, dir)
-}
-
-func (c *Client) Copy(ctx context.Context, paths []string, dir string) error {
-	return c.CopyAs(ctx, paths, nil, dir)
-}
-
-func (c *Client) MoveAs(ctx context.Context, paths, names []string, dir string) error {
-	return c.relocate(ctx, paths, names, dir, false)
-}
-
-func (c *Client) CopyAs(ctx context.Context, paths, names []string, dir string) error {
-	return c.relocate(ctx, paths, names, dir, true)
-}
-
-func (c *Client) relocate(ctx context.Context, paths, names []string, dir string, duplicate bool) error {
+func (c *Client) Relocate(ctx context.Context, action remote.Relocation, paths, names []string, dir string) error {
 	if len(paths) == 0 {
 		return nil
 	}
@@ -285,7 +268,7 @@ func (c *Client) relocate(ctx context.Context, paths, names []string, dir string
 		return errors.New("无效的目标文件夹或文件名")
 	}
 	for i, p := range paths {
-		if p == dir || strings.HasPrefix(dir, p+"/") || (!duplicate && path.Dir(p) == dir) {
+		if !action.Allows(p, dir) {
 			return errors.New("请选择其他目标文件夹")
 		}
 		if names != nil && !validName(names[i]) {
@@ -300,12 +283,9 @@ func (c *Client) relocate(ctx context.Context, paths, names []string, dir string
 	if err != nil {
 		return err
 	}
-	op, endpoint := "移动", "/file/move"
-	if duplicate {
-		op, endpoint = "复制", "/file/copy"
-	}
+	endpoint := "/file/" + action.Method()
 	run := func(selected []string) (operationResult, error) {
-		return c.mutate(ctx, op, endpoint, map[string]any{"action_type": 1, "filelist": selected, "to_pdir_fid": dest, "exclude_fids": []string{}})
+		return c.mutate(ctx, action.Label(), endpoint, map[string]any{"action_type": 1, "filelist": selected, "to_pdir_fid": dest, "exclude_fids": []string{}})
 	}
 	var batch, original []string
 	for i, p := range paths {
@@ -318,7 +298,7 @@ func (c *Client) relocate(ctx context.Context, paths, names []string, dir string
 		// Rename only the item just moved or a verified new copy.
 		id := ids[i]
 		var before []baidu.File
-		if duplicate {
+		if action == remote.Copy {
 			before, err = c.List(ctx, dir, baidu.Order{})
 			if err != nil {
 				return err
@@ -328,7 +308,7 @@ func (c *Client) relocate(ctx context.Context, paths, names []string, dir string
 		if err != nil {
 			return err
 		}
-		if duplicate {
+		if action == remote.Copy {
 			copied, err := c.findCopy(ctx, before, dir, p, id, result.FID, names[i])
 			if err != nil {
 				return err
@@ -336,26 +316,21 @@ func (c *Client) relocate(ctx context.Context, paths, names []string, dir string
 			if copied.Name == names[i] {
 				continue
 			}
-			copyID := c.cachedID(copied.Path)
-			if copyID == "" || key(copyID) != copied.FsID {
+			id, p = c.cachedID(copied.Path), copied.Path
+			if id == "" || key(id) != copied.FsID {
 				return errors.New("副本位置已变化，请刷新目标目录")
 			}
-			if err = c.renameID(ctx, copyID, names[i]); err != nil {
-				return fmt.Errorf("已复制，重命名失败：%w", err)
-			}
-			c.forget([]string{copied.Path})
-			continue
 		}
 		c.forget([]string{p})
 		if err := c.renameID(ctx, id, names[i]); err != nil {
-			return fmt.Errorf("已移动，重命名失败：%w", err)
+			return fmt.Errorf("已%s，重命名失败：%w", action.Label(), err)
 		}
 	}
 	if len(batch) == 0 {
 		return nil
 	}
 	_, err = run(batch)
-	if err == nil && !duplicate {
+	if err == nil && action == remote.Move {
 		c.forget(original)
 	}
 	return err

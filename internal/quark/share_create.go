@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/url"
 	"path"
 	"strconv"
 	"time"
@@ -44,7 +45,7 @@ func (s ownShare) link() (string, string) {
 
 func (c *Client) CreateShare(ctx context.Context, paths []string, pwd string, days int) (string, error) {
 	expiry, ok := shareExpiry[days]
-	if !ok || len(paths) == 0 || !validCode.MatchString(pwd) {
+	if !ok || len(paths) == 0 || !baidu.ValidShareCode(pwd) {
 		return "", errors.New("请选择要分享的文件、有效期和 4 位字母或数字提取码")
 	}
 	fids, err := c.fileIDs(ctx, paths)
@@ -103,29 +104,20 @@ func (c *Client) shareInfo(ctx context.Context, id string) (ownShare, error) {
 }
 
 func (c *Client) Shares(ctx context.Context) ([]baidu.Share, error) {
-	const size = 100
 	var shares []baidu.Share
 	ids := map[int64]string{}
-	for page := 1; ; page++ {
-		q := pageQuery(page, size)
-		q.Set("_order_field", "created_at")
-		q.Set("_order_type", "desc")
-		var r listPage[ownShare]
-		if err := c.api(ctx, drive+"/share/mypage/detail", q, nil, &r); err != nil {
-			return nil, err
-		}
-		if r.Data.List == nil && r.Metadata.Total > 0 {
-			return nil, errors.New("夸克未返回分享列表")
-		}
-		before := len(shares)
-		for _, s := range r.Data.List {
+	q := url.Values{"_order_field": {"created_at"}, "_order_type": {"desc"}}
+	req := listRequest{path: "/share/mypage/detail", query: q, size: 100, allowOmitted: true,
+		missing: "夸克未返回分享列表", stalled: errors.New("分享列表已变化，请重新加载")}
+	_, err := list(ctx, c, req, func(items []ownShare) (int, error) {
+		for _, s := range items {
 			if s.ID == "" {
-				return nil, errors.New("夸克未返回分享编号")
+				return 0, errors.New("夸克未返回分享编号")
 			}
 			k := key(s.ID)
 			if old, ok := ids[k]; ok {
 				if old != s.ID {
-					return nil, errors.New("分享编号冲突，请刷新后重试")
+					return 0, errors.New("分享编号冲突，请刷新后重试")
 				}
 				continue
 			}
@@ -144,12 +136,10 @@ func (c *Client) Shares(ctx context.Context) ([]baidu.Share, error) {
 			}
 			shares = append(shares, item)
 		}
-		if r.done(len(shares), len(r.Data.List), size) {
-			break
-		}
-		if len(shares) == before {
-			return nil, errors.New("分享列表已变化，请重新加载")
-		}
+		return len(shares), nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	c.shareIDs = ids
@@ -179,7 +169,7 @@ func (c *Client) SharePassword(ctx context.Context, key int64) (string, error) {
 	if s.URLType == 1 && pwd == "" {
 		return "", nil
 	}
-	if !validCode.MatchString(pwd) {
+	if !baidu.ValidShareCode(pwd) {
 		return "", errors.New("夸克未返回有效的提取码")
 	}
 	return pwd, nil

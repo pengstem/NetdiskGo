@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // limiter lets bytes through at most at a rate, shared by the transfers
@@ -37,10 +39,5 @@ func (l *limiter) wait(ctx context.Context, n int64) error {
 	if d <= 0 {
 		return nil
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
-	}
+	return remote.Wait(ctx, d)
 }

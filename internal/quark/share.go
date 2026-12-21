@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 const sharePage = drive + "/share/sharepage/"
@@ -20,7 +21,6 @@ const sharePage = drive + "/share/sharepage/"
 var (
 	shareLinkRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9./_@-])(?:https?://)?pan\.quark\.cn/s/([a-z0-9_-]{1,64})(?:\?([a-z0-9%_.~=&+-]*))?`)
 	shareCodeRE = regexp.MustCompile(`(?i)(?:提取码|访问码|密码|passcode)\s*[:：=]?\s*([a-z0-9]{4})\b`)
-	validCode   = regexp.MustCompile(`^[a-zA-Z0-9]{4}$`)
 )
 
 // ParseShareLink accepts both a URL and the text copied by Quark. Only the
@@ -34,7 +34,7 @@ func ParseShareLink(text string) (link, pwd string, ok bool) {
 	if m[4] >= 0 {
 		query, _ := url.ParseQuery(text[m[4]:m[5]])
 		for _, k := range []string{"pwd", "passcode", "code"} {
-			if v := query.Get(k); validCode.MatchString(v) {
+			if v := query.Get(k); baidu.ValidShareCode(v) {
 				return link, v, true
 			}
 		}
@@ -64,10 +64,11 @@ func shareError(code string) error {
 	return nil
 }
 
-// Shared keeps the share's FIDs and per-file save tokens separate from the
+// sharedLink keeps the share's FIDs and per-file save tokens separate from the
 // account's own directory index. Several folder reads may be in flight.
-type Shared struct {
+type sharedLink struct {
 	baidu.Shared
+	client    *Client
 	id, token string
 	mu        sync.Mutex
 	dirs      map[string]string
@@ -78,7 +79,7 @@ type shareItem struct {
 	fid, token, parent, path string
 }
 
-func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*Shared, error) {
+func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*baidu.Shared, error) {
 	link, parsed, ok := ParseShareLink(link)
 	if !ok {
 		return nil, errors.New("没有找到夸克网盘分享链接")
@@ -100,30 +101,38 @@ func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*Shared, erro
 	if r.Data.Stoken == "" {
 		return nil, errors.New("夸克未返回分享凭据，请重新打开链接")
 	}
-	s := &Shared{
+	s := &sharedLink{client: c,
 		Shared: baidu.Shared{Link: link, Owner: r.Data.Author.Name, Avatar: imageURL(r.Data.Author.Avatar)},
 		id:     id, token: r.Data.Stoken, dirs: map[string]string{"/": "0"}, items: map[int64]shareItem{},
 	}
-	fs, err := c.SharedDir(ctx, s, "/")
+	s.ShareAccess = s
+	fs, err := s.ReadDir(ctx, "/")
 	if err != nil {
 		return nil, err
 	}
 	s.Files = fs
-	return s, nil
+	return &s.Shared, nil
 }
 
-func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]baidu.File, error) {
+func (s *sharedLink) ReadDir(ctx context.Context, dir string) ([]baidu.File, error) {
 	s.mu.Lock()
 	parent := s.dirs[dir]
 	s.mu.Unlock()
 	if parent == "" {
 		return nil, errors.New("请重新打开分享目录")
 	}
-	const size = 100
+	type sharedEntry struct {
+		entry
+		Token string `json:"share_fid_token"`
+	}
+	req := listRequest{size: 100, query: url.Values{
+		"pwd_id": {s.id}, "stoken": {s.token}, "pdir_fid": {parent}, "force": {"0"},
+	}}
 	var files []baidu.File
 	items := map[int64]shareItem{}
 	dirs := map[string]string{}
-	for page := 1; ; page++ {
+	errChanged := errors.New("分享内容已变化，请重新打开链接")
+	_, err := remote.Pages(req.size, 0, errChanged, func(page int) ([]sharedEntry, int, error) {
 		var r struct {
 			Data struct {
 				Owner json.RawMessage `json:"is_owner"`
@@ -132,26 +141,20 @@ func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]baidu.
 					Expires    int64 `json:"expired_at"`
 					ExpiryType int   `json:"expired_type"`
 				}
-				List []struct {
-					entry
-					Token string `json:"share_fid_token"`
-				}
+				List []sharedEntry
 			}
 			pagination
 		}
-		q := pageQuery(page, size)
-		q.Set("pwd_id", s.id)
-		q.Set("stoken", s.token)
-		q.Set("pdir_fid", parent)
-		q.Set("force", "0")
+		q := req.params(page)
 		if parent == "0" && page == 1 {
 			q.Set("_fetch_share", "1")
+			defer q.Del("_fetch_share")
 		}
-		if err := c.api(ctx, sharePage+"detail", q, nil, &r); err != nil {
-			return nil, err
+		if err := s.client.api(ctx, sharePage+"detail", q, nil, &r); err != nil {
+			return nil, 0, err
 		}
 		if r.Data.List == nil {
-			return nil, errors.New("夸克未返回分享文件列表")
+			return nil, 0, errors.New("夸克未返回分享文件列表")
 		}
 		if parent == "0" && page == 1 {
 			s.Mine = string(r.Data.Owner) == "1" || string(r.Data.Owner) == "true"
@@ -160,11 +163,12 @@ func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]baidu.
 				s.Expires = r.Data.Share.Expires / 1000
 			}
 		}
-		before := len(files)
-		for _, e := range r.Data.List {
+		return r.Data.List, r.Metadata.Total, nil
+	}, func(entries []sharedEntry) (int, error) {
+		for _, e := range entries {
 			f, err := e.file(dir)
 			if err != nil {
-				return nil, err
+				return 0, err
 			}
 			if _, ok := items[f.FsID]; ok {
 				continue
@@ -175,12 +179,10 @@ func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]baidu.
 				dirs[f.Path] = e.FID
 			}
 		}
-		if r.done(len(files), len(r.Data.List), size) {
-			break
-		}
-		if before == len(files) {
-			return nil, errors.New("分享内容已变化，请重新打开链接")
-		}
+		return len(files), nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -189,15 +191,10 @@ func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]baidu.
 	return files, nil
 }
 
-func (s *Shared) selection(ids []int64) ([]shareItem, error) {
+func (s *sharedLink) selection(ids []int64) ([]shareItem, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(ids) == 0 {
-		for _, f := range s.Files {
-			ids = append(ids, f.FsID)
-		}
-	}
-	chosen := map[string]bool{}
+	chosen := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		item, ok := s.items[id]
 		if !ok {
@@ -205,7 +202,7 @@ func (s *Shared) selection(ids []int64) ([]shareItem, error) {
 		}
 		chosen[item.path] = true
 	}
-	var selected []shareItem
+	selected := make([]shareItem, 0, len(ids))
 	// Selecting both a directory and a child should only save the tree once.
 	for _, id := range ids {
 		item := s.items[id]
@@ -228,7 +225,8 @@ func (s *Shared) selection(ids []int64) ([]shareItem, error) {
 	return selected, nil
 }
 
-func (c *Client) SaveShared(ctx context.Context, s *Shared, ids []int64, dir string) error {
+func (s *sharedLink) SaveFiles(ctx context.Context, ids []int64, dir string) error {
+	c := s.client
 	items, err := s.selection(ids)
 	if err != nil {
 		return err
@@ -238,10 +236,9 @@ func (c *Client) SaveShared(ctx context.Context, s *Shared, ids []int64, dir str
 		return err
 	}
 	parent := items[0].parent
-	var fids, tokens []string
-	for _, item := range items {
-		fids = append(fids, item.fid)
-		tokens = append(tokens, item.token)
+	fids, tokens := make([]string, len(items)), make([]string, len(items))
+	for i, item := range items {
+		fids[i], tokens[i] = item.fid, item.token
 		if item.parent != parent {
 			parent = "0"
 		}
@@ -250,9 +247,7 @@ func (c *Client) SaveShared(ctx context.Context, s *Shared, ids []int64, dir str
 		"pwd_id": s.id, "stoken": s.token, "scene": "link",
 		"pdir_fid": parent, "to_pdir_fid": to, "fid_list": fids, "fid_token_list": tokens,
 	}
-	var r response[struct {
-		Task string `json:"task_id"`
-	}]
+	var r response[operationResult]
 	if err := c.api(ctx, sharePage+"save", nil, body, &r); err != nil {
 		return err
 	}

@@ -71,14 +71,9 @@ const chunkSize = 512 << 10
 // File is a netdisk file read as it is needed, in chunks kept in memory.
 // It is an io.ReadSeeker and an io.ReaderAt, safe from any goroutine.
 type File struct {
-	ctx     context.Context
-	src     Source
-	expired Expired
-	path    string
-	size    int64
-
-	linkMu sync.Mutex
-	url    string
+	ctx  context.Context
+	link Link
+	size int64
 
 	mu     sync.Mutex
 	pos    int64
@@ -88,7 +83,7 @@ type File struct {
 
 // Open returns a File of the netdisk file of that path and size.
 func Open(ctx context.Context, src Source, expired Expired, path string, size int64) *File {
-	return &File{ctx: ctx, src: src, expired: expired, path: path, size: size, chunks: map[int64][]byte{}}
+	return &File{ctx: ctx, link: Link{Source: src, Expired: expired, Path: path}, size: size, chunks: map[int64][]byte{}}
 }
 
 // Size returns the file's size.
@@ -168,42 +163,8 @@ func (f *File) chunk(idx int64) ([]byte, error) {
 	return data, nil
 }
 
-// ReadRange fills dst from one bounded request. Short responses must be retried.
-func ReadRange(ctx context.Context, src Source, url string, off int64, dst []byte) error {
-	resp, err := src.Fetch(ctx, url, off, int64(len(dst)))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	_, err = io.ReadFull(resp.Body, dst)
-	if err == io.EOF {
-		return io.ErrUnexpectedEOF
-	}
-	return err
-}
-
-// Resolve once for concurrent readers. A late failure cannot evict a newer URL.
 func (f *File) fetch(ctx context.Context, off int64, dst []byte) error {
-	var stale string
-	for attempt := 0; ; attempt++ {
-		f.linkMu.Lock()
-		var err error
-		if f.url == "" || f.url == stale {
-			f.url, err = f.src.DownloadURL(ctx, f.path)
-		}
-		u := f.url
-		f.linkMu.Unlock()
-		if err != nil {
-			return err
-		}
-		err = ReadRange(ctx, f.src, u, off, dst)
-		if err == nil || attempt >= 2 || ctx.Err() != nil {
-			return err
-		}
-		if f.expired != nil && f.expired(err) {
-			stale = u
-		}
-	}
+	return f.link.Read(ctx, off, dst, 3, 0)
 }
 
 // Close forgets what was read.

@@ -3,12 +3,12 @@ package app
 import (
 	"context"
 	"path"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // picker chooses a folder of the netdisk, as the destination of a move or
@@ -68,37 +68,31 @@ func (a *App) pickerFolders(pk *picker, dir string) ([]baidu.File, bool) {
 func (a *App) pickerDialog(t *ui.Theme, p *palette) {
 	d := &a.dlg
 	pk := &d.picker
-	verb := "移动"
-	if d.kind == dlgCopy {
-		verb = "复制"
-	}
-	dialogTitle(t, verb+countLabel(d.files)+"到…", "")
+	action := remote.Relocation(d.kind == dlgCopy)
+	dialogTitle(t, action.Label()+countLabel(d.files)+"到…", "")
 	moving := map[string]bool{}
 	for _, f := range d.files {
 		moving[f.Path] = true
 	}
 	a.folderChooser(t, p, pk, 260, moving)
 	// A folder cannot go into itself, nor stay where it is when moved.
-	a.dialogButtons(t, p, verb+"到这里", func() bool {
+	a.dialogButtons(t, p, action.Label()+"到这里", func() bool {
 		a.revision.Get()
 		for _, f := range d.files {
-			if pk.dir == f.Path || strings.HasPrefix(pk.dir, f.Path+"/") || (d.kind == dlgMove && path.Dir(f.Path) == pk.dir) {
+			if !action.Allows(f.Path, pk.dir) {
 				return true
 			}
 		}
 		return false
 	}, func() {
-		a.moveOrCopy(d.kind, d.files, d.dir, pk.dir)
+		a.moveOrCopy(action, d.files, d.dir, pk.dir)
 	})
 }
 
 // moveOrCopy moves or copies files from one folder into another, asking
 // first what to do with names it has already.
-func (a *App) moveOrCopy(kind dialogKind, files []baidu.File, from, to string) {
-	verb := "移动"
-	if kind == dlgCopy {
-		verb = "复制"
-	}
+func (a *App) moveOrCopy(action remote.Relocation, files []baidu.File, from, to string) {
+	verb := action.Label()
 	names := make([]string, len(files))
 	for i, f := range files {
 		names[i] = f.Name
@@ -124,10 +118,7 @@ func (a *App) moveOrCopy(kind dialogKind, files []baidu.File, from, to string) {
 			if err := c.Delete(ctx, replaced); err != nil {
 				return err
 			}
-			if kind == dlgCopy {
-				return c.CopyAs(ctx, srcs, dests, to)
-			}
-			return c.MoveAs(ctx, srcs, dests, to)
+			return c.Relocate(ctx, action, srcs, dests, to)
 		}
 		if len(replaced) > 0 {
 			a.recycleDirty = true

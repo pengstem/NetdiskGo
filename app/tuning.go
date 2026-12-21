@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"time"
 
@@ -31,13 +30,16 @@ func (a *App) vip() int {
 func (a *App) transferConfig() tune.Config {
 	cfg := tune.Recommend(a.vip(), a.measured())
 	if a.isQuark() {
-		cfg.Ahead = 4
-		cfg.Threads = 4
-		cfg.Parallel = 2
-		cfg.Upload = 4
+		cfg.Ahead, cfg.Threads, cfg.Parallel, cfg.Upload = 4, 4, 2, 4
 	}
-	if s := a.settings; s.Manual {
-		cfg.Threads, cfg.Parallel, cfg.Upload = s.threads(), s.parallel(), s.upload()
+	if s := &a.settings; s.Manual {
+		count := func(n, fallback int) int {
+			if n > 0 {
+				return n
+			}
+			return fallback
+		}
+		cfg.Threads, cfg.Parallel, cfg.Upload = count(s.Threads, 4), count(s.Parallel, 2), count(s.Upload, 4)
 	}
 	return cfg
 }
@@ -56,10 +58,7 @@ func (a *App) measured() *tune.Result {
 
 // maybeTune starts at most one automatic probe across all sign-ins.
 func (a *App) maybeTune() {
-	if a.isQuark() || a.settings.Manual || a.fake || a.tuning || a.sess == nil {
-		return
-	}
-	if !a.settings.beginAutoTune() {
+	if a.isQuark() || a.settings.Manual || a.fake || a.tuning || a.sess == nil || !a.settings.beginAutoTune() {
 		return
 	}
 	if err := a.settings.save(); err != nil {
@@ -104,18 +103,11 @@ func (a *App) runTune(announce bool) {
 			res, err = tune.Probe(ctx, s.baidu, files, tune.Options{
 				VIP: vip, Per: tunePer, Budget: budget, Upload: true,
 				Stage: func(name string) {
-					a.update(func() {
-						if a.tuning && a.sess == s {
-							a.tuneStage = name
-						}
-					})
+					a.updateFor(s.client, func() { a.tuneStage = name })
 				},
 			})
 		}
-		a.update(func() {
-			if a.sess != s {
-				return
-			}
+		a.updateFor(s.client, func() {
 			a.tuning, a.tuneStage = false, ""
 			if err != nil {
 				a.tuneErr = err.Error()
@@ -125,10 +117,7 @@ func (a *App) runTune(announce bool) {
 				return
 			}
 			a.settings.Tune = &tuneRecord{VIP: vip, Result: res}
-			if err := a.settings.save(); err != nil {
-				a.toast("无法保存设置："+err.Error(), "error")
-			}
-			a.useSettings()
+			a.applySettings()
 			if announce {
 				a.tuneOpen = true
 			}
@@ -145,36 +134,26 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 	cfg := a.transferConfig()
 	section(t, p, "传输", func() {
 		settingRow(t, p, "下载位置", "", tildePath(s.downloadDir()), func() {
-			pill(t, p, "", "更改…", false).OnClick(func() {
-				a.pickDownloadDir()
-			})
+			pill(t, p, "", "更改…", false).OnClick(a.pickDownloadDir)
 		})
 		if a.isQuark() && a.vip() == 0 {
-			settingRow(t, p, "自动快传", "", "单文件下载和无转码的视频可通过「发给自己」加速", func() {
-				enabled := ui.NewSignal(s.AutoSelf[a.sess.user.UK])
-				ui.Switch(enabled, "").Label("自动快传").OnChange(func() { a.setAutoSelf(enabled.Peek()) })
-			})
+			settingSwitch(t, p, "自动快传", "单文件下载和无转码的视频可通过「发给自己」加速", s.AutoSelf[a.sess.user.UK], a.setAutoSelf)
 		}
-		auto := !s.Manual
 		detail := ""
 		if a.isQuark() {
 			detail = "默认每个文件 4 个连接，同时传输 2 个文件"
 		}
-		settingRow(t, p, "自动优化传输", "", detail, func() {
-			on := ui.NewSignal(auto)
-			ui.Switch(on, "").Label("自动优化传输").OnChange(func() {
-				auto = on.Peek()
-				s.Manual = !auto
-				if !s.Manual {
-					s.Threads, s.Parallel, s.Upload = 0, 0, 0
-				} else {
-					s.Threads, s.Parallel, s.Upload = cfg.Threads, cfg.Parallel, cfg.Upload
-				}
-				a.applySettings()
-				if auto {
-					a.maybeTune()
-				}
-			})
+		settingSwitch(t, p, "自动优化传输", detail, !s.Manual, func(auto bool) {
+			s.Manual = !auto
+			if !s.Manual {
+				s.Threads, s.Parallel, s.Upload = 0, 0, 0
+			} else {
+				s.Threads, s.Parallel, s.Upload = cfg.Threads, cfg.Parallel, cfg.Upload
+			}
+			a.applySettings()
+			if auto {
+				a.maybeTune()
+			}
 		})
 		// Shown either way: the host and block size stay measured when
 		// the counts are chosen by hand.
@@ -183,11 +162,10 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 		}
 		// Chosen by hand only: what auto-tuning chose shows in the
 		// measurement's details.
-		threads, parallel, upload := cfg.Threads, cfg.Parallel, cfg.Upload
 		count := func(name, detail string, v *int, presets []int) {
 			settingRow(t, p, name, "", detail, func() {
 				numberChoice(t, p, v, presets, "", name, func() {
-					s.Threads, s.Parallel, s.Upload = threads, parallel, upload
+					s.Threads, s.Parallel, s.Upload = cfg.Threads, cfg.Parallel, cfg.Upload
 					a.applySettings()
 				})
 			})
@@ -196,16 +174,14 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 		if a.vip() == 0 {
 			threadsDetail = "非会员建议 1–4"
 		}
-		if !auto {
-			count("每个文件的连接数", threadsDetail, &threads, []int{1, 2, 4, 8, 16, 32, 64})
-			count("同时传输的文件数", "", &parallel, []int{1, 2, 3, 4, 5, 6})
-			count("每个上传的连接数", "", &upload, []int{1, 2, 4, 8, 16, 32})
+		if s.Manual {
+			count("每个文件的连接数", threadsDetail, &cfg.Threads, []int{1, 2, 4, 8, 16, 32, 64})
+			count("同时传输的文件数", "", &cfg.Parallel, []int{1, 2, 3, 4, 5, 6})
+			count("每个上传的连接数", "", &cfg.Upload, []int{1, 2, 4, 8, 16, 32})
 		}
 		limit := func(name string, mbps *int) {
 			settingRow(t, p, name, "MB/s", "", func() {
-				numberChoice(t, p, mbps, []int{0, 1, 2, 5, 10, 20, 50, 100}, "不限速", name, func() {
-					a.applySettings()
-				})
+				numberChoice(t, p, mbps, []int{0, 1, 2, 5, 10, 20, 50, 100}, "不限速", name, a.applySettings)
 			})
 		}
 		limit("下载限速", &s.DownLimit)
@@ -227,7 +203,7 @@ type tuneBar struct {
 type tuneCard struct {
 	title, value, unit string
 	note               string // what failed, if anything
-	speed              float64
+	speed, fastest     float64
 	bars               []tuneBar
 }
 
@@ -281,7 +257,7 @@ func (a *App) tuneResult(t *ui.Theme, p *palette, cfg tune.Config) {
 				ui.Row().Key(i).Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
 					for j := i; j < i+2; j++ {
 						if j < len(cards) {
-							a.tuneCardView(t, p, cards[j], j, r.At)
+							tuneCardView(t, p, cards[j], j)
 						} else {
 							ui.Box().Key(j).Style(style.Grow(1), style.Basis(0))
 						}
@@ -295,90 +271,50 @@ func (a *App) tuneResult(t *ui.Theme, p *palette, cfg tune.Config) {
 // tuneCards turns a measurement into its cards, a note only on those
 // where something failed.
 func tuneCards(r *tune.Result, cfg tune.Config) []tuneCard {
-	var cards []tuneCard
-
-	var hosts []tuneBar
+	cards := make([]tuneCard, 0, 6)
+	add := func(card tuneCard, samples []tune.Sample, chosen int64, label func(int64) string) {
+		if len(samples) == 0 && card.note == "" {
+			return
+		}
+		card.bars = make([]tuneBar, len(samples))
+		for i, s := range samples {
+			bar := tuneBar{speed: s.Speed, failed: s.Errors > 0}
+			if label == nil {
+				bar.label, bar.tip = shortHost(s.Host), s.Host
+				bar.chosen = len(cfg.Hosts) > 0 && s.Host == cfg.Hosts[0]
+			} else {
+				bar.label, bar.chosen = label(s.Value), s.Value == chosen
+			}
+			if bar.chosen {
+				card.speed = bar.speed
+			}
+			if bar.failed && card.note == "" {
+				card.note = "有的被拒绝"
+			}
+			card.fastest = max(card.fastest, bar.speed)
+			card.bars[i] = bar
+		}
+		cards = append(cards, card)
+	}
+	count := func(title string, samples []tune.Sample, value int, note string) {
+		add(tuneCard{title: title, value: itoa(value), unit: "个", note: note}, samples, int64(value),
+			func(n int64) string { return itoa(int(n)) })
+	}
 	host := ""
 	if len(cfg.Hosts) > 0 {
 		host = cfg.Hosts[0]
 	}
-	for _, s := range r.Hosts {
-		hosts = append(hosts, tuneBar{label: shortHost(s.Host), tip: s.Host, speed: s.Speed, failed: s.Errors > 0, chosen: s.Host == host})
+	add(tuneCard{title: "下载线路", value: shortHost(host)}, r.Hosts, 0, nil)
+	count("每个文件的连接", r.Threads, cfg.Threads, "")
+	size, unit, _ := strings.Cut(humanSize(cfg.Block), " ")
+	add(tuneCard{title: "每次请求的块", value: size, unit: unit}, r.Blocks, cfg.Block, humanSize)
+	count("同时下载的文件", r.Files, cfg.Parallel, "")
+	note := ""
+	if r.UploadErr != "" {
+		note = "上传没测成：" + r.UploadErr
 	}
-	if len(hosts) > 0 {
-		cards = append(cards, tuneCard{title: "下载线路", value: shortHost(host), bars: hosts})
-	}
-
-	if threads := counts(r.Threads, int64(cfg.Threads)); len(threads) > 0 {
-		cards = append(cards, tuneCard{title: "每个文件的连接", value: itoa(cfg.Threads), unit: "个", bars: threads})
-	}
-
-	var blocks []tuneBar
-	for _, s := range r.Blocks {
-		blocks = append(blocks, tuneBar{label: humanSize(s.Value), speed: s.Speed, failed: s.Errors > 0, chosen: s.Value == cfg.Block})
-	}
-	if len(blocks) > 0 {
-		size := strings.Fields(humanSize(cfg.Block))
-		card := tuneCard{title: "每次请求的块", value: size[0], bars: blocks}
-		if len(size) > 1 {
-			card.unit = size[1]
-		}
-		cards = append(cards, card)
-	}
-
-	if files := counts(r.Files, int64(cfg.Parallel)); len(files) > 0 {
-		cards = append(cards, tuneCard{title: "同时下载的文件", value: itoa(cfg.Parallel), unit: "个", bars: files})
-	}
-
-	upload := counts(r.Upload, int64(cfg.Upload))
-	if len(upload) > 0 || r.UploadErr != "" {
-		card := tuneCard{title: "每个上传的连接", value: itoa(cfg.Upload), unit: "个", bars: upload}
-		if r.UploadErr != "" {
-			card.note = "上传没测成：" + r.UploadErr
-		}
-		cards = append(cards, card)
-	}
-
-	cards = append(cards, tuneCard{title: "播放与预览", value: itoa(cfg.Ahead), unit: "个连接"})
-	for i := range cards {
-		cards[i].speed = speedOfBars(cards[i].bars)
-		for _, b := range cards[i].bars {
-			if b.failed && cards[i].note == "" {
-				cards[i].note = "有的被拒绝"
-			}
-		}
-	}
-	return cards
-}
-
-// counts makes bars of samples whose values are counts.
-func counts(samples []tune.Sample, chosen int64) []tuneBar {
-	var bars []tuneBar
-	for _, s := range samples {
-		bars = append(bars, tuneBar{label: strconv.FormatInt(s.Value, 10), speed: s.Speed, failed: s.Errors > 0, chosen: s.Value == chosen})
-	}
-	return bars
-}
-
-// speedOfBars returns the speed of the chosen bar.
-func speedOfBars(bars []tuneBar) float64 {
-	for _, b := range bars {
-		if b.chosen {
-			return b.speed
-		}
-	}
-	return 0
-}
-
-// spread returns the slowest and fastest speeds of bars.
-func spread(bars []tuneBar) (lo, hi float64) {
-	for i, b := range bars {
-		if i == 0 || b.speed < lo {
-			lo = b.speed
-		}
-		hi = max(hi, b.speed)
-	}
-	return lo, hi
+	count("每个上传的连接", r.Upload, cfg.Upload, note)
+	return append(cards, tuneCard{title: "播放与预览", value: itoa(cfg.Ahead), unit: "个连接"})
 }
 
 // shortHost names a download host without the netdisk's domain, as
@@ -393,7 +329,7 @@ func shortHost(h string) string {
 // tuneCardView draws one card: the setting, the value chosen large with
 // its speed, and a column for each value tried growing in after those of
 // the cards before it, the chosen one in the accent color.
-func (a *App) tuneCardView(t *ui.Theme, p *palette, k tuneCard, i int, at time.Time) {
+func tuneCardView(t *ui.Theme, p *palette, k tuneCard, i int) {
 	ui.Column().Key(k.title).Style(style.Grow(1), style.Basis(0), style.Shrink(1), style.Gap(10), style.Padding(12, 14), style.Radius(10), style.Background(p.Card)).Children(func() {
 		ui.Column().Style(style.Gap(2)).Children(func() {
 			ui.Text(k.title).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(t.TextMuted), style.SingleLine(true))
@@ -414,7 +350,7 @@ func (a *App) tuneCardView(t *ui.Theme, p *palette, k tuneCard, i int, at time.T
 			})
 		})
 		if len(k.bars) > 0 {
-			a.tuneColumns(t, p, k.bars, i, at)
+			tuneColumns(t, p, k.bars, i, k.fastest)
 		} else {
 			// A card with nothing measured of its own shows what it is for.
 			ui.Box().Style(style.Grow(1), style.MinHeight(48), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -431,8 +367,7 @@ func (a *App) tuneCardView(t *ui.Theme, p *palette, k tuneCard, i int, at time.T
 
 // tuneColumns draws the speed of each value tried as a column over its
 // label, all as tall as the fastest allows.
-func (a *App) tuneColumns(t *ui.Theme, p *palette, bars []tuneBar, card int, at time.Time) {
-	_, fastest := spread(bars)
+func tuneColumns(t *ui.Theme, p *palette, bars []tuneBar, card int, fastest float64) {
 	const gap = 8
 	ui.Column().Style(style.Gap(5)).Children(func() {
 		chart := ui.Box().Style(style.Height(48))

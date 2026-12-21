@@ -1,52 +1,9 @@
 package app
 
 import (
-	"context"
-	"errors"
-
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/quark"
 )
-
-// Keep per-share tokens bound to the session that opened the link.
-type openedShare struct {
-	*baidu.Shared
-	read func(context.Context, string) ([]baidu.File, error)
-	save func(context.Context, []int64, string) error
-}
-
-type quarkShares interface {
-	OpenShare(context.Context, string, string) (*quark.Shared, error)
-	SharedDir(context.Context, *quark.Shared, string) ([]baidu.File, error)
-	SaveShared(context.Context, *quark.Shared, []int64, string) error
-}
-
-func openFor(ctx context.Context, c diskClient, link, pwd string) (*openedShare, error) {
-	switch client := c.(type) {
-	case *baidu.Client:
-		s, err := client.OpenShare(ctx, link, pwd)
-		if err != nil {
-			return nil, err
-		}
-		return &openedShare{s, func(ctx context.Context, dir string) ([]baidu.File, error) {
-			return client.SharedDir(ctx, s, dir)
-		}, func(ctx context.Context, ids []int64, dest string) error {
-			_, err := client.SaveShared(ctx, s, ids, dest)
-			return err
-		}}, nil
-	case quarkShares:
-		s, err := client.OpenShare(ctx, link, pwd)
-		if err != nil {
-			return nil, err
-		}
-		return &openedShare{&s.Shared, func(ctx context.Context, dir string) ([]baidu.File, error) {
-			return client.SharedDir(ctx, s, dir)
-		}, func(ctx context.Context, ids []int64, dest string) error {
-			return client.SaveShared(ctx, s, ids, dest)
-		}}, nil
-	}
-	return nil, errors.New("当前账号不支持打开分享链接")
-}
 
 func (a *App) parseLink(text string) (string, string, bool) {
 	if a.isQuark() {

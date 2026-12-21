@@ -95,27 +95,6 @@ func (s settings) save() error {
 	return os.WriteFile(p, data, 0o600)
 }
 
-func (s settings) threads() int {
-	if s.Threads <= 0 {
-		return 4
-	}
-	return s.Threads
-}
-
-func (s settings) parallel() int {
-	if s.Parallel <= 0 {
-		return 2
-	}
-	return s.Parallel
-}
-
-func (s settings) upload() int {
-	if s.Upload <= 0 {
-		return 4
-	}
-	return s.Upload
-}
-
 func (s settings) downloadDir() string {
 	if s.DownloadDir != "" {
 		return s.DownloadDir

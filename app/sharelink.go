@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,16 +25,19 @@ type linkState struct {
 	clip    bool   // it came from the clipboard by itself
 	opening bool
 	err     error
-	shared  *openedShare
+	shared  *baidu.Shared
 	avatar  *ui.Bitmap
-	dir     string                  // the share's folder showing, "" for its top
-	back    bool                    // the folder showing was gone up to
-	dirs    map[string][]baidu.File // the share's folders read, by path
-	reading map[string]bool
-	dirErr  map[string]string
+	dir     string // the share's folder showing, "" for its top
+	back    bool   // the folder showing was gone up to
+	dirs    map[string]*sharedFolder
 	chosen  *ui.Set[int64]
 	dest    picker
 	moving  bool // the destination's folders show
+}
+
+type sharedFolder struct {
+	files []baidu.File
+	err   string
 }
 
 const (
@@ -112,17 +116,17 @@ func (a *App) openShare(link, pwd string) {
 		return
 	}
 	l.key, l.opening, l.err, l.shared, l.avatar = key, true, nil, nil, nil
-	l.dir, l.dirs, l.reading, l.dirErr, l.chosen = "", map[string][]baidu.File{}, map[string]bool{}, map[string]string{}, ui.NewSet[int64]()
+	l.dir, l.dirs, l.chosen = "", map[string]*sharedFolder{}, ui.NewSet[int64]()
 	c := a.sess.client
 	go func() {
-		s, openErr := openFor(context.Background(), c, link, pwd)
+		s, openErr := c.OpenShare(context.Background(), link, pwd)
 		a.updateFor(c, func() {
 			if l.key != key {
 				return
 			}
 			l.opening, l.shared, l.err = false, s, openErr
 			if s != nil {
-				l.dirs[""] = s.Files
+				l.dirs[""] = &sharedFolder{files: s.Files}
 			}
 		})
 		if s == nil || s.Avatar == "" {
@@ -153,32 +157,23 @@ func fetchSmall(c diskClient, u string) ([]byte, error) {
 	return readAll(resp.Body, 4<<20)
 }
 
-// sharedFiles returns what a folder of the share holds, reading it the
-// first time.
-func (a *App) sharedFiles(dir string) ([]baidu.File, bool) {
-	l := &a.link
-	if fs, ok := l.dirs[dir]; ok {
-		return fs, true
+// A nil entry marks a folder in flight. Each opened link has its own cache,
+// so a late reply cannot populate the next link's folders.
+func (a *App) loadSharedDir(dir string) {
+	dirs, s := a.link.dirs, a.link.shared
+	if _, started := dirs[dir]; started || a.sess == nil || s == nil {
+		return
 	}
-	if !l.reading[dir] && l.dirErr[dir] == "" && a.sess != nil && l.shared != nil {
-		l.reading[dir] = true
-		c, s := a.sess.client, l.shared
-		go func() {
-			fs, err := s.read(context.Background(), dir)
-			a.updateFor(c, func() {
-				if l.shared != s {
-					return
-				}
-				l.reading[dir] = false
-				if err != nil {
-					l.dirErr[dir] = err.Error()
-					return
-				}
-				l.dirs[dir] = fs
-			})
-		}()
-	}
-	return nil, false
+	dirs[dir] = nil
+	c := a.sess.client
+	go func() {
+		files, err := s.ReadDir(context.Background(), dir)
+		f := &sharedFolder{files: files}
+		if err != nil {
+			f.err = err.Error()
+		}
+		a.updateFor(c, func() { dirs[dir] = f })
+	}()
 }
 
 // saveLinkDialog shows what a share link shares, lets the user go through
@@ -210,7 +205,7 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 		}
 		a.refresh()
 	})
-	ui.DynamicOn(func() *openedShare { a.revision.Get(); return l.shared }, func(shared *openedShare) {
+	ui.DynamicOn(func() *baidu.Shared { a.revision.Get(); return l.shared }, func(shared *baidu.Shared) {
 		if shared != nil {
 			a.sharerHeader(t, p, shared)
 			// At the minimum window height, showing both lists at once
@@ -281,16 +276,10 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 }
 
 // sharerHeader says who shared the link, when, and for how long.
-func (a *App) sharerHeader(t *ui.Theme, p *palette, s *openedShare) {
+func (a *App) sharerHeader(t *ui.Theme, p *palette, s *baidu.Shared) {
 	c := ui.Current()
 	l := &a.link
-	owner := s.Owner
-	if owner == "" {
-		owner = "百度网盘用户"
-		if a.isQuark() {
-			owner = "夸克网盘用户"
-		}
-	}
+	owner := cmp.Or(s.Owner, providerName(a.sess.provider)+"用户")
 	ui.Row().Key("sharer").Style(style.Gap(12), style.Align(style.Center)).Style(popIn).Children(func() {
 		ui.Box().Style(style.Width(38), style.Height(38), style.Radius(19), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Overflow(style.Clip), style.Background(t.Accent.Alpha(0.14))).Children(func() {
 			ui.DynamicOn(func() *ui.Bitmap { a.revision.Get(); return l.avatar }, func(avatar *ui.Bitmap) {
@@ -390,15 +379,19 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 		top = path.Dir(s.Files[0].Path)
 	}
 	type dirState struct {
-		dir, err string
-		ready    bool
+		dir    string
+		folder *sharedFolder
 	}
 	ui.DynamicOn(func() dirState {
 		a.revision.Get()
-		_, ready := l.dirs[l.dir]
-		return dirState{l.dir, l.dirErr[l.dir], ready}
-	}, func(_ dirState) {
-		files, ok := a.sharedFiles(l.dir)
+		return dirState{l.dir, l.dirs[l.dir]}
+	}, func(state dirState) {
+		var files []baidu.File
+		if state.folder == nil {
+			a.loadSharedDir(state.dir)
+		} else {
+			files = state.folder.files
+		}
 		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Height(28)).Children(func() {
 			if l.dir != "" {
 				iconButton(t, p, "arrow-left", "上一级").OnClick(func() {
@@ -429,7 +422,7 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 					}
 				}
 			})
-			if ok && len(files) > 0 {
+			if len(files) > 0 {
 				ui.DynamicOn(func() bool {
 					for _, f := range files {
 						if !l.chosen.Has(f.FsID) {
@@ -459,11 +452,10 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 		box := ui.Column().Key("dir:"+l.dir).Style(style.Radius(10), style.Background(p.Group), style.Overflow(style.Clip), style.Enter(style.X(dx), style.Opacity(0)), ui.Animate(&ui.Transition{Animation: motionPanel}))
 		box.Children(func() {
 			switch {
-			case l.dirErr[l.dir] != "":
-				dir := l.dir
-				shareProblem(t, p, l.dirErr[dir], func() { delete(l.dirErr, dir); a.refresh() })
-			case !ok:
+			case state.folder == nil:
 				shareSkeleton(p)
+			case state.folder.err != "":
+				shareProblem(t, p, state.folder.err, func() { delete(l.dirs, state.dir); a.refresh() })
 			case len(files) == 0:
 				ui.Column().Style(style.Height(2*shareRowHeight), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					ui.Text("空文件夹").Style(style.TextColor(t.TextMuted))
@@ -577,9 +569,7 @@ func shareProblem(t *ui.Theme, p *palette, msg string, retry func()) {
 	ui.Column().Key("problem").Style(style.Padding(18), style.Gap(8), style.Align(style.Center), style.Radius(10), style.Background(p.Group)).Style(popIn).Children(func() {
 		ui.Icon(icon("circle-x")).Style(style.FontSize(22), style.TextColor(p.Faint))
 		ui.Text(msg).Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center))
-		pill(t, p, "refresh-cw", "重试", false).OnClick(func() {
-			retry()
-		})
+		pill(t, p, "refresh-cw", "重试", false).OnClick(retry)
 	})
 }
 
@@ -597,7 +587,7 @@ func (a *App) saveShared() {
 		}
 	}
 	a.run(func(ctx context.Context, _ diskClient) error {
-		return s.save(ctx, ids, dest)
+		return s.Save(ctx, ids, dest)
 	}, []string{dest}, "", func() {
 		a.pendingToasts = append(a.pendingToasts, ui.Toast{
 			Title: "已保存到「" + dirLabel(dest) + "」", Type: "success", Action: "前往",

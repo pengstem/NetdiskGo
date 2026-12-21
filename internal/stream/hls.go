@@ -31,7 +31,9 @@ func (s *Server) VideoURL(ctx context.Context, p string, size int64, fast FastLi
 	switch v.Format {
 	case "mp4":
 		if v.Size > 0 && v.URL != "" {
-			address, _ := s.register(&file{path: p, name: "video.mp4", size: v.Size, link: v.URL, quality: v.Quality})
+			f := &file{path: p, name: "video.mp4"}
+			f.rendition(v)
+			address, _ := s.register(f)
 			return address
 		}
 	case "m3u8":

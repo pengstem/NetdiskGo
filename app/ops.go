@@ -102,14 +102,6 @@ func paths(files []baidu.File) []string {
 	return out
 }
 
-func fileIDs(files []baidu.File) []int64 {
-	ids := make([]int64, len(files))
-	for i, f := range files {
-		ids[i] = f.FsID
-	}
-	return ids
-}
-
 func countLabel(files []baidu.File) string {
 	if len(files) == 1 {
 		return "「" + files[0].Name + "」"
@@ -126,7 +118,7 @@ func (a *App) remove(dir string, files []baidu.File) {
 	if s == nil || len(files) == 0 {
 		return
 	}
-	ids := fileIDs(files)
+	ids := baidu.FileIDs(files)
 	if l := a.listings[dir]; l != nil {
 		// They dissolve at once, then leave; the reload confirms it.
 		a.dissolve(l, ids)

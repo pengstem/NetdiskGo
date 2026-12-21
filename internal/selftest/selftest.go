@@ -388,9 +388,11 @@ func (r *run) ops() {
 	r.check("重命名", func() (string, error) { return "", r.c.Rename(r.ctx, p("说明.txt"), "说明-改名.txt") })
 	r.check("新建子文件夹", func() (string, error) { return "", r.c.Mkdir(r.ctx, p("子文件夹")) })
 	r.check("复制", func() (string, error) {
-		return "", r.c.Copy(r.ctx, []string{p("说明-改名.txt")}, p("子文件夹"))
+		return "", r.c.Relocate(r.ctx, remote.Copy, []string{p("说明-改名.txt")}, nil, p("子文件夹"))
 	})
-	r.check("移动", func() (string, error) { return "", r.c.Move(r.ctx, []string{p("图片.png")}, p("子文件夹")) })
+	r.check("移动", func() (string, error) {
+		return "", r.c.Relocate(r.ctx, remote.Move, []string{p("图片.png")}, nil, p("子文件夹"))
+	})
 	r.check("核对操作结果", func() (string, error) {
 		sub, err := r.c.List(r.ctx, p("子文件夹"), baidu.Order{})
 		if err != nil {

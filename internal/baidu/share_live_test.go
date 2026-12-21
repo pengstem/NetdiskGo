@@ -44,7 +44,7 @@ func TestLiveShare(t *testing.T) {
 	}
 	for _, f := range s.Files {
 		if f.IsDir {
-			if _, err := c.SharedDir(ctx, s, f.Path); err != nil {
+			if _, err := s.ReadDir(ctx, f.Path); err != nil {
 				t.Fatal(err)
 			}
 			break
@@ -55,12 +55,12 @@ func TestLiveShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Delete(ctx, []string{box})
-	n, err := c.SaveShared(ctx, s, []int64{s.Files[0].FsID}, box)
+	err = s.Save(ctx, []int64{s.Files[0].FsID}, box)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := c.List(ctx, box, baidu.Order{})
 	if err != nil || len(got) != 1 || got[0].Name != s.Files[0].Name {
-		t.Fatalf("saved %d, found %+v %v", n, got, err)
+		t.Fatalf("found %+v %v", got, err)
 	}
 }

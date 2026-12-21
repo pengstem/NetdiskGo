@@ -45,7 +45,6 @@ type FastLink func(context.Context) (string, error)
 
 type file struct {
 	fast     FastLink
-	quality  string
 	playlist *playlist
 	path     string
 	size     int64
@@ -53,8 +52,7 @@ type file struct {
 	prepare  sync.Once
 	preview  context.Context // cancelled when its hover card goes away
 
-	mu   sync.Mutex
-	link string
+	link remote.Link
 }
 
 // Start listens on a random port of 127.0.0.1.
@@ -97,6 +95,17 @@ func (s *Server) PreviewURL(p string, size int64, fast FastLink) (address string
 }
 
 func (s *Server) register(f *file) (string, string) {
+	f.link.Source, f.link.Expired, f.link.Path = s.src, s.expired, f.path
+	if f.fast != nil {
+		f.link.Renew = func(ctx context.Context) (string, error) {
+			u, err := f.fast(ctx)
+			if err == nil || ctx.Err() != nil {
+				return u, err
+			}
+			f.link.Renew = nil
+			return s.src.DownloadURL(ctx, f.path)
+		}
+	}
 	b := make([]byte, 16)
 	rand.Read(b)
 	tok := hex.EncodeToString(b)
@@ -126,7 +135,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer cancel()
 			v, err := src.Video(ctx, f.path, "")
 			if err == nil && v.Format == "mp4" && v.Size > 0 && v.URL != "" && v.Quality != "" {
-				f.size, f.quality, f.link, f.fast = v.Size, v.Quality, v.URL, nil
+				f.rendition(v)
 			} else {
 				f.name = path.Base(f.path)
 			}
@@ -230,7 +239,7 @@ func (s *Server) copy(ctx context.Context, w io.Writer, f *file, start, end int6
 			slt.data = make([]byte, n)
 		}
 		slt.data = slt.data[:n]
-		slt.wg.Go(func() { slt.err = s.fetch(ctx, f, off, slt.data) })
+		slt.wg.Go(func() { slt.err = f.link.Read(ctx, off, slt.data, 4, 400*time.Millisecond) })
 	}
 	for i := range slots {
 		launch(&slots[i])
@@ -251,57 +260,10 @@ func (s *Server) copy(ctx context.Context, w io.Writer, f *file, start, end int6
 	}
 }
 
-func (s *Server) fetch(ctx context.Context, f *file, off int64, dst []byte) error {
-	var err error
-	for attempt := range 4 {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(attempt) * 400 * time.Millisecond):
-			}
-		}
-		var link string
-		link, err = s.link(ctx, f)
-		if err != nil {
-			continue
-		}
-		err = remote.ReadRange(ctx, s.src, link, off, dst)
-		if err == nil {
-			return nil
-		}
-		if s.expired != nil && s.expired(err) {
-			f.mu.Lock()
-			if f.link == link {
-				f.link = ""
-			}
-			f.mu.Unlock()
-		}
-	}
-	return err
-}
-
 // Never splice original bytes into an expiring MP4 rendition.
-func (s *Server) link(ctx context.Context, f *file) (string, error) {
-	// Resolve once even when all read-ahead workers start together.
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.link != "" {
-		return f.link, nil
+func (f *file) rendition(v remote.Rendition) {
+	f.size, f.link.URL = v.Size, v.URL
+	f.link.Renew = func(ctx context.Context) (string, error) {
+		return remote.RenewVideo(ctx, f.link.Source, f.path, v.Quality, v.Size)
 	}
-	var err error
-	if f.quality != "" {
-		f.link, err = remote.RenewVideo(ctx, s.src, f.path, f.quality, f.size)
-	} else {
-		if f.fast != nil {
-			f.link, err = f.fast(ctx)
-			if err != nil && ctx.Err() == nil {
-				f.fast = nil
-			}
-		}
-		if f.fast == nil {
-			f.link, err = s.src.DownloadURL(ctx, f.path)
-		}
-	}
-	return f.link, err
 }

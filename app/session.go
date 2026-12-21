@@ -18,6 +18,7 @@ import (
 	"github.com/pengstem/NetdiskGo/internal/fakepan"
 	"github.com/pengstem/NetdiskGo/internal/migrate"
 	"github.com/pengstem/NetdiskGo/internal/quark"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 	"github.com/pengstem/NetdiskGo/internal/stream"
 	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
@@ -41,11 +42,16 @@ func (a *App) accountList() []savedAccount {
 }
 
 // Called with saveMu held.
+func (a *App) withoutAccount(uk int64) []savedAccount {
+	return slices.DeleteFunc(slices.Clone(a.accounts), func(x savedAccount) bool { return x.UK == uk })
+}
+
 func (a *App) writeAccounts() error {
-	if len(a.accounts) == 0 {
+	accounts := a.accounts
+	if len(accounts) == 0 {
 		return a.store.Clear()
 	}
-	return a.store.Save(accountFile{a.accounts[0], a.accounts[1:]})
+	return a.store.Save(accountFile{accounts[0], accounts[1:]})
 }
 
 // phase is where the app is in signing in.
@@ -58,17 +64,16 @@ const (
 )
 
 // diskClient is the common file browser and transfer surface.
-// Provider-specific share and transfer operations are handled separately.
 type diskClient interface {
 	transfer.Netdisk
 	CreateShare(context.Context, []string, string, int) (string, error)
 	Shares(context.Context) ([]baidu.Share, error)
 	SharePassword(context.Context, int64) (string, error)
 	CancelShares(context.Context, []int64) error
+	OpenShare(context.Context, string, string) (*baidu.Shared, error)
 	Mkdir(context.Context, string) error
 	Rename(context.Context, string, string) error
-	MoveAs(context.Context, []string, []string, string) error
-	CopyAs(context.Context, []string, []string, string) error
+	Relocate(context.Context, remote.Relocation, []string, []string, string) error
 	Delete(context.Context, []string) error
 	RecycleList(context.Context) ([]baidu.Recycled, error)
 	Restore(context.Context, []int64) error
@@ -227,10 +232,9 @@ func (a *App) migrate(accs []migrate.Account, skip string) bool {
 	return false
 }
 
-// signIn checks the credentials and, if they sign in, saves them and shows
-// the netdisk. It runs on any goroutine.
 func (a *App) signIn(cr baidu.Credentials, fresh bool) {
-	a.signInWith(openDisk(cr), fresh)
+	a.login.err, a.login.busy = "", true
+	go a.signInWith(openDisk(cr), fresh)
 }
 
 // signInWith signs in with a client.
@@ -265,8 +269,7 @@ func (a *App) signedIn(c diskClient, u *baidu.User, fresh bool) {
 	}
 	if a.store != nil && !a.fake {
 		a.saveMu.Lock()
-		a.accounts = slices.DeleteFunc(a.accounts, func(x savedAccount) bool { return x.UK == u.UK })
-		a.accounts = append([]savedAccount{{UK: u.UK, Name: u.Name}}, a.accounts...)
+		a.accounts = append([]savedAccount{{UK: u.UK, Name: u.Name}}, a.withoutAccount(u.UK)...)
 		a.saving, a.saved = c, nil
 		a.saveMu.Unlock()
 		c.OnChange(func() { a.persist(c) })
@@ -280,7 +283,7 @@ func (a *App) signedIn(c diskClient, u *baidu.User, fresh bool) {
 		b, _ := c.(*baidu.Client)
 		a.sess = &session{client: c, baidu: b, provider: c.Credentials().Provider, user: u}
 		a.login.stopQR()
-		a.login = loginState{qrGen: a.login.qrGen}
+		a.login = loginState{}
 		a.phase = phaseReady
 		a.onSignedIn()
 	})
@@ -318,27 +321,19 @@ func (a *App) persist(c diskClient) {
 
 // loadProfile fetches the avatar and the quota.
 func (a *App) loadProfile(c diskClient, u *baidu.User) {
-	ctx := context.Background()
-	if q, err := c.Quota(ctx); err == nil {
+	if q, err := c.Quota(context.Background()); err == nil {
 		a.updateFor(c, func() { a.sess.quota = q })
 	}
 	if u.Avatar == "" {
 		return
 	}
-	resp, err := c.Fetch(ctx, u.Avatar, 0, 0)
+	data, err := fetchSmall(c, u.Avatar)
 	if err != nil {
 		return
 	}
-	defer resp.Body.Close()
-	data, err := readAll(resp.Body, 4<<20)
-	if err != nil {
-		return
+	if bmp, err := ui.DecodeBitmap(data); err == nil {
+		a.updateFor(c, func() { a.sess.avatar = bmp })
 	}
-	a.updateFor(c, func() {
-		if bmp, err := ui.DecodeBitmap(data); err == nil {
-			a.sess.avatar = bmp
-		}
-	})
 }
 
 // signOut forgets the session.
@@ -380,8 +375,7 @@ func (a *App) leaveAccount(forget bool) {
 		a.forgetThumbs() // another account may sign in
 	}
 	a.sess = nil
-	a.login.stopQR()
-	a.login = loginState{qrGen: a.login.qrGen, provider: provider}
+	a.login = loginState{provider: provider}
 	a.phase = phaseLogin
 	a.router = ui.NewRouter("/files")
 	a.router.Animation = &motionPanel

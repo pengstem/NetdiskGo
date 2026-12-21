@@ -69,26 +69,17 @@ func (c *Client) Search(ctx context.Context, dir, word string) ([]baidu.File, bo
 	parents := map[string]string{"0": "/", scope: dir}
 	seen := map[string]bool{}
 	var files []baidu.File
-	for page := 1; page <= pages; page++ {
-		q := pageQuery(page, size)
-		q.Set("q", word)
-		q.Set("_sort", "file_name:asc")
-		if dir != "/" {
-			q.Set("pdir_fid", scope)
+	q := url.Values{"q": {word}, "_sort": {"file_name:asc"}}
+	if dir != "/" {
+		q.Set("pdir_fid", scope)
+	}
+	req := listRequest{path: "/file/search", query: q, size: size, limit: pages, missing: "夸克未返回搜索结果"}
+	more, err := list(ctx, c, req, func(hits []searchHit) (int, error) {
+		if err := c.searchParents(ctx, hits, parents); err != nil {
+			return 0, err
 		}
-		var r listPage[searchHit]
-		if err := c.api(ctx, drive+"/file/search", q, nil, &r); err != nil {
-			return nil, false, err
-		}
-		if r.Data.List == nil {
-			return nil, false, errors.New("夸克未返回搜索结果")
-		}
-		if err := c.searchParents(ctx, r.Data.List, parents); err != nil {
-			return nil, false, err
-		}
-		before := len(seen)
 		ids := map[string]string{}
-		for _, hit := range r.Data.List {
+		for _, hit := range hits {
 			if seen[hit.FID] {
 				continue
 			}
@@ -99,7 +90,7 @@ func (c *Client) Search(ctx context.Context, dir, word string) ([]baidu.File, bo
 			}
 			f, err := hit.file(parent)
 			if err != nil {
-				return nil, false, err
+				return 0, err
 			}
 			files = append(files, f)
 			ids[f.Path] = hit.FID
@@ -107,11 +98,12 @@ func (c *Client) Search(ctx context.Context, dir, word string) ([]baidu.File, bo
 		c.mu.Lock()
 		maps.Copy(c.ids, ids)
 		c.mu.Unlock()
-		if len(seen) == before || r.done(len(seen), len(r.Data.List), size) {
-			return files, false, nil
-		}
+		return len(seen), nil
+	})
+	if err != nil {
+		return nil, false, err
 	}
-	return files, true, nil
+	return files, more, nil
 }
 
 func (c *Client) searchParents(ctx context.Context, hits []searchHit, parents map[string]string) error {

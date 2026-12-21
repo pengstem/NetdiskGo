@@ -61,16 +61,12 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(600), style.Margin(0, style.AutoMargin), style.Gap(24)).Children(func() {
 			ui.DynamicOn(a.profileSnapshot, func(session) { a.accountSection(t, p) })
 			section(t, p, "通用", func() {
-				const label = "启动时恢复上次打开的文件夹"
-				settingRow(t, p, label, "", "开启后，下次启动时回到最近浏览的网盘文件夹", func() {
-					enabled := ui.NewSignal(s.RestoreLastDir)
-					ui.Switch(enabled, "").Label(label).OnChange(func() {
-						s.RestoreLastDir = enabled.Peek()
-						if !s.RestoreLastDir {
-							s.LastDir = nil
-						}
-						a.applySettings()
-					})
+				settingSwitch(t, p, "启动时恢复上次打开的文件夹", "开启后，下次启动时回到最近浏览的网盘文件夹", s.RestoreLastDir, func(on bool) {
+					s.RestoreLastDir = on
+					if !on {
+						s.LastDir = nil
+					}
+					a.applySettings()
 				})
 				a.traySetting(t, p)
 			})
@@ -85,9 +81,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 						s.PreviewMB = 50
 					}
 					settingRow(t, p, "内存预览上限", "MB", "更大的图片、文档会先下载再打开", func() {
-						numberChoice(t, p, &s.PreviewMB, []int{20, 50, 100, 200, 500, 1000, 2000}, "", "内存预览上限", func() {
-							a.applySettings()
-						})
+						numberChoice(t, p, &s.PreviewMB, []int{20, 50, 100, 200, 500, 1000, 2000}, "", "内存预览上限", a.applySettings)
 					})
 					a.playerRows(t, p)
 				})
@@ -134,10 +128,17 @@ func settingRow(t *ui.Theme, p *palette, title, unit, detail string, control fun
 	})
 }
 
+func settingSwitch(t *ui.Theme, p *palette, name, detail string, enabled bool, change func(bool)) {
+	settingRow(t, p, name, "", detail, func() {
+		on := ui.NewSignal(enabled)
+		ui.Switch(on, "").Label(name).OnChange(func() { change(on.Peek()) })
+	})
+}
+
 func (a *App) pickDownloadDir() {
-	win := a.win
+	win, dir := a.win, a.settings.downloadDir()
 	go func() {
-		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "选择下载位置", Directory: true, CreateDirectories: true, DefaultPath: a.settings.downloadDir()})
+		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "选择下载位置", Directory: true, CreateDirectories: true, DefaultPath: dir})
 		if err != nil || len(dirs) == 0 {
 			return
 		}
@@ -185,9 +186,7 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 				}
 			})
 			b := pill(t, p, "log-out", "退出登录", false).Style(style.TextColor(t.Danger))
-			b.OnClick(func() {
-				a.signOut()
-			})
+			b.OnClick(a.signOut)
 		})
 		if q := sess.quota; q.Total > 0 {
 			frac := float32(q.Used) / float32(q.Total)

@@ -24,21 +24,21 @@ func (d *shareDisk) List(_ context.Context, dir string, _ baidu.Order) ([]baidu.
 	return nil, nil
 }
 
-func (d *shareDisk) OpenShare(_ context.Context, link, pwd string) (*quark.Shared, error) {
+func (d *shareDisk) OpenShare(_ context.Context, link, pwd string) (*baidu.Shared, error) {
 	if pwd != "aB12" {
 		return nil, baidu.ErrSharePassword
 	}
-	return &quark.Shared{Shared: baidu.Shared{Link: link, Owner: "云朵", Files: []baidu.File{{Name: "相册", Path: "/相册", IsDir: true, FsID: 9}}}}, nil
+	return &baidu.Shared{ShareAccess: d, Link: link, Owner: "云朵", Files: []baidu.File{{Name: "相册", Path: "/相册", IsDir: true, FsID: 9}}}, nil
 }
 
-func (d *shareDisk) SharedDir(_ context.Context, _ *quark.Shared, dir string) ([]baidu.File, error) {
+func (d *shareDisk) ReadDir(_ context.Context, dir string) ([]baidu.File, error) {
 	if dir != "/相册" {
 		return nil, baidu.ErrShareGone
 	}
 	return []baidu.File{{Name: "落日.png", Path: "/相册/落日.png", FsID: 12}, {Name: "朝霞.png", Path: "/相册/朝霞.png", FsID: 13}}, nil
 }
 
-func (d *shareDisk) SaveShared(_ context.Context, _ *quark.Shared, ids []int64, dir string) error {
+func (d *shareDisk) SaveFiles(_ context.Context, ids []int64, dir string) error {
 	if !slices.Equal(ids, []int64{13}) {
 		return baidu.ErrShareGone
 	}

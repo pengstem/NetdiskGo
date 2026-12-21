@@ -156,7 +156,7 @@ func (a *App) upload(locals []string, dir string) {
 			a.queueUploads(going, dir, renamed)
 		})
 		if l := a.listings[dir]; l != nil {
-			a.dissolve(l, fileIDs(pl.replaced))
+			a.dissolve(l, baidu.FileIDs(pl.replaced))
 		}
 	})
 }

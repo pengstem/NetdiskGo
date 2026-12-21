@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 const (
@@ -62,10 +63,7 @@ func Open(cr baidu.Credentials) *Client {
 }
 
 func ParseCredentials(s string) (baidu.Credentials, error) {
-	s = strings.TrimSpace(s)
-	if len(s) >= 7 && strings.EqualFold(s[:7], "cookie:") {
-		s = strings.TrimSpace(s[7:])
-	}
+	s = remote.CookieHeader(s)
 	items, err := http.ParseCookie(s)
 	if err == nil {
 		for _, item := range items {
@@ -391,18 +389,41 @@ type pagination struct {
 	}
 }
 
-type listPage[T any] struct {
-	pagination
-	Data struct{ List []T }
+type listRequest struct {
+	path                      string
+	query                     url.Values
+	size, limit               int
+	missing                   string
+	stalled                   error
+	allowOmitted, stopOnEmpty bool
 }
 
-func pageQuery(page, size int) url.Values {
-	return url.Values{"_page": {strconv.Itoa(page)}, "_size": {strconv.Itoa(size)}, "_fetch_total": {"1"}}
+func (l listRequest) params(page int) url.Values {
+	l.query.Set("_page", strconv.Itoa(page))
+	l.query.Set("_size", strconv.Itoa(l.size))
+	l.query.Set("_fetch_total", "1")
+	return l.query
 }
 
-// Quark sometimes omits the total. In that case a short page ends the list.
-func (p pagination) done(seen, count, size int) bool {
-	return p.Metadata.Total > 0 && seen >= p.Metadata.Total || p.Metadata.Total == 0 && count < size
+// list visits Quark pages without collecting a second copy of the full listing.
+func list[T any](ctx context.Context, c *Client, l listRequest, visit func([]T) (int, error)) (bool, error) {
+	return remote.Pages(l.size, l.limit, l.stalled, func(page int) ([]T, int, error) {
+		var r struct {
+			pagination
+			Data struct{ List []T }
+		}
+		if err := c.api(ctx, drive+l.path, l.params(page), nil, &r); err != nil {
+			return nil, 0, err
+		}
+		total := r.Metadata.Total
+		if r.Data.List == nil && (!l.allowOmitted || total > 0) {
+			return nil, 0, errors.New(l.missing)
+		}
+		if len(r.Data.List) == 0 && l.stopOnEmpty {
+			total = 0
+		}
+		return r.Data.List, total, nil
+	}, visit)
 }
 
 func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.File, error) {
@@ -410,42 +431,27 @@ func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.F
 	if err != nil {
 		return nil, err
 	}
-	const size = 100
+	q := url.Values{"pdir_fid": {parent}, "_sort": {"file_type:asc,updated_at:desc"}}
 	var files []baidu.File
-	var ids map[string]string
-	for page := 1; ; page++ {
-		var r listPage[entry]
-		q := pageQuery(page, size)
-		q.Set("pdir_fid", parent)
-		q.Set("_sort", "file_type:asc,updated_at:desc")
-		if err := c.api(ctx, drive+"/file/sort", q, nil, &r); err != nil {
-			return nil, err
-		}
-		if r.Data.List == nil {
-			return nil, errors.New("夸克未返回文件列表")
-		}
-		if page == 1 {
-			ids = make(map[string]string, len(r.Data.List))
-		}
-		files = slices.Grow(files, len(r.Data.List))
-		before := len(files)
-		for _, e := range r.Data.List {
+	ids := map[string]string{}
+	req := listRequest{path: "/file/sort", query: q, size: 100, stopOnEmpty: true,
+		missing: "夸克未返回文件列表", stalled: errors.New("夸克重复返回同一页，请刷新目录")}
+	_, err = list(ctx, c, req, func(items []entry) (int, error) {
+		files = slices.Grow(files, len(items))
+		for _, e := range items {
 			f, err := e.file(dir)
 			if err != nil {
-				return nil, err
+				return 0, err
 			}
-			if ids[f.Path] != "" {
-				continue
+			if ids[f.Path] == "" {
+				ids[f.Path] = e.FID
+				files = append(files, f)
 			}
-			ids[f.Path] = e.FID
-			files = append(files, f)
 		}
-		if len(r.Data.List) == 0 || r.done(len(files), len(r.Data.List), size) {
-			break
-		}
-		if before == len(files) {
-			return nil, errors.New("夸克重复返回同一页，请刷新目录")
-		}
+		return len(files), nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	// Invalidate each cached path by its direct child under dir. A single
@@ -509,8 +515,6 @@ func (c *Client) Fetch(ctx context.Context, u string, off, n int64) (*http.Respo
 	if err != nil {
 		return nil, err
 	}
-	if n > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", off, off+n-1))
-	}
+	remote.SetRange(req, off, n)
 	return c.do(req)
 }

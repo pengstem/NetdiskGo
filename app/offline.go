@@ -15,14 +15,9 @@ import (
 // offlineState is the page of offline downloads, which the netdisk does
 // itself.
 type offlineState struct {
-	items   []baidu.Offline
-	loaded  bool
-	loading bool
-	err     string
-	polled  time.Time
-	version uint64 // changes only when the server response changes
-	url     string
-	picker  picker
+	accountList[baidu.Offline]
+	url    string
+	picker picker
 }
 
 func (a *App) loadOffline() {
@@ -30,26 +25,21 @@ func (a *App) loadOffline() {
 	if a.sess == nil || a.sess.baidu == nil || o.loading {
 		return
 	}
-	o.loading = true
-	c := a.sess.baidu
-	go func() {
-		items, err := c.Offlines(context.Background())
-		a.updateFor(c, func() {
-			o.version++
-			o.loading, o.polled = false, time.Now()
-			if err != nil {
-				o.err = err.Error()
-				return
+	o.load(a, a.sess.baidu.Offlines, func(items []baidu.Offline) {
+		slices.SortFunc(items, func(x, y baidu.Offline) int { return int(y.Created - x.Created) })
+		if !o.loaded {
+			return
+		}
+		finished := make(map[int64]bool, len(o.items))
+		for _, it := range o.items {
+			finished[it.ID] = it.Status == 0
+		}
+		for _, it := range items {
+			if it.Status == 0 && !finished[it.ID] {
+				a.reload(it.SavePath)
 			}
-			slices.SortFunc(items, func(x, y baidu.Offline) int { return int(y.Created - x.Created) })
-			for _, it := range items {
-				if it.Status == 0 && !slices.ContainsFunc(o.items, func(p baidu.Offline) bool { return p.ID == it.ID && p.Status == 0 }) && o.loaded {
-					a.reload(it.SavePath)
-				}
-			}
-			o.items, o.loaded, o.err = items, true, ""
-		})
-	}()
+		}
+	})
 }
 
 func (a *App) offlinePage(t *ui.Theme, p *palette) {
@@ -65,74 +55,51 @@ func (a *App) offlinePage(t *ui.Theme, p *palette) {
 			ui.OnCleanup(c.After(max(0, 3*time.Second-time.Since(o.polled)), a.loadOffline))
 		}
 	})
-	ui.Column().Style(s.Grow(1)).Children(func() {
-		ui.DynamicOn(func() uint64 { a.revision.Get(); return o.version }, func(_ uint64) {
-			switch {
-			case !o.loaded && o.err != "":
-				emptyState(t, p, "triangle-alert", "无法读取离线任务", o.err, a.loadOffline)
-			case !o.loaded:
-				skeletonRows(t, p)
-			case len(o.items) == 0:
-				emptyState(t, p, "cloud-download", "没有离线下载", "把 HTTP 或磁力链接交给网盘，它会替你下载", nil)
-			default:
-				ui.List(o.items, func(it baidu.Offline) int64 { return it.ID }, func(it baidu.Offline, index ui.ListRow) {
-					i := index.Index()
-					row := stripe(ui.Row().Key(it.ID).Style(s.MinHeight(48), s.Padding(8, 10), s.Gap(10), s.Align(s.Center)), p, i)
-					f := baidu.File{Name: it.Name, Path: it.SavePath + "/" + it.Name}
-					row.Children(func() {
-						a.fileIcon(t, p, &f, 28)
-						ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
-							wholeOnHover(ui.Text(it.Name).Style(s.SingleLine(true)), it.Name)
-							if it.Status == 1 {
-								frac := float32(0)
-								if it.Size > 0 {
-									frac = float32(float64(it.Done) / float64(it.Size))
-								}
-								ui.Box().Style(s.Height(5), s.Radius(3), s.Background(p.Control), s.Overflow(s.Clip)).Children(func() {
-									bar := ui.Box().Style(s.Height(5), s.Radius(3), s.Background(t.Accent))
-									bar.Style(s.Width(s.Percent(frac*100)), ui.Animate(&ui.Transition{Animation: motionPanel, Width: true}))
-								})
-							}
-							detail := it.StatusText() + " · " + humanSize(it.Size) + " · 保存到 " + dirLabel(it.SavePath)
-							figure(detail).Style(s.FontSize(11), s.TextColor(t.TextMuted))
-						})
-						switch it.Status {
-						case 0:
-							iconButton(t, p, "folder-open", "在网盘中显示").OnClick(func() {
-								a.router.Push(filesRoute(it.SavePath))
-							})
-						case 1:
-							iconButton(t, p, "circle-x", "取消").OnClick(func() {
-								a.offlineAct(it, false)
-							})
-						}
-						iconButton(t, p, "x", "删除记录").OnClick(func() {
-							a.offlineAct(it, true)
-						})
+	labels := listLabels{"无法读取离线任务", "cloud-download", "没有离线下载", "把 HTTP 或磁力链接交给网盘，它会替你下载"}
+	o.view(a, t, p, labels, a.loadOffline, func(it baidu.Offline) int64 { return it.ID }, func(it baidu.Offline, index ui.ListRow) {
+		i := index.Index()
+		row := stripe(ui.Row().Key(it.ID).Style(s.MinHeight(48), s.Padding(8, 10), s.Gap(10), s.Align(s.Center)), p, i)
+		f := baidu.File{Name: it.Name, Path: it.SavePath + "/" + it.Name}
+		row.Children(func() {
+			a.fileIcon(t, p, &f, 28)
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
+				wholeOnHover(ui.Text(it.Name).Style(s.SingleLine(true)), it.Name)
+				if it.Status == 1 {
+					frac := float32(0)
+					if it.Size > 0 {
+						frac = float32(float64(it.Done) / float64(it.Size))
+					}
+					ui.Box().Style(s.Height(5), s.Radius(3), s.Background(p.Control), s.Overflow(s.Clip)).Children(func() {
+						bar := ui.Box().Style(s.Height(5), s.Radius(3), s.Background(t.Accent))
+						bar.Style(s.Width(s.Percent(frac*100)), ui.Animate(&ui.Transition{Animation: motionPanel, Width: true}))
 					})
-				}).Style(s.Grow(1), s.Padding(4, 10, 20))
+				}
+				detail := it.StatusText() + " · " + humanSize(it.Size) + " · 保存到 " + dirLabel(it.SavePath)
+				figure(detail).Style(s.FontSize(11), s.TextColor(t.TextMuted))
+			})
+			switch it.Status {
+			case 0:
+				iconButton(t, p, "folder-open", "在网盘中显示").OnClick(func() {
+					a.router.Push(filesRoute(it.SavePath))
+				})
+			case 1:
+				iconButton(t, p, "circle-x", "取消").OnClick(func() {
+					a.offlineAct(it, false)
+				})
 			}
+			iconButton(t, p, "x", "删除记录").OnClick(func() {
+				a.offlineAct(it, true)
+			})
 		})
 	})
 }
 
 func (a *App) offlineAct(it baidu.Offline, del bool) {
-	c := a.sess.baidu
-	go func() {
-		var err error
-		if del {
-			err = c.DeleteOffline(context.Background(), it.ID)
-		} else {
-			err = c.CancelOffline(context.Background(), it.ID)
-		}
-		a.updateFor(c, func() {
-			if err != nil {
-				a.toast(err.Error(), "error")
-				return
-			}
-			a.loadOffline()
-		})
-	}()
+	cmd := a.sess.baidu.CancelOffline
+	if del {
+		cmd = a.sess.baidu.DeleteOffline
+	}
+	a.offline.act(a, it.ID, func(ctx context.Context) error { return cmd(ctx, it.ID) }, a.loadOffline)
 }
 
 // offlineDialog adds an offline download.

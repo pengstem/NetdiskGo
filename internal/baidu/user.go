@@ -127,14 +127,10 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) {
 	defer cancel()
 	var q struct {
 		panError
-		Total int64 `json:"total"`
-		Used  int64 `json:"used"`
+		Quota
 	}
 	err := c.getJSON(ctx, "获取空间", "/api/quota", url.Values{"checkexpire": {"1"}, "checkfree": {"1"}, "clienttype": {"0"}, "web": {"1"}}, &q)
-	if err != nil {
-		return Quota{}, err
-	}
-	return Quota{Total: q.Total, Used: q.Used}, nil
+	return q.Quota, err
 }
 
 // LoginInfo returns the login_info object of /api/loginStatus as it came,

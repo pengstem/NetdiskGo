@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/quark"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 func TestProviderPicker(t *testing.T) {
@@ -177,7 +178,7 @@ func TestQuarkOverQuota(t *testing.T) {
 	tt.Advance(time.Second)
 	src := []baidu.File{{Path: "/原目录/云渡.txt", Name: "云渡.txt", FsID: 202}}
 	a.ask(dlgCopy, "/原目录", src)
-	a.moveOrCopy(dlgCopy, src, "/原目录", "/")
+	a.moveOrCopy(remote.Copy, src, "/原目录", "/")
 	waitFor(t, tt, "夸克网盘空间不足")
 	if a.dlg.kind != dlgCopy || a.dlg.busy || tt.HasText("替换") {
 		t.Fatal("replace offered with no space", tt.Texts())

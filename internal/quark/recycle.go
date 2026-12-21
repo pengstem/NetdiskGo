@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"path"
 	"strings"
 	"time"
@@ -20,30 +21,23 @@ type recycleItem struct {
 // A file keeps its FID when deleted, but Quark's recovery and permanent
 // removal endpoints only accept recycle record IDs.
 func (c *Client) recycled(ctx context.Context) ([]recycleItem, error) {
-	const size = 100
+	type record struct {
+		entry
+		Record  json.RawMessage `json:"record_id"`
+		Parent  string          `json:"pdir_fid"`
+		Deleted int64           `json:"move_recycle_at"`
+		Remain  *int64          `json:"invisible_remain"`
+	}
 	var items []recycleItem
 	seen := map[string]bool{}
-	for page := 1; ; page++ {
-		var r listPage[struct {
-			entry
-			Record  json.RawMessage `json:"record_id"`
-			Parent  string          `json:"pdir_fid"`
-			Deleted int64           `json:"move_recycle_at"`
-			Remain  *int64          `json:"invisible_remain"`
-		}]
-		q := pageQuery(page, size)
-		q.Set("_sort", "move_recycle_at:desc")
-		if err := c.api(ctx, drive+"/file/recycle/list", q, nil, &r); err != nil {
-			return nil, err
-		}
-		if r.Data.List == nil {
-			return nil, errors.New("未取得夸克回收站列表")
-		}
-		before := len(items)
-		for _, raw := range r.Data.List {
+	q := url.Values{"_sort": {"move_recycle_at:desc"}}
+	req := listRequest{path: "/file/recycle/list", query: q, size: 100,
+		missing: "未取得夸克回收站列表", stalled: errors.New("回收站内容已变化，请刷新重试")}
+	_, err := list(ctx, c, req, func(records []record) (int, error) {
+		for _, raw := range records {
 			record := strings.Trim(string(raw.Record), "\"")
 			if record == "" || record == "null" {
-				return nil, errors.New("夸克未返回回收站记录标识")
+				return 0, errors.New("夸克未返回回收站记录标识")
 			}
 			if seen[record] {
 				continue
@@ -51,7 +45,7 @@ func (c *Client) recycled(ctx context.Context) ([]recycleItem, error) {
 			seen[record] = true
 			file, err := raw.entry.file("/")
 			if err != nil {
-				return nil, err
+				return 0, err
 			}
 			if raw.Deleted > 0 {
 				file.Mtime = raw.Deleted / 1000
@@ -63,13 +57,9 @@ func (c *Client) recycled(ctx context.Context) ([]recycleItem, error) {
 			}
 			items = append(items, recycleItem{baidu.Recycled{File: file, LeftDays: days}, record, raw.Parent})
 		}
-		if r.done(len(items), len(r.Data.List), size) {
-			return items, nil
-		}
-		if before == len(items) {
-			return nil, errors.New("回收站内容已变化，请刷新重试")
-		}
-	}
+		return len(items), nil
+	})
+	return items, err
 }
 
 func (c *Client) RecycleList(ctx context.Context) ([]baidu.Recycled, error) {

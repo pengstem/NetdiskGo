@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/netproxy"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // QRState is where a QR login is.
@@ -33,45 +34,61 @@ const browserUA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, li
 // passport is Baidu's sign-in host, a variable for tests.
 var passport = "https://passport.baidu.com"
 
-// QRLogin signs in by scanning a QR code with the Baidu Netdisk app, as the
-// netdisk's web page does.
+// QRLogin keeps the same three-minute lifetime across providers. Baidu
+// long-polls, while Quark needs a delay between requests.
 type QRLogin struct {
-	// Image is the QR code, a PNG.
-	Image []byte
-
-	hc      *http.Client
-	sign    string
-	gid     string
-	v       string
-	created time.Time
+	Image    []byte
+	started  time.Time
+	interval time.Duration
+	check    func(context.Context) (QRState, error)
+	finish   func(context.Context) (Credentials, error)
 }
 
-// NewQRLogin asks for a QR code to show.
+func NewQRSession(interval time.Duration, check func(context.Context) (QRState, error), finish func(context.Context) (Credentials, error)) *QRLogin {
+	return &QRLogin{started: time.Now(), interval: interval, check: check, finish: finish}
+}
+
+func (q *QRLogin) Finish(ctx context.Context) (Credentials, error) { return q.finish(ctx) }
+
+func (q *QRLogin) Poll(ctx context.Context) (QRState, error) {
+	if q.interval > 0 {
+		if err := remote.Wait(ctx, q.interval); err != nil {
+			return QRWaiting, err
+		}
+	}
+	if time.Since(q.started) > 3*time.Minute {
+		return QRExpired, nil
+	}
+	return q.check(ctx)
+}
+
+type passportLogin struct {
+	hc           *http.Client
+	gid, sign, v string
+}
+
+func (q *passportLogin) channel(ctx context.Context, path string, params url.Values) ([]byte, error) {
+	now := millis()
+	params.Set("gid", q.gid)
+	params.Set("tpl", "netdisk")
+	params.Set("apiver", "v3")
+	params.Set("tt", now)
+	params.Set("_", now)
+	body, err := q.get(ctx, passport+path+"?"+params.Encode())
+	return jsonp(body), err
+}
+
+// NewQRLogin asks Baidu for a QR code to show.
 func NewQRLogin(ctx context.Context) (*QRLogin, error) {
 	jar, _ := cookiejar.New(nil)
-	q := &QRLogin{
-		hc:      &http.Client{Jar: jar, Transport: netproxy.Transport(), Timeout: 45 * time.Second},
-		gid:     newGID(),
-		created: time.Now(),
-	}
-	var res struct {
-		ImgURL string `json:"imgurl"`
-		Sign   string `json:"sign"`
-	}
-	params := url.Values{
-		"lp":          {"pc"},
-		"qrloginfrom": {"pc"},
-		"gid":         {q.gid},
-		"apiver":      {"v3"},
-		"tt":          {millis()},
-		"tpl":         {"netdisk"},
-		"_":           {millis()},
-	}
-	body, err := q.get(ctx, passport+"/v2/api/getqrcode?"+params.Encode())
+	q := &passportLogin{hc: &http.Client{Jar: jar, Transport: netproxy.Transport(), Timeout: 45 * time.Second}, gid: newGID()}
+	login := NewQRSession(0, q.poll, q.finish)
+	body, err := q.channel(ctx, "/v2/api/getqrcode", url.Values{"lp": {"pc"}, "qrloginfrom": {"pc"}})
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(jsonp(body), &res); err != nil || res.Sign == "" {
+	var res struct{ ImgURL, Sign string }
+	if json.Unmarshal(body, &res) != nil || res.Sign == "" {
 		return nil, errors.New("获取二维码失败")
 	}
 	q.sign = res.Sign
@@ -79,29 +96,15 @@ func NewQRLogin(ctx context.Context) (*QRLogin, error) {
 	if !strings.HasPrefix(img, "http") {
 		img = "https://" + strings.TrimPrefix(img, "//")
 	}
-	q.Image, err = q.get(ctx, img)
+	login.Image, err = q.get(ctx, img)
 	if err != nil {
 		return nil, fmt.Errorf("获取二维码失败：%w", err)
 	}
-	return q, nil
+	return login, nil
 }
 
-// Poll waits for the code's state to change, for up to about half a
-// minute, and returns it.
-func (q *QRLogin) Poll(ctx context.Context) (QRState, error) {
-	if time.Since(q.created) > 3*time.Minute {
-		return QRExpired, nil
-	}
-	params := url.Values{
-		"channel_id": {q.sign},
-		"gid":        {q.gid},
-		"tpl":        {"netdisk"},
-		"apiver":     {"v3"},
-		"callback":   {""},
-		"tt":         {millis()},
-		"_":          {millis()},
-	}
-	body, err := q.get(ctx, passport+"/channel/unicast?"+params.Encode())
+func (q *passportLogin) poll(ctx context.Context) (QRState, error) {
+	body, err := q.channel(ctx, "/channel/unicast", url.Values{"channel_id": {q.sign}, "callback": {""}})
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) && ue.Timeout() {
@@ -110,24 +113,20 @@ func (q *QRLogin) Poll(ctx context.Context) (QRState, error) {
 		return QRWaiting, err
 	}
 	var res struct {
-		Errno    int    `json:"errno"`
+		Errno    int
 		ChannelV string `json:"channel_v"`
 	}
-	if err := json.Unmarshal(jsonp(body), &res); err != nil {
+	if json.Unmarshal(body, &res) != nil || res.Errno == 1 {
 		return QRWaiting, nil
 	}
-	switch res.Errno {
-	case 0:
-	case 1: // nothing happened while polling
-		return QRWaiting, nil
-	default:
+	if res.Errno != 0 {
 		return QRExpired, nil
 	}
 	var cv struct {
-		Status int    `json:"status"`
-		V      string `json:"v"`
+		Status int
+		V      string
 	}
-	if err := json.Unmarshal([]byte(res.ChannelV), &cv); err != nil {
+	if json.Unmarshal([]byte(res.ChannelV), &cv) != nil {
 		return QRWaiting, nil
 	}
 	switch {
@@ -142,23 +141,14 @@ func (q *QRLogin) Poll(ctx context.Context) (QRState, error) {
 	return QRWaiting, nil
 }
 
-// Finish signs in with a confirmed code and returns the session's
-// credentials for the netdisk.
-func (q *QRLogin) Finish(ctx context.Context) (Credentials, error) {
+func (q *passportLogin) finish(ctx context.Context) (Credentials, error) {
 	if q.v == "" {
 		return Credentials{}, errors.New("二维码尚未确认")
 	}
+	now := millis()
 	params := url.Values{
-		"v":            {millis()},
-		"bduss":        {q.v},
-		"u":            {diskHome},
-		"loginVersion": {"v4"},
-		"qrcode":       {"1"},
-		"tpl":          {"netdisk"},
-		"apiver":       {"v3"},
-		"tt":           {millis()},
-		"traceid":      {""},
-		"callback":     {""},
+		"v": {now}, "bduss": {q.v}, "u": {diskHome}, "loginVersion": {"v4"}, "qrcode": {"1"},
+		"tpl": {"netdisk"}, "apiver": {"v3"}, "tt": {now}, "traceid": {""}, "callback": {""},
 	}
 	if _, err := q.get(ctx, passport+"/v3/login/main/qrbdusslogin?"+params.Encode()); err != nil {
 		return Credentials{}, fmt.Errorf("登录失败：%w", err)
@@ -168,34 +158,25 @@ func (q *QRLogin) Finish(ctx context.Context) (Credentials, error) {
 	if _, err := q.get(ctx, passport+"/v3/login/api/auth/?"+auth.Encode()); err != nil {
 		return Credentials{}, fmt.Errorf("获取 STOKEN 失败：%w", err)
 	}
-	cr := Credentials{}
-	var parts []string
-	for _, ck := range q.hc.Jar.Cookies(panURL) {
-		parts = append(parts, ck.Name+"="+ck.Value)
-		switch ck.Name {
-		case "BDUSS":
-			cr.BDUSS = ck.Value
-		case "STOKEN":
-			cr.STOKEN = ck.Value
-		}
-	}
-	if cr.BDUSS == "" {
+	header := cookieHeader(q.hc.Jar.Cookies(panURL))
+	cr, err := ParseCredentials(header)
+	if err != nil || cr.BDUSS == "" {
 		return Credentials{}, errors.New("登录失败：没有拿到 BDUSS")
 	}
 	if cr.STOKEN == "" {
 		return Credentials{}, errors.New("登录失败：没有拿到网盘的 STOKEN，请改用 Cookie 登录")
 	}
-	cr.Cookies = strings.Join(parts, "; ")
+	cr.Cookies = header
 	return cr, nil
 }
 
-func (q *QRLogin) get(ctx context.Context, u string) ([]byte, error) {
+func (q *passportLogin) get(ctx context.Context, u string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", browserUA)
-	req.Header.Set("Referer", "https://pan.baidu.com/")
+	req.Header.Set("Referer", panBase+"/")
 	resp, err := q.hc.Do(req)
 	if err != nil {
 		return nil, err

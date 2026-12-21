@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/migrate"
 	"github.com/pengstem/NetdiskGo/internal/quark"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // loginState is the sign-in screen.
@@ -19,12 +21,10 @@ type loginState struct {
 	page     int
 	tab      int // 0 QR code, 1 cookie, 2 saved accounts
 
-	qr        *ui.Bitmap
-	qrState   baidu.QRState
-	qrErr     string
-	qrLoading bool
-	qrGen     int
-	qrCancel  context.CancelFunc
+	qr       *ui.Bitmap
+	qrState  baidu.QRState
+	qrErr    string
+	qrCancel context.CancelFunc
 
 	cookie string
 	busy   bool
@@ -39,98 +39,58 @@ func (l *loginState) stopQR() {
 		l.qrCancel()
 		l.qrCancel = nil
 	}
-	l.qrGen++
+	l.qr = nil
 }
 
-type qrSession interface {
-	Poll(context.Context) (baidu.QRState, error)
-	Finish(context.Context) (baidu.Credentials, error)
-}
-
-func newQR(ctx context.Context, provider string) (qrSession, []byte, error) {
-	if provider == quark.Provider {
-		q, err := quark.NewQRLogin(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		return q, q.Image, nil
-	}
-	q, err := baidu.NewQRLogin(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	return q, q.Image, nil
-}
-
-// startQR asks for a QR code and follows it until it is confirmed or
-// expires.
+// The QR request owns its callbacks. Cancelling it also invalidates updates
+// already queued when the user changes tabs, providers or accounts.
 func (a *App) startQR() {
 	l := &a.login
 	l.stopQR()
-	gen, provider := l.qrGen, l.provider
 	ctx, cancel := context.WithCancel(context.Background())
-	l.qrCancel = cancel
-	l.qrLoading, l.qrErr, l.qr, l.qrState = true, "", nil, baidu.QRWaiting
-	current := func() bool { return a.login.qrGen == gen && a.phase == phaseLogin }
-
-	go func() {
-		q, image, err := newQR(ctx, provider)
-		if ctx.Err() != nil {
-			return
-		}
+	l.qrCancel, l.qrErr, l.qrState = cancel, "", baidu.QRWaiting
+	update := func(fn func()) {
 		a.update(func() {
-			if !current() {
-				return
-			}
-			a.login.qrLoading = false
-			if err != nil {
-				a.login.qrErr = err.Error()
-				return
-			}
-			if bmp, err := ui.DecodeBitmap(image); err == nil {
-				a.login.qr = bmp.Pixelated()
-			} else {
-				a.login.qrErr = "二维码无法显示"
+			if ctx.Err() == nil && a.phase == phaseLogin {
+				fn()
 			}
 		})
+	}
+	newQR := baidu.NewQRLogin
+	if l.provider == quark.Provider {
+		newQR = quark.NewQRLogin
+	}
+	go func() {
+		q, err := newQR(ctx)
 		if err != nil {
+			update(func() { l.qrErr = err.Error() })
 			return
 		}
-		for {
-			st, err := q.Poll(ctx)
-			if ctx.Err() != nil {
-				return
+		bmp, decodeErr := ui.DecodeBitmap(q.Image)
+		update(func() {
+			if decodeErr != nil {
+				l.qrErr = "二维码无法显示"
+			} else {
+				l.qr = bmp.Pixelated()
 			}
+		})
+		for ctx.Err() == nil {
+			st, err := q.Poll(ctx)
 			if err != nil {
-				time.Sleep(2 * time.Second)
+				remote.Wait(ctx, 2*time.Second)
 				continue
 			}
-			a.update(func() {
-				if current() {
-					a.login.qrState = st
-				}
-			})
+			update(func() { l.qrState = st })
 			switch st {
 			case baidu.QRExpired:
 				return
 			case baidu.QRConfirmed:
 				cr, err := q.Finish(ctx)
-				if ctx.Err() != nil {
-					return
-				}
-				if err != nil {
-					a.update(func() {
-						if current() {
-							a.login.qrErr = err.Error()
-							a.login.qrState = baidu.QRExpired
-						}
-					})
-					return
-				}
-				a.update(func() {
-					if current() && !a.login.busy {
-						a.login.busy = true
-						go a.signIn(cr, true)
+				update(func() {
+					if err != nil {
+						l.qrErr, l.qrState = err.Error(), baidu.QRExpired
+					} else if !l.busy {
+						a.signIn(cr, true)
 					}
 				})
 				return
@@ -144,12 +104,11 @@ func (a *App) startQR() {
 // account, or after signing out.
 func (a *App) loginView(t *ui.Theme, p *palette) {
 	l := &a.login
-	if !l.busy && l.tab == 0 && l.qr == nil && !l.qrLoading && l.qrErr == "" {
+	if !l.busy && l.tab == 0 && l.qrCancel == nil && l.qrErr == "" {
 		a.startQR()
 	}
-	if l.tab != 0 && l.qrCancel != nil {
+	if l.tab != 0 {
 		l.stopQR()
-		l.qr, l.qrLoading = nil, false
 	}
 
 	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(t.Background), s.Overflow(s.Clip))
@@ -178,7 +137,7 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 								return
 							}
 							l.stopQR()
-							*l = loginState{provider: []string{"", quark.Provider}[i], qrGen: l.qrGen, tab: l.tab}
+							*l = loginState{provider: []string{"", quark.Provider}[i], tab: l.tab}
 							a.refresh()
 						})
 					}
@@ -198,7 +157,7 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 				}
 				a.loginLinks(t, p)
 				if len(a.accountList()) > 0 {
-					pill(t, p, "", "使用已保存的账号", false).Disabled(l.busy).OnClick(func() { l.stopQR(); l.qr, l.qrLoading = nil, false; l.tab, l.err = 2, ""; a.refresh() })
+					pill(t, p, "", "使用已保存的账号", false).Disabled(l.busy).OnClick(func() { l.stopQR(); l.tab, l.err = 2, ""; a.refresh() })
 				}
 			})
 		})
@@ -238,13 +197,25 @@ func (a *App) loginLinks(t *ui.Theme, p *palette) {
 
 func (a *App) qrPanel(t *ui.Theme, p *palette) {
 	l := &a.login
+	var ic, label, hint string
+	switch {
+	case l.busy:
+		ic, label, hint = "loader-circle", "登录中", "正在登录…"
+	case l.qrErr != "" || l.qrState == baidu.QRExpired:
+		ic, label, hint = "refresh-cw", "刷新二维码", cmp.Or(l.qrErr, "二维码已过期")
+	case l.qrState == baidu.QRScanned:
+		ic, label, hint = "circle-check", "已扫描", "已扫描，在手机上确认"
+	case l.provider == quark.Provider:
+		hint = "请用夸克 App 扫码"
+	default:
+		hint = "请用百度网盘 App 扫码"
+	}
 	frame := ui.Box().Style(s.Width(196), s.Height(196), s.Radius(16), s.Padding(14), s.Background(s.Hex("#ffffff")), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 28, Spread: -10, Color: p.Shadow}))
 	frame.Children(func() {
 		switch {
 		case l.qr != nil:
 			img := ui.Image(l.qr).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
-			veiled := l.qrState == baidu.QRScanned || l.qrState == baidu.QRExpired || l.busy
-			if veiled {
+			if ic != "" {
 				img.Style(s.Opacity(.12))
 			}
 			img.Style(popIn)
@@ -253,23 +224,11 @@ func (a *App) qrPanel(t *ui.Theme, p *palette) {
 				ui.Spinner().Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#5e5e58"))).Label("加载二维码")
 			})
 		}
-		a.qrOverlay(t, p)
+		if ic != "" {
+			a.qrOverlay(ic, label)
+		}
 	})
 
-	hint := "请用百度网盘 App 扫码"
-	if l.provider == quark.Provider {
-		hint = "请用夸克 App 扫码"
-	}
-	switch {
-	case l.busy:
-		hint = "正在登录…"
-	case l.qrErr != "":
-		hint = l.qrErr
-	case l.qrState == baidu.QRScanned:
-		hint = "已扫描，在手机上确认"
-	case l.qrState == baidu.QRExpired:
-		hint = "二维码已过期"
-	}
 	ui.Text(hint).Style(s.TextColor(t.TextMuted), s.TextAlign(s.Center)).
 		ContentTransition(ui.ContentTransition{})
 	if l.err != "" {
@@ -278,23 +237,10 @@ func (a *App) qrPanel(t *ui.Theme, p *palette) {
 }
 
 // qrOverlay shows what happened to the code over it.
-func (a *App) qrOverlay(t *ui.Theme, p *palette) {
-	l := &a.login
-	var ic, label string
-	color := lightTheme.Success
-	switch {
-	case l.busy:
-		ic, label = "loader-circle", "登录中"
-	case l.qrErr != "" || l.qrState == baidu.QRExpired:
-		ic, label = "refresh-cw", "刷新二维码"
-	case l.qrState == baidu.QRScanned:
-		ic, label = "circle-check", "已扫描"
-	default:
-		return
-	}
+func (a *App) qrOverlay(ic, label string) {
 	ui.Column().Key(label).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).
 		Style(popIn).Children(func() {
-		if label == "刷新二维码" {
+		if ic == "refresh-cw" {
 			btn := ui.ButtonBase().Label(label).Style(s.Height(28), s.Padding(0, 12, 0, 12), s.Radius(7), s.Gap(6), s.Align(s.Center), s.Background(lightTheme.Accent), s.TextColor(lightTheme.AccentText))
 			btn.Style(s.Hover(s.Background(lightTheme.AccentHover)))
 			btn.Children(func() {
@@ -307,7 +253,7 @@ func (a *App) qrOverlay(t *ui.Theme, p *palette) {
 			})
 			return
 		}
-		i := ui.Icon(icon(ic)).Style(s.FontSize(28), s.TextColor(color))
+		i := ui.Icon(icon(ic)).Style(s.FontSize(28), s.TextColor(lightTheme.Success))
 		if ic == "loader-circle" {
 			spin := ui.Loop(900*time.Millisecond, ui.Linear)
 			i.Style(s.Rotate(func() float32 { return spin.Get() * 360 }))
@@ -342,8 +288,7 @@ func (a *App) cookiePanel(t *ui.Theme, p *palette) {
 			l.err = err.Error()
 			return
 		}
-		l.err, l.busy = "", true
-		go a.signIn(cr, true)
+		a.signIn(cr, true)
 	})
 	ui.Text("登录凭据加密保存在本机").Style(s.TextColor(t.TextMuted), s.FontSize(11))
 }
@@ -389,8 +334,8 @@ func providerColor(provider string) s.Color {
 }
 
 func (a *App) selectAccount(acc savedAccount) {
-	a.login.tab, a.login.provider, a.login.busy, a.login.err = 2, acc.Provider, true, ""
-	go a.signIn(acc.Credentials, false)
+	a.login.tab, a.login.provider = 2, acc.Provider
+	a.signIn(acc.Credentials, false)
 	a.refresh()
 }
 
@@ -412,15 +357,9 @@ func (a *App) accountPicker(t *ui.Theme, p *palette) {
 			pill(t, p, "", "移除", false).Disabled(l.busy).OnClick(func() {
 				a.saveMu.Lock()
 				old := a.accounts
-				a.accounts = nil
-				for _, x := range old {
-					if x.UK != acc.UK {
-						a.accounts = append(a.accounts, x)
-					}
-				}
+				a.accounts = a.withoutAccount(acc.UK)
 				if err := a.writeAccounts(); err != nil {
-					a.accounts = old
-					l.err = err.Error()
+					a.accounts, l.err = old, err.Error()
 				} else {
 					l.err = ""
 					if len(a.accounts) == 0 {

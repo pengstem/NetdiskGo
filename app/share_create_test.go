@@ -23,7 +23,7 @@ type outgoingDisk struct {
 }
 
 func (d *outgoingDisk) CreateShare(_ context.Context, paths []string, pwd string, days int) (string, error) {
-	if !slices.Equal(paths, []string{"/云渡.txt"}) || days != 30 || len(pwd) != 4 || !isAlnum(pwd) {
+	if !slices.Equal(paths, []string{"/云渡.txt"}) || days != 30 || !baidu.ValidShareCode(pwd) {
 		return "", errors.New("创建参数不匹配")
 	}
 	d.password = pwd

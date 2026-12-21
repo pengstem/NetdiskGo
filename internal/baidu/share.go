@@ -57,22 +57,10 @@ func (c *Client) CreateShare(ctx context.Context, paths []string, pwd string, da
 
 // Shares returns the links the account made, newest first.
 func (c *Client) Shares(ctx context.Context) ([]Share, error) {
-	var all []Share
-	for page := 1; page < 20; page++ {
-		pctx, cancel := timeout(ctx)
-		var res listResponse[Share]
-		q := url.Values{"page": {strconv.Itoa(page)}, "desc": {"1"}, "order": {"time"}, "num": {"100"}, "clienttype": {"0"}, "web": {"1"}}
-		err := c.getJSON(pctx, "读取分享", "/share/record", q, &res)
-		cancel()
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, res.List...)
-		if len(res.List) < 100 {
-			break
-		}
-	}
-	return all, nil
+	q := url.Values{"desc": {"1"}, "order": {"time"}}
+	req := listRequest{op: "读取分享", path: "/share/record", query: q, size: 100, limit: 19}
+	items, _, err := collect(ctx, c, req, func(s Share) Share { return s }, nil)
+	return items, err
 }
 
 // SharePassword returns the password of a share of the account.
@@ -97,9 +85,12 @@ func (c *Client) CancelShares(ctx context.Context, ids []int64) error {
 }
 
 var (
+	shareCode   = regexp.MustCompile(`^[A-Za-z0-9]{4}$`)
 	shareLinkRe = regexp.MustCompile(`https?://pan\.baidu\.com/(?:s/([0-9A-Za-z_-]+)|share/init\?surl=([0-9A-Za-z_-]+))`)
 	sharePwdRe  = regexp.MustCompile(`(?:pwd=|提取码[:：]?\s*|密码[:：]?\s*)([0-9A-Za-z]{4})`)
 )
+
+func ValidShareCode(pwd string) bool { return shareCode.MatchString(pwd) }
 
 // ParseShareLink finds a share link, and its password, in what a user
 // pastes: a link alone, or the text the netdisk writes around it.
@@ -128,17 +119,38 @@ var ErrShareGone = errors.New("分享链接已失效")
 // Shared is what a share link shares, opened with its password: read
 // before saving any of it.
 type Shared struct {
-	Link    string // https://pan.baidu.com/s/1…
-	Pwd     string
-	ID      int64
-	UK      int64  // the sharer's
+	Link    string
 	Owner   string // the sharer's name as the netdisk shows it, partly hidden; "" when unknown
 	Avatar  string // the URL of the sharer's photo
 	Created int64  // unix time
 	Expires int64  // unix time, 0 for never
 	Mine    bool   // shared by the account itself
 	Files   []File // what it shares, at its top
-	sekey   string // what the password opened, which the share's calls carry
+	ShareAccess
+}
+
+// ShareAccess keeps operations bound to the account and tokens that opened the link.
+type ShareAccess interface {
+	ReadDir(context.Context, string) ([]File, error)
+	SaveFiles(context.Context, []int64, string) error
+}
+
+// Save transfers the selection, defaulting to the entire share.
+func (s *Shared) Save(ctx context.Context, ids []int64, dir string) error {
+	if len(ids) == 0 {
+		if len(s.Files) == 0 {
+			return errors.New("分享里没有文件")
+		}
+		ids = FileIDs(s.Files)
+	}
+	return s.SaveFiles(ctx, ids, dir)
+}
+
+type sharedLink struct {
+	Shared
+	client *Client
+	id, uk int64
+	sekey  string
 }
 
 // sharedPage is how many entries a share's listing asks for at a time.
@@ -176,7 +188,8 @@ func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*Shared, erro
 		return nil, errors.New("分享链接格式不对")
 	}
 	surl, page := feature[1:], "https://pan.baidu.com/share/init?surl="+feature[1:]
-	s := &Shared{Link: "https://pan.baidu.com/s/" + feature, Pwd: pwd}
+	s := &sharedLink{client: c, Shared: Shared{Link: "https://pan.baidu.com/s/" + feature}}
+	s.ShareAccess = s
 	if pwd != "" {
 		var res struct {
 			panError
@@ -205,7 +218,7 @@ func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*Shared, erro
 	if err := c.doJSONFrom(ctx, "打开分享", "/api/shorturlinfo", page, q, nil, &info); err != nil {
 		return nil, shareError(err)
 	}
-	s.ID, s.UK, s.Created = info.ShareID, info.UK, info.Ctime
+	s.id, s.uk, s.Created = info.ShareID, info.UK, info.Ctime
 	if info.ExpiredType > 0 {
 		s.Expires = time.Now().Unix() + info.ExpiredType
 	}
@@ -214,15 +227,15 @@ func (c *Client) OpenShare(ctx context.Context, link, pwd string) (*Shared, erro
 	owner := make(chan struct{})
 	go func() {
 		defer close(owner)
-		c.shareOwner(ctx, s)
+		c.shareOwner(ctx, &s.Shared)
 	}()
-	files, err := c.sharedList(ctx, s, url.Values{"root": {"1"}})
+	files, err := s.ReadDir(ctx, "")
 	<-owner
 	if err != nil {
 		return nil, err
 	}
 	s.Files = files
-	return s, nil
+	return &s.Shared, nil
 }
 
 var (
@@ -260,37 +273,23 @@ func (c *Client) shareOwner(ctx context.Context, s *Shared) {
 	}
 }
 
-// SharedDir returns what a folder of a share holds; dir is its path as
-// the share's listing gives it.
-func (c *Client) SharedDir(ctx context.Context, s *Shared, dir string) ([]File, error) {
+func (s *sharedLink) ReadDir(ctx context.Context, dir string) ([]File, error) {
+	q := shareQuery(url.Values{
+		"shorturl": {path.Base(s.Link)[1:]}, "sekey": {s.sekey}, "web": {"5"}, "root": {"1"},
+		"order": {"name"}, "desc": {"0"},
+	})
 	ctx, cancel := timeout(ctx)
 	defer cancel()
-	return c.sharedList(ctx, s, url.Values{
-		"root": {"0"}, "dir": {dir},
-		"shareid": {strconv.FormatInt(s.ID, 10)}, "uk": {strconv.FormatInt(s.UK, 10)},
-	})
-}
-
-// sharedList reads a listing of a share, every page of it, folders first.
-func (c *Client) sharedList(ctx context.Context, s *Shared, where url.Values) ([]File, error) {
-	q := shareQuery(url.Values{
-		"shorturl": {path.Base(s.Link)[1:]}, "sekey": {s.sekey}, "web": {"5"},
-		"num": {strconv.Itoa(sharedPage)}, "order": {"name"}, "desc": {"0"},
-	})
-	maps.Copy(q, where)
-	var all []File
-	for page := 1; page < 50; page++ {
-		var res listResponse[rawFile]
-		q.Set("page", strconv.Itoa(page))
-		if err := c.doJSONFrom(ctx, "读取分享", "/share/list", s.Link, q, nil, &res); err != nil {
-			return nil, shareError(err)
-		}
-		for _, f := range res.List {
-			all = append(all, f.file())
-		}
-		if len(res.List) < sharedPage {
-			break
-		}
+	if dir != "" {
+		q.Set("root", "0")
+		q.Set("dir", dir)
+		q.Set("shareid", strconv.FormatInt(s.id, 10))
+		q.Set("uk", strconv.FormatInt(s.uk, 10))
+	}
+	req := listRequest{op: "读取分享", path: "/share/list", referer: s.Link, query: q, size: sharedPage, limit: 49}
+	all, _, err := collect(ctx, s.client, req, rawFile.file, nil)
+	if err != nil {
+		return nil, shareError(err)
 	}
 	slices.SortStableFunc(all, func(a, b File) int {
 		switch {
@@ -304,25 +303,16 @@ func (c *Client) sharedList(ctx context.Context, s *Shared, where url.Values) ([
 	return all, nil
 }
 
-// SaveShared saves files of a share, by their ids, into dir of the
-// netdisk; none saves everything it shares. It returns how many it saved.
-func (c *Client) SaveShared(ctx context.Context, s *Shared, fsids []int64, dir string) (int, error) {
-	if len(fsids) == 0 {
-		for _, f := range s.Files {
-			fsids = append(fsids, f.FsID)
-		}
-	}
-	if len(fsids) == 0 {
-		return 0, errors.New("分享里没有文件")
-	}
+func (s *sharedLink) SaveFiles(ctx context.Context, fsids []int64, dir string) error {
+	c := s.client
 	tctx, cancel := timeout(ctx)
 	defer cancel()
 	q, err := c.webQuery(tctx, shareQuery(url.Values{
-		"shareid": {strconv.FormatInt(s.ID, 10)}, "from": {strconv.FormatInt(s.UK, 10)},
+		"shareid": {strconv.FormatInt(s.id, 10)}, "from": {strconv.FormatInt(s.uk, 10)},
 		"sekey": {s.sekey}, "ondup": {"newcopy"}, "async": {"1"},
 	}))
 	if err != nil {
-		return 0, err
+		return err
 	}
 	var res struct {
 		panError
@@ -330,14 +320,9 @@ func (c *Client) SaveShared(ctx context.Context, s *Shared, fsids []int64, dir s
 	}
 	form := url.Values{"fsidlist": {fidList(fsids)}, "path": {dir}}
 	if err := c.doJSONFrom(tctx, "转存", "/share/transfer", s.Link, q, form, &res); err != nil {
-		return 0, transferError(err)
+		return transferError(err)
 	}
-	if res.TaskID != 0 {
-		if err := c.waitShareTask(ctx, res.TaskID); err != nil {
-			return 0, err
-		}
-	}
-	return len(fsids), nil
+	return c.waitTask(ctx, "转存", res.TaskID, true)
 }
 
 // transferError says why saving a share failed in the user's words.
@@ -370,33 +355,6 @@ func transferError(err error) error {
 	return err
 }
 
-// waitShareTask waits for the netdisk to finish a save it took on as a
-// task, for the many files it saves.
-func (c *Client) waitShareTask(ctx context.Context, id int64) error {
-	for {
-		var res struct {
-			panError
-			Status string `json:"status"`
-		}
-		tctx, cancel := timeout(ctx)
-		err := c.getJSON(tctx, "转存", "/share/taskquery", shareQuery(url.Values{"taskid": {strconv.FormatInt(id, 10)}}), &res)
-		cancel()
-		switch {
-		case err != nil:
-			return transferError(err)
-		case res.Status == "success":
-			return nil
-		case res.Status == "failed":
-			return errors.New("转存失败")
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-}
-
 // SaveShare saves everything a share link shares into dir of the netdisk,
 // and returns how many items it saved.
 func (c *Client) SaveShare(ctx context.Context, link, pwd, dir string) (int, error) {
@@ -404,7 +362,10 @@ func (c *Client) SaveShare(ctx context.Context, link, pwd, dir string) (int, err
 	if err != nil {
 		return 0, err
 	}
-	return c.SaveShared(ctx, s, nil, dir)
+	if err := s.Save(ctx, nil, dir); err != nil {
+		return 0, err
+	}
+	return len(s.Files), nil
 }
 
 // Offline is a task downloading a URL into the netdisk.
@@ -421,23 +382,11 @@ type Offline struct {
 
 // StatusText says what an offline task's status means.
 func (o *Offline) StatusText() string {
-	switch o.Status {
-	case 0:
-		return "已完成"
-	case 1:
-		return "下载中"
-	case 3:
-		return "资源不存在"
-	case 4:
-		return "下载超时"
-	case 5:
-		return "下载失败"
-	case 6:
-		return "空间不足"
-	case 7:
-		return "已取消"
+	labels := [...]string{"已完成", "下载中", "系统错误", "资源不存在", "下载超时", "下载失败", "空间不足", "已取消"}
+	if o.Status < 0 || o.Status >= len(labels) {
+		return "系统错误"
 	}
-	return "系统错误"
+	return labels[o.Status]
 }
 
 func (c *Client) cloudDl(ctx context.Context, op, method string, q url.Values, v response) error {

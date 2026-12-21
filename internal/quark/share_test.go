@@ -107,23 +107,23 @@ func TestSharedDirAndSave(t *testing.T) {
 	if s.Owner != "云朵" || s.Avatar != "https://example.com/p.png" || s.Expires != 0 || s.Created != 1700000000 || len(s.Files) != 2 || !s.Files[0].IsDir {
 		t.Fatal("incorrect share metadata")
 	}
-	fs, err := c.SharedDir(ctx, s, "/资料")
+	fs, err := s.ReadDir(ctx, "/资料")
 	if err != nil || len(fs) != 1 || fs[0].Path != "/资料/示例.mp4" {
 		t.Fatal("child folder", err)
 	}
 	if len(c.ids) != 1 || saves != 0 {
 		t.Fatal("opening a share changed the account's own files")
 	}
-	if err := c.SaveShared(ctx, s, []int64{999}, "/资料"); err == nil || saves != 0 {
+	if err := s.Save(ctx, []int64{999}, "/资料"); err == nil || saves != 0 {
 		t.Fatal("unknown selection accepted")
 	}
-	if err := c.SaveShared(ctx, s, []int64{fs[0].FsID}, "/资料"); err != nil {
+	if err := s.Save(ctx, []int64{fs[0].FsID}, "/资料"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SaveShared(ctx, s, nil, "/资料"); err != nil {
+	if err := s.Save(ctx, nil, "/资料"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SaveShared(ctx, s, []int64{fs[0].FsID, s.Files[0].FsID, s.Files[1].FsID}, "/资料"); err == nil {
+	if err := s.Save(ctx, []int64{fs[0].FsID, s.Files[0].FsID, s.Files[1].FsID}, "/资料"); err == nil {
 		t.Fatal("failed task reported success")
 	}
 	if saves != 3 || polls != 3 {

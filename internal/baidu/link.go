@@ -9,12 +9,16 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
+
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 var pcsURL = &url.URL{Scheme: "https", Host: "pcs.baidu.com", Path: "/"}
 
 // DownloadURL returns a link to the file's content that range requests
-// with Headers can read, as a player streams it. Links expire within
+// can read, as a player streams it. Links expire within
 // hours: ask for a new one each time.
 func (c *Client) DownloadURL(ctx context.Context, path string) (string, error) {
 	links, err := c.DownloadURLs(ctx, path)
@@ -29,24 +33,23 @@ func (c *Client) DownloadURL(ctx context.Context, path string) (string, error) {
 // ranked, in its order, then others, then the nb.cache hosts, which
 // throttle hard.
 func (c *Client) DownloadURLs(ctx context.Context, path string) ([]string, error) {
+	var links []string
 	if c.fake() {
-		return c.fakeURLs(ctx, path)
-	}
-	if _, err := c.uid(); err != nil {
-		return nil, fmt.Errorf("获取下载链接失败：%w", err)
-	}
-	type result struct {
-		links []string
-		err   error
-	}
-	done := make(chan result, 1)
-	go func() {
-		info, perr := c.pcs.LocateDownload(path)
-		if perr != nil {
-			done <- result{err: fmt.Errorf("获取下载链接失败：%w", perr)}
-			return
+		var res struct {
+			panError
+			baidupcs.URLInfo
 		}
-		var links []string
+		if err := c.getJSON(ctx, "获取下载链接", "/locatedownload", url.Values{"path": {path}}, &res); err != nil {
+			return nil, err
+		}
+		for _, u := range res.URLs {
+			links = append(links, u.URL)
+		}
+	} else {
+		info, err := c.locate(ctx, path)
+		if err != nil {
+			return nil, fmt.Errorf("获取下载链接失败：%w", err)
+		}
 		seen := map[string]bool{}
 		for _, u := range info.URLStrings(true) {
 			if !seen[u.Host] {
@@ -54,39 +57,33 @@ func (c *Client) DownloadURLs(ctx context.Context, path string) ([]string, error
 				links = append(links, u.String())
 			}
 		}
-		if len(links) == 0 {
-			done <- result{err: errors.New("获取下载链接失败：没有可用链接")}
-			return
-		}
-		done <- result{links: c.rank(links)}
-	}()
-	select {
-	case r := <-done:
-		return r.links, r.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-// fakeURLs asks a pretend netdisk for its links to the file.
-func (c *Client) fakeURLs(ctx context.Context, path string) ([]string, error) {
-	var res struct {
-		panError
-		URLs []struct {
-			URL string `json:"url"`
-		} `json:"urls"`
-	}
-	if err := c.getJSON(ctx, "获取下载链接", "/locatedownload", url.Values{"path": {path}}, &res); err != nil {
-		return nil, err
-	}
-	var links []string
-	for _, u := range res.URLs {
-		links = append(links, u.URL)
 	}
 	if len(links) == 0 {
 		return nil, errors.New("获取下载链接失败：没有可用链接")
 	}
 	return c.rank(links), nil
+}
+
+// The PCS call lacks context support. The buffered channel lets it finish after cancellation.
+func (c *Client) locate(ctx context.Context, path string) (*baidupcs.URLInfo, error) {
+	if _, err := c.uid(); err != nil {
+		return nil, err
+	}
+	type result struct {
+		info *baidupcs.URLInfo
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		info, err := c.pcs.LocateDownload(path)
+		done <- result{info, err}
+	}()
+	select {
+	case r := <-done:
+		return r.info, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // SetHosts ranks download hosts, fastest first, as a measurement found
@@ -124,24 +121,12 @@ func Host(link string) string {
 	return ""
 }
 
-// Cookie returns the cookie header that download hosts take, those the
-// session holds for pcs.baidu.com.
-func (c *Client) Cookie() string {
-	var parts []string
-	for _, ck := range c.http.Jar.Cookies(pcsURL) {
-		parts = append(parts, ck.Name+"="+ck.Value)
+func cookieHeader(cookies []*http.Cookie) string {
+	parts := make([]string, len(cookies))
+	for i, ck := range cookies {
+		parts[i] = ck.Name + "=" + ck.Value
 	}
 	return strings.Join(parts, "; ")
-}
-
-// Headers returns the headers requests for a download link need.
-func (c *Client) Headers() http.Header {
-	h := http.Header{}
-	h.Set("User-Agent", UserAgent)
-	if ck := c.Cookie(); ck != "" {
-		h.Set("Cookie", ck)
-	}
-	return h
 }
 
 // Fetch GETs a download or thumbnail URL with the session's headers,
@@ -151,13 +136,15 @@ func (c *Client) Fetch(ctx context.Context, u string, off, n int64) (*http.Respo
 	if err != nil {
 		return nil, err
 	}
-	req.Header = c.Headers()
-	if n > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", off, off+n-1))
-	} else if off > 0 {
+	req.Header.Set("User-Agent", UserAgent)
+	if ck := cookieHeader(c.http.Jar.Cookies(pcsURL)); ck != "" {
+		req.Header.Set("Cookie", ck)
+	}
+	remote.SetRange(req, off, n)
+	if n <= 0 && off > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", off))
 	}
-	resp, err := c.data().Do(req)
+	resp, err := c.content.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -186,11 +173,4 @@ func (e *HTTPError) Error() string {
 func Expired(err error) bool {
 	var he *HTTPError
 	return errors.As(err, &he) && (he.Status == http.StatusForbidden || he.Status == http.StatusUnauthorized || he.Status == http.StatusGone)
-}
-
-// data returns the HTTP client for content: the session's transport,
-// without its jar (the cookie header is set by hand) and without a
-// timeout over the whole body, which streams.
-func (c *Client) data() *http.Client {
-	return &http.Client{Transport: c.http.Transport}
 }

@@ -23,6 +23,8 @@ import (
 	"github.com/egoist/mygo/netproxy"
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsverbose"
+
+	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 // AppID is the PCS app id the BaiduPCS-Go CLI uses by default.
@@ -54,18 +56,18 @@ type Credentials struct {
 // cookieString returns every cookie of the credentials as one header, with
 // BDUSS and STOKEN given priority.
 func (cr Credentials) cookieString() string {
-	seen := map[string]bool{}
+	m := parseCookies(cr.Cookies)
 	var parts []string
 	add := func(name, value string) {
-		if value == "" || seen[name] {
-			return
+		if value != "" {
+			parts = append(parts, name+"="+value)
 		}
-		seen[name] = true
-		parts = append(parts, name+"="+value)
 	}
-	add("BDUSS", cr.BDUSS)
-	add("STOKEN", cr.STOKEN)
-	for name, value := range parseCookies(cr.Cookies) {
+	add("BDUSS", cmp.Or(cr.BDUSS, m["BDUSS"]))
+	add("STOKEN", cmp.Or(cr.STOKEN, m["STOKEN"]))
+	delete(m, "BDUSS")
+	delete(m, "STOKEN")
+	for name, value := range m {
 		add(name, value)
 	}
 	return strings.Join(parts, "; ")
@@ -74,10 +76,7 @@ func (cr Credentials) cookieString() string {
 // ParseCredentials reads what a user pastes: a browser's cookie header, a
 // "BDUSS=…; STOKEN=…" pair, or a bare BDUSS.
 func ParseCredentials(s string) (Credentials, error) {
-	s = strings.TrimSpace(s)
-	s = strings.TrimPrefix(s, "Cookie:")
-	s = strings.TrimPrefix(s, "cookie:")
-	s = strings.TrimSpace(s)
+	s = remote.CookieHeader(s)
 	if s == "" {
 		return Credentials{}, errors.New("请粘贴 Cookie 或 BDUSS")
 	}
@@ -98,7 +97,7 @@ func ParseCredentials(s string) (Credentials, error) {
 // parseCookies splits a cookie header into names and values.
 func parseCookies(s string) map[string]string {
 	m := map[string]string{}
-	for _, part := range strings.Split(s, ";") {
+	for part := range strings.SplitSeq(s, ";") {
 		name, value, ok := strings.Cut(strings.TrimSpace(part), "=")
 		if !ok || name == "" {
 			continue
@@ -115,10 +114,11 @@ type Client struct {
 	token string   // bdstoken, once asked for
 	hosts []string // download hosts, fastest first
 
-	pcs   *baidupcs.BaiduPCS
-	http  *http.Client
-	uidMu sync.Mutex
-	creds Credentials // guarded by uidMu
+	pcs     *baidupcs.BaiduPCS
+	http    *http.Client
+	content http.Client // same transport, manual cookies and no timeout on streaming bodies
+	uidMu   sync.Mutex
+	creds   Credentials // guarded by uidMu
 	// onChange is told when creds change.
 	onChange atomic.Pointer[func()]
 	// base is the netdisk's web API, a variable for tests.
@@ -142,7 +142,7 @@ func Open(cr Credentials) *Client {
 	// on; make it, then put ours in its place.
 	hc.SetKeepAlive(true)
 	hc.Client.Transport = newTransport()
-	return &Client{pcs: pcs, http: &hc.Client, creds: cr, base: panBase}
+	return &Client{pcs: pcs, http: &hc.Client, content: http.Client{Transport: hc.Client.Transport}, creds: cr, base: panBase}
 }
 
 // newTransport is the session's transport, for the API and for content.
@@ -214,7 +214,7 @@ func (c *Client) changed() {
 // wrap.
 func (c *Client) PCS() *baidupcs.BaiduPCS { return c.pcs }
 
-// HTTP returns the client's HTTP client, whose jar holds the session.
+// HTTP returns the session client used for the web API and PCS operations.
 func (c *Client) HTTP() *http.Client { return c.http }
 
 // panError is the error envelope of pan.baidu.com's API.
@@ -236,41 +236,16 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	msg := e.Msg
-	if msg == "" {
-		msg = errnoText(e.Errno)
-	}
-	return fmt.Sprintf("%s失败：%s (%d)", e.Op, msg, e.Errno)
+	return fmt.Sprintf("%s失败：%s (%d)", e.Op, cmp.Or(e.Msg, errnoMessages[e.Errno], "未知错误"), e.Errno)
 }
 
-func errnoText(n int) string {
-	switch n {
-	case -6, -4, 111:
-		return "登录已失效"
-	case -7:
-		return "文件名不合法"
-	case -8:
-		return "已存在同名文件"
-	case -9:
-		return "文件不存在"
-	case -10, -32:
-		return "网盘空间不足"
-	case 2:
-		return "参数错误"
-	case 12:
-		return "部分文件操作失败"
-	case 31066:
-		return "文件不存在"
-	case 105:
-		return "链接格式错误"
-	case -21:
-		return "分享已失效"
-	case 132:
-		return "需要安全验证，请在百度网盘网页版或 App 中完成后重试"
-	case -62, -70:
-		return "需要验证码，请稍后再试"
-	}
-	return "未知错误"
+var errnoMessages = map[int]string{
+	-6: "登录已失效", -4: "登录已失效", 111: "登录已失效",
+	-7: "文件名不合法", -8: "已存在同名文件", -9: "文件不存在", 31066: "文件不存在",
+	-10: "网盘空间不足", -32: "网盘空间不足", -21: "分享已失效",
+	2: "参数错误", 12: "部分文件操作失败", 105: "链接格式错误",
+	132: "需要安全验证，请在百度网盘网页版或 App 中完成后重试",
+	-62: "需要验证码，请稍后再试", -70: "需要验证码，请稍后再试",
 }
 
 // API responses embed panError to decode the result and errno in one pass.

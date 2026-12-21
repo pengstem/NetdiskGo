@@ -86,15 +86,15 @@ func TestOpenShare(t *testing.T) {
 	if s.Owner != "旅行的猫" || s.Mine || !strings.HasSuffix(s.Avatar, "/thumb?id=11") || s.Expires != 0 || len(s.Files) != 2 || !s.Files[0].IsDir || s.Files[1].Name != "旅行清单.txt" {
 		t.Fatalf("%+v", s)
 	}
-	in, err := c.SharedDir(ctx, s, s.Files[0].Path)
+	in, err := s.ReadDir(ctx, s.Files[0].Path)
 	if err != nil || len(in) != 4 || in[0].Thumb == "" {
 		t.Fatalf("%+v %v", in, err)
 	}
 	// One picture of the folder, alone, twice: the second gets a number.
 	srv.Add(fakepan.Node{Path: "/收到", IsDir: true})
 	for range 2 {
-		if n, err := c.SaveShared(ctx, s, []int64{in[1].FsID}, "/收到"); err != nil || n != 1 {
-			t.Fatal(n, err)
+		if err := s.Save(ctx, []int64{in[1].FsID}, "/收到"); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if !srv.Exists("/收到/"+in[1].Name) || !srv.Exists("/收到/shared-2(1).png") || srv.Exists("/收到/旅行清单.txt") {
