@@ -18,7 +18,12 @@ jobs:
           $bundle = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
           curl.exe -fsSL "https://github.com/microsoft/winget-cli/releases/download/v1.30.320/$bundle" -o $bundle
           if ((Get-FileHash $bundle).Hash -ne 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c') { throw "Bundle checksum mismatch" }
-          Add-AppxPackage -Path $bundle -ForceApplicationShutdown
+          curl.exe -fsSL "https://github.com/microsoft/winget-cli/releases/download/v1.30.320/DesktopAppInstaller_Dependencies.zip" -o deps.zip
+          if ((Get-FileHash deps.zip).Hash -ne '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0') { throw "Dependency checksum mismatch" }
+          Expand-Archive deps.zip -DestinationPath deps
+          $deps = @(Get-ChildItem -Recurse deps -File | Where-Object { $_.FullName -match 'x64' -and $_.Extension -in '.appx','.msix' } | ForEach-Object { $_.FullName })
+          $deps
+          Add-AppxPackage -Path $bundle -DependencyPath $deps -ForceApplicationShutdown
       - name: Check and install
         shell: pwsh
         run: |
