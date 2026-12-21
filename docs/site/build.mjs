@@ -23,11 +23,11 @@ function asset(pattern) {
   return file.browser_download_url
 }
 const systems = {
-  macos: [['Universal','netdiskgo-@.dmg']],
-  windows: [['x64 EXE','netdiskgo-setup-@-amd64.exe'],['ARM64 EXE','netdiskgo-setup-@-arm64.exe'],
+  macos: [['Universal','netdiskgo-@.dmg','universal']],
+  windows: [['x64 EXE','netdiskgo-setup-@-amd64.exe','amd64'],['ARM64 EXE','netdiskgo-setup-@-arm64.exe','arm64'],
             ['x64 ZIP','NetdiskGo-@-windows-amd64.zip'],['ARM64 ZIP','NetdiskGo-@-windows-arm64.zip']],
   linux: [['x64 DEB','netdiskgo_@_amd64.deb'],['ARM64 DEB','netdiskgo_@_arm64.deb'],
-          ['x64 tar.gz','netdiskgo-@-linux-amd64.tar.gz'],['ARM64 tar.gz','netdiskgo-@-linux-arm64.tar.gz']]
+          ['x64 tar.gz','netdiskgo-@-linux-amd64.tar.gz','amd64'],['ARM64 tar.gz','netdiskgo-@-linux-arm64.tar.gz','arm64']]
 }
 const icons = {
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
@@ -49,7 +49,7 @@ for (const english of [false,true]) {
   const get = t('下载','Download')
   const hero = t('两个网盘，<span>一个窗口。</span>','Two drives. <span>One window.</span>')
   const brand = `<a class="brand" href="${home}"><img src="/NetdiskGo/assets/icon.png" width="36" height="36" alt="">NetdiskGo</a>`
-  const choices = k=>`<div class="system" id="download-${k}"><div>${link(k)}${icon('arrow')}</div><div>${systems[k].map(([label,file])=>`<a href="${asset(file)}">${icon('download')}${label}</a>`).join('')}</div></div>`
+  const choices = k=>`<div class="system" id="download-${k}"><div>${link(k)}${icon('arrow')}</div><div>${systems[k].map(([label,file,arch])=>`<a data-arch="${arch||''}" href="${asset(file)}">${icon('download')}${label}</a>`).join('')}</div></div>`
   const download = `<section id="download" class="wrap"><small>NetdiskGo ${tag}</small><h2>${t('选择你的系统。','Choose your system.')}</h2>
     ${Object.keys(systems).map(choices).join('')}
     <p>${t('Mac 通用版支持 Apple 芯片和 Intel，使用自签名证书，未经 Apple 公证。Linux 需要 GTK 4。','The self-signed Mac app supports Apple silicon and Intel and is not notarized by Apple. Linux requires GTK 4.')} <a href="${repo}/releases/tag/${tag}">${t('版本说明','Release notes')} ↗</a></p></section>`
@@ -103,7 +103,7 @@ for (const english of [false,true]) {
 <meta property="og:image" content="${base}assets/social.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/NetdiskGo/assets/icon.png"><link rel="stylesheet" href="/NetdiskGo/assets/main.css">
 ${k?'':`<script type="application/ld+json">${JSON.stringify(info)}</script>`}
-<script defer src="/NetdiskGo/assets/main.js"></script></head>
+<script defer src="/NetdiskGo/assets/main.js?v=2"></script></head>
 <body><header><nav class="wrap">${brand}
 <div class="links"><a href="${home}#features">${t('功能','Features')}</a>${link('transfer')}${link('faq')}<a href="${repo}/releases">${t('更新日志','Releases')}</a></div>
 <a class="language" href="/NetdiskGo/${t('en/','')+slug}">${icon('globe')}${t('EN','中文')}</a>

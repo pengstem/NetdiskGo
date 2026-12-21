@@ -13,17 +13,17 @@ async function suggestDownload(button) {
   const id = /Macintosh/.test(agent)?'macos':/Windows/.test(agent)?'windows':/Linux/.test(agent)?'linux':''
   if (!id) return
   const section = document.getElementById('download-'+id)
-  const links = section.querySelectorAll('div + div a')
+  const installer = arch => section.querySelector('[data-arch="'+arch+'"]')?.href || '#'+section.id
   const name = section.querySelector('a').textContent
   const cn = document.documentElement.lang==='zh-CN'
   let label = name
   button.href = '#'+section.id
-  if (id==='macos') button.href = links[0].href
+  if (id==='macos') button.href = installer('universal')
   else {
     const hints = await navigator.userAgentData?.getHighEntropyValues(['architecture','bitness']).catch(()=>null)
     if (hints?.bitness==='64' && ['x86','arm'].includes(hints.architecture)) {
       const arm = hints.architecture==='arm'
-      button.href = links[(id==='linux'?2:0)+(arm?1:0)].href
+      button.href = installer(arm?'arm64':'amd64')
       label += arm?' ARM64':' x64'
     }
   }
