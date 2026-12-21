@@ -30,7 +30,7 @@
 
 | 系统 | 安装方式 |
 | --- | --- |
-| macOS | 打开通用版 `.dmg`，将 NetdiskGo 拖入「应用程序」。应用使用自签名证书，未经 Apple 公证。 |
+| macOS | 打开通用版 `.dmg`，将 NetdiskGo 拖入「应用程序」。也可以用 [Homebrew](https://github.com/pengstem/homebrew-tap) 安装，运行 `brew install --cask pengstem/tap/netdiskgo`。应用使用自签名证书，未经 Apple 公证。 |
 | Windows | 运行 `netdiskgo-setup-*.exe`，或完整解压 `NetdiskGo-*-windows-*.zip` 后运行。 |
 | Debian / Ubuntu | 下载 `.deb`，在下载目录运行 `sudo apt install ./文件名.deb`，将文件名替换为实际包名。 |
 | Arch Linux | 通过 AUR 安装 [netdiskgo-bin](https://aur.archlinux.org/packages/netdiskgo-bin)。运行 `yay -S netdiskgo-bin` 安装，之后用 `yay -Syu` 升级，也可用 `paru`。 |

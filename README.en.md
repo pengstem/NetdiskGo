@@ -30,7 +30,7 @@ Open the [latest release](https://github.com/pengstem/NetdiskGo/releases/latest)
 
 | System | Installation |
 | --- | --- |
-| macOS | Open the universal `.dmg` and drag NetdiskGo to Applications. The app is self-signed and has not been notarized by Apple. |
+| macOS | Open the universal `.dmg` and drag NetdiskGo to Applications. Or use the [Homebrew tap](https://github.com/pengstem/homebrew-tap) with `brew install --cask pengstem/tap/netdiskgo`. The app is self-signed and has not been notarized by Apple. |
 | Windows | Run `netdiskgo-setup-*.exe` or extract the entire `NetdiskGo-*-windows-*.zip` archive and launch the app. |
 | Debian / Ubuntu | Download the `.deb` and run `sudo apt install ./filename.deb` from the download directory, replacing `filename.deb` with the actual filename. |
 | Arch Linux | Install [netdiskgo-bin](https://aur.archlinux.org/packages/netdiskgo-bin) from the AUR with `yay -S netdiskgo-bin`. Update with `yay -Syu`. You can also use `paru`. |

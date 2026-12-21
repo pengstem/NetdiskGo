@@ -99,3 +99,6 @@ footer p{border-top:1px solid var(--rule);padding-top:22px;margin-top:30px}
  .scene{animation:show .32s ease both}
  @keyframes show{from{opacity:.1;transform:translateY(4px)}}
 }
+table{width:100%;margin-top:24px;text-align:left;table-layout:fixed;border-collapse:collapse;overflow-wrap:anywhere;font-size:clamp(13px,2.6vw,16px)}
+th,td{padding:12px 8px;vertical-align:top;border-bottom:1px solid var(--rule)}
+th{background:var(--soft)}

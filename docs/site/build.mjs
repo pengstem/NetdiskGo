@@ -68,13 +68,19 @@ for (const english of [false,true]) {
     <div class="actions"><a class="primary" id="get" href="#download">${icon('download')}<span>${t('免费下载','Free download')}</span></a>
     <a class="other" href="#download">${t('所有平台','All platforms')} ${icon('arrow')}</a></div>
     <a class="release" href="${repo}/releases/tag/${tag}">${tag} &nbsp;·&nbsp; macOS &nbsp; Windows &nbsp; Linux</a>${gallery}</section>
-    <section class="wrap features" id="features"><small>NetdiskGo</small><h2>${t('在两个网盘之间，自在一点。','Make both drives feel at home.')}</h2>
+    <section class="wrap features" id="features"><small>NetdiskGo</small><h2>${t('两边的文件，都好打理。','Make both drives feel at home.')}</h2>
     <div class="cards">${cards.map(([k,c,e,cc,ee])=>`<a href="${home+k}/">${icon(k)}<h3>${t(c,e)}</h3><p>${t(cc,ee)}</p><b>${guides[k][0]} ${icon('arrow')}</b></a>`).join('')}</div></section>${download}`
+  function comparison(rows) {
+    if (!rows) return ''
+    const [columns, ...values] = rows
+    const row = (cells, tag) => '<tr>'+cells.map(cell=>`<${tag}>${cell}</${tag}>`).join('')+'</tr>'
+    return '<table><thead>'+row(columns,'th')+'</thead><tbody>'+values.map(r=>row(r,'td')).join('')+'</tbody></table>'
+  }
   function article(k) {
     const [label,title,desc,...parts] = guides[k]
     return `<article class="wrap"><a href="${home}">${icon('back')} NetdiskGo</a>
       <h1>${title}</h1><p class="lead">${desc}</p>${systems[k]?choices(k):''}
-      ${parts.map(([h,p])=>`<h2>${h}</h2><p>${p}</p>`).join('')}
+      ${parts.map(([h,p,rows])=>`<h2>${h}</h2><p>${p}</p>${comparison(rows)}`).join('')}
       <a href="${home}#download" class="primary">${icon('download')}${get} NetdiskGo</a></article>`
   }
   for (const k of ['', ...Object.keys(guides)]) {

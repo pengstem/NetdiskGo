@@ -78,3 +78,21 @@ zh.transfer.push(['分片传输实测', 'NetdiskGo 0.18.0 的本地模拟测试�
   ['复现条件', 'Linux x86_64，Ryzen 9 7945HX，Go 1.27.5。用内存模拟两端，每片 4 MiB，预热一次后各运行五次。在仓库根目录运行 '+bench+'。'])
 en.transfer.push(['Relay measurements', 'In a local simulation on NetdiskGo 0.18.0, median cumulative Go allocations were 8.05 MiB for a 64 MiB file and 8.39 MiB for a 512 MiB file. Median processing rates were 555.8 and 553.2 MiB/s respectively. These figures measure chunk copying and verification in memory. They exclude networking and do not measure peak app memory or drive speeds.'],
   ['Reproduce the run', 'Linux x86_64, Ryzen 9 7945HX, Go 1.27.5. In-memory endpoints, 4 MiB chunks, one warmup plus five runs per size. From the repository root run '+bench+'.'])
+
+zh.macos.splice(5, 0, ['使用 Homebrew 安装', '在终端运行 <code>brew install --cask pengstem/tap/netdiskgo</code>。这是项目维护的 <a href="https://github.com/pengstem/homebrew-tap">Homebrew Tap</a>，使用与官网下载相同的通用安装包。之后运行 <code>brew upgrade --cask netdiskgo</code> 升级。'])
+en.macos.splice(5, 0, ['Install with Homebrew', 'Run <code>brew install --cask pengstem/tap/netdiskgo</code>. The <a href="https://github.com/pengstem/homebrew-tap">project tap</a> uses the same universal disk image as the website. Update with <code>brew upgrade --cask netdiskgo</code>.'])
+
+zh.faq[3] = ['百度网盘和夸克网盘有哪些功能差异？', '两个网盘都支持多账号、文件搜索、分片上传、断点下载、预览、转存和回收站。以下为 NetdiskGo 客户端内的功能对比。', [
+  ['功能','百度网盘','夸克网盘'],
+  ['登录','扫码、Cookie 或导入已有登录','扫码或 Cookie'],
+  ['离线下载与自动测速','支持','暂不支持'],
+  ['视频播放','原文件串流','优先 MP4 或 HLS 转码，无转码时尝试原文件'],
+  ['跨盘复制','可复制到夸克网盘','可复制到百度网盘']
+]]
+en.faq[3] = ['How do Baidu Netdisk and Quark Drive compare?', 'Both support multiple accounts, search, multipart uploads, resumable downloads, previews, saving shared files and restoring deleted items. Here is how they work in NetdiskGo.', [
+  ['Feature','Baidu Netdisk','Quark Drive'],
+  ['Sign-in','QR, cookies or session import','QR or cookies'],
+  ['Offline downloads and automatic speed tests','Supported','Unavailable'],
+  ['Video','Streams the original','Prefers MP4 or HLS transcodes, then tries the original'],
+  ['Copy folders','To Quark Drive','To Baidu Netdisk']
+]]
