@@ -24,13 +24,30 @@ jobs:
           $deps = @(Get-ChildItem -Recurse deps -File | Where-Object { $_.FullName -match 'x64' -and $_.Extension -in '.appx','.msix' } | ForEach-Object { $_.FullName })
           $deps
           Add-AppxPackage -Path $bundle -DependencyPath $deps -ForceApplicationShutdown
-      - name: Check and install
+      - name: Validate both architectures
         shell: pwsh
+        timeout-minutes: 1
         run: |
           winget --version
-          winget validate --manifest winget
+          winget validate --manifest .\winget --disable-interactivity
+      - name: Enable local manifest validation on this disposable runner
+        shell: pwsh
+        timeout-minutes: 1
+        run: winget settings --enable LocalManifestFiles --disable-interactivity
+      - name: Install manifest
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          winget install --manifest .\winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements --no-upgrade
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          winget settings --enable LocalManifestFiles
-          winget install --manifest winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.pengstem.baidunetgo' | Select-Object DisplayName, DisplayVersion, InstallLocation
+      - name: Verify NSIS separately if the local catalog is unavailable
+        if: failure()
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          curl.exe -fsSL "https://github.com/pengstem/NetdiskGo/releases/download/v0.18.0/netdiskgo-setup-0.18.0-amd64.exe" -o "$env:RUNNER_TEMP\netdiskgo.exe"
+          if ((Get-FileHash "$env:RUNNER_TEMP\netdiskgo.exe").Hash -ne "0ADAEE1C36230EBD2504A55E9F0A14258D1F269271DC56C0839BEF551F87E035") { throw "Installer checksum mismatch" }
+          $proc = Start-Process "$env:RUNNER_TEMP\netdiskgo.exe" -ArgumentList "/S" -PassThru -Wait
+          if ($proc.ExitCode) { exit $proc.ExitCode }
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.pengstem.baidunetgo' | Select-Object DisplayName, DisplayVersion, InstallLocation
