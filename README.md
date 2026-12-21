@@ -26,17 +26,51 @@
 
 ## 安装与更新
 
-打开[最新版下载页](https://github.com/pengstem/NetdiskGo/releases/latest)，在 **Assets** 中选择安装包。Intel 和 AMD 的 64 位电脑选 `amd64`，64 位 ARM 电脑选 `arm64`。
+[下载安装包](https://github.com/pengstem/NetdiskGo/releases/latest) · Intel / AMD 选 `amd64`，ARM 选 `arm64`。
 
-| 系统 | 安装方式 |
-| --- | --- |
-| macOS | 打开通用版 `.dmg`，将 NetdiskGo 拖入「应用程序」。也可以用 [Homebrew](https://github.com/pengstem/homebrew-tap) 安装，运行 `brew install --cask pengstem/tap/netdiskgo`。应用使用自签名证书，未经 Apple 公证。 |
-| Windows | 运行 `netdiskgo-setup-*.exe`，或完整解压 `NetdiskGo-*-windows-*.zip` 后运行。 |
-| Debian / Ubuntu | 下载 `.deb`，在下载目录运行 `sudo apt install ./文件名.deb`，将文件名替换为实际包名。 |
-| Arch Linux | 通过 AUR 安装 [netdiskgo-bin](https://aur.archlinux.org/packages/netdiskgo-bin)。运行 `yay -S netdiskgo-bin` 安装，之后用 `yay -Syu` 升级，也可用 `paru`。 |
-| 其他 Linux 发行版 | 安装 GTK 4，解压 `*-linux-*.tar.gz` 后运行其中的程序。 |
+### macOS
 
-正式版启动时会自动检查更新，也可以打开「设置 → 关于 → 检查更新」。应用内更新需要安装目录可写。通过包管理器安装的版本请用包管理器升级。
+也可将通用版 `.dmg` 中的 NetdiskGo 拖入「应用程序」。应用使用自签名证书，未经 Apple 公证。
+
+```sh
+brew install --cask pengstem/tap/netdiskgo
+```
+
+### Windows
+
+下载 `.exe` 后，在下载目录打开 PowerShell。便携版请完整解压 `.zip` 后运行。
+
+```powershell
+Start-Process (Get-Item .\netdiskgo-setup-*.exe).FullName
+```
+
+### Debian / Ubuntu
+
+下载 `.deb` 后，在下载目录运行。
+
+```sh
+sudo apt install ./netdiskgo_*_$(dpkg --print-architecture).deb
+```
+
+### Arch Linux
+
+从 [AUR](https://aur.archlinux.org/packages/netdiskgo-bin) 安装，也可将 `yay` 换成 `paru`。
+
+```sh
+yay -S netdiskgo-bin
+```
+
+### 其他 Linux 发行版
+
+先安装 GTK 4，下载 `.tar.gz` 后在下载目录运行。
+
+```sh
+mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./NetdiskGo/netdiskgo
+```
+
+### 更新
+
+通过包管理器安装的版本用原包管理器升级。其他版本启动时自动检查更新，也可在「设置 → 关于 → 检查更新」手动检查。应用内更新需要安装目录可写。
 
 ## 开始使用
 

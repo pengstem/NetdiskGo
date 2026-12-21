@@ -26,17 +26,51 @@
 
 ## Installation and updates
 
-Open the [latest release](https://github.com/pengstem/NetdiskGo/releases/latest) and expand **Assets**. Choose `amd64` for 64-bit Intel or AMD processors and `arm64` for 64-bit ARM processors.
+[Download packages](https://github.com/pengstem/NetdiskGo/releases/latest) · Choose `amd64` for Intel / AMD or `arm64` for ARM.
 
-| System | Installation |
-| --- | --- |
-| macOS | Open the universal `.dmg` and drag NetdiskGo to Applications. Or use the [Homebrew tap](https://github.com/pengstem/homebrew-tap) with `brew install --cask pengstem/tap/netdiskgo`. The app is self-signed and has not been notarized by Apple. |
-| Windows | Run `netdiskgo-setup-*.exe` or extract the entire `NetdiskGo-*-windows-*.zip` archive and launch the app. |
-| Debian / Ubuntu | Download the `.deb` and run `sudo apt install ./filename.deb` from the download directory, replacing `filename.deb` with the actual filename. |
-| Arch Linux | Install [netdiskgo-bin](https://aur.archlinux.org/packages/netdiskgo-bin) from the AUR with `yay -S netdiskgo-bin`. Update with `yay -Syu`. You can also use `paru`. |
-| Other Linux distributions | Install GTK 4, extract `*-linux-*.tar.gz` and run the executable inside. |
+### macOS
 
-Release builds check for updates on startup. To check manually, open **设置 → 关于 → 检查更新**. In-app updates require a writable installation directory. If you installed through a package manager, use it for updates.
+Alternatively, drag NetdiskGo from the universal `.dmg` into Applications. The app is self-signed and has not been notarized by Apple.
+
+```sh
+brew install --cask pengstem/tap/netdiskgo
+```
+
+### Windows
+
+Download the `.exe` and open PowerShell in its folder. For the portable version, extract the entire `.zip` before launching.
+
+```powershell
+Start-Process (Get-Item .\netdiskgo-setup-*.exe).FullName
+```
+
+### Debian / Ubuntu
+
+Download the `.deb` and run this in its folder.
+
+```sh
+sudo apt install ./netdiskgo_*_$(dpkg --print-architecture).deb
+```
+
+### Arch Linux
+
+Install from the [AUR](https://aur.archlinux.org/packages/netdiskgo-bin) with `yay` or `paru`.
+
+```sh
+yay -S netdiskgo-bin
+```
+
+### Other Linux distributions
+
+Install GTK 4, download the `.tar.gz` and run this in its folder.
+
+```sh
+mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./NetdiskGo/netdiskgo
+```
+
+### Updates
+
+Use your package manager for updates if you installed through one. Other builds check on startup or via **设置 → 关于 → 检查更新**. In-app updates require a writable installation directory.
 
 ## Getting started
 
