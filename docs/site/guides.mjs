@@ -96,3 +96,20 @@ en.faq[3] = ['How do Baidu Netdisk and Quark Drive compare?', 'Both support mult
   ['Video','Streams the original','Prefers MP4 or HLS transcodes, then tries the original'],
   ['Copy folders','To Quark Drive','To Baidu Netdisk']
 ]]
+
+zh.linux.splice(3,0,['哪种 Linux 客户端适合我？','日常整理文件时，先看你需要的操作和运行环境。两边的文件要互传时，给每个网盘各登录一个账号。',[
+  ['需求','选择','要准备什么'],
+  ['同时浏览百度和夸克','NetdiskGo','GTK 4 桌面和手机扫码'],
+  ['终端处理百度网盘文件','BaiduPCS-Go','命令行登录'],
+  ['偶尔打开分享链接','对应网盘的网页','浏览器及链接所需的提取码']
+]])
+en.linux.splice(3,0,['Which Linux client should I use?', 'Start with the task and the environment. To copy across services, sign in to one account on each drive.',[
+  ['Task','Option','Requirements'],
+  ['Browse both services','NetdiskGo','GTK 4 desktop and mobile sign-in'],
+  ['Manage Baidu files in a terminal','BaiduPCS-Go','CLI sign-in'],
+  ['Open the occasional share','Provider website','Browser and any required access code']
+]])
+zh.streaming[1]='如何用 mpv 或 VLC 播放百度和夸克网盘视频？'
+en.streaming[1]='Stream Baidu Netdisk and Quark Drive videos in mpv or VLC'
+zh.streaming.splice(4,0,['找不到播放器怎么办？','在「设置 → 预览 → 外部播放器」选择 mpv 或 VLC。在下一行点「选择…」指定可执行文件。Linux 可以先运行 <code>command -v mpv</code> 或 <code>command -v vlc</code> 查找路径。两种播放器的路径分别保存，点「自动查找」可恢复自动检测。'])
+en.streaming.splice(4,0,['What if the player is missing?', 'Select mpv or VLC under 设置 → 预览 → 外部播放器. Click 选择… on the next row to locate the executable. On Linux run <code>command -v mpv</code> or <code>command -v vlc</code> to find it. Each player keeps its own path. Click 自动查找 to restore automatic detection.'])

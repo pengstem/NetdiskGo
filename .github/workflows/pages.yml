@@ -36,12 +36,30 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Prepare WebP encoder and verify change tracking
+        run: |
+          if ! command -v convert && ! command -v magick; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends imagemagick
+          fi
+          node --test docs/site/discovery.test.mjs
+      - name: Read the previously published page hashes
+        run: |
+          state="$RUNNER_TEMP/previous.json"
+          code=$(curl -sS --retry 3 --max-time 25 -o "$state" -w '%{http_code}' \
+            "https://pengstem.github.io/NetdiskGo/page-state.json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+          case "$code" in
+            200) ;;
+            404) echo '{}' > "$state" ;;
+            *) echo "Unexpected HTTP status $code for page-state.json" >&2; exit 1 ;;
+          esac
       - name: Generate static pages from the latest public release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
-          node docs/site/build.mjs "$RUNNER_TEMP/release.json" _site
+          node docs/site/build.mjs "$RUNNER_TEMP/release.json" _site "$RUNNER_TEMP/previous.json"
+          node docs/site/check.mjs _site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
@@ -49,4 +67,4 @@ jobs:
         uses: actions/deploy-pages@v5
       - name: Notify IndexNow
         continue-on-error: true
-        run: node docs/site/notify.mjs _site
+        run: node docs/site/notify.mjs _site "$RUNNER_TEMP/previous.json"

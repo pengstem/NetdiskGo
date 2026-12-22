@@ -16,9 +16,9 @@
 
 | 功能 | 在 NetdiskGo 里可以做什么 |
 | --- | --- |
-| 跨网盘互传 | 在百度网盘和夸克网盘之间双向复制文件或整个文件夹，无需在本地保存临时文件。 |
-| 多账号管理 | 从头像菜单切换账号，每个账号单独保存传输队列。 |
-| 在线播放 | 用 mpv、VLC、IINA 或 PotPlayer 播放网盘视频，无需先下载完整文件。 |
+| [跨网盘互传](https://pengstem.github.io/NetdiskGo/transfer/) | 在百度网盘和夸克网盘之间双向复制文件或整个文件夹，无需在本地保存临时文件。 |
+| [多账号管理](https://pengstem.github.io/NetdiskGo/accounts/) | 从头像菜单切换账号，每个账号单独保存传输队列。 |
+| [在线播放](https://pengstem.github.io/NetdiskGo/streaming/) | 用 mpv、VLC、IINA 或 PotPlayer 播放网盘视频，无需先下载完整文件。 |
 | 在线预览 | 查看图片、PDF、Markdown 和代码，试听音频，移动鼠标预览视频画面。 |
 | 文件传输 | 多线程下载、断点续传、分片上传，支持拖入整个文件夹。夸克还支持秒传。 |
 | 分享与转存 | 创建和管理分享链接，自动识别剪贴板里的链接和提取码，按需转存。 |
@@ -27,6 +27,8 @@
 ## 安装与更新
 
 [下载安装包](https://github.com/pengstem/NetdiskGo/releases/latest) · Intel / AMD 选 `amd64`，ARM 选 `arm64`。
+
+分平台安装指南 · [macOS](https://pengstem.github.io/NetdiskGo/macos/) · [Windows](https://pengstem.github.io/NetdiskGo/windows/) · [Linux](https://pengstem.github.io/NetdiskGo/linux/)
 
 ### macOS
 
@@ -84,13 +86,15 @@ mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./Netd
 
 可以。NetdiskGo 提供 Linux 原生图形界面，两个网盘都支持扫码登录、搜索、上传下载、分享转存和回收站还原。Linux 需要 GTK 4。离线下载和自动测速目前仅适用于百度网盘。
 
+[百度网盘 Linux 替代方案](https://pengstem.github.io/NetdiskGo/baidu-linux/) · [Linux 使用夸克网盘](https://pengstem.github.io/NetdiskGo/quark-linux/) · [与 BaiduPCS-Go 对比](https://pengstem.github.io/NetdiskGo/baidupcs-go/)
+
 ### 怎么在百度网盘和夸克网盘之间互传文件？
 
 1. 打开侧栏的「跨网盘分享」，按提示添加另一个网盘的账号。
 2. 确认「来源」和「保存到」的账号。如果需要反向复制，点「交换方向」。
 3. 选择文件或文件夹，点「下一步」。选好目标文件夹后，点「保存到这里」→「添加任务」。
 
-NetdiskGo 会保留源文件，目标位置遇到同名项时保留两份。文件分片通过本机内存边下边传，不生成本地临时文件。传输会占用本机的下载和上传带宽，请保持应用运行。
+NetdiskGo 会保留源文件，目标位置遇到同名项时保留两份。文件分片通过本机内存边下边传，不生成本地临时文件。传输会占用本机的下载和上传带宽，请保持应用运行。[100 GB 分批迁移指南](https://pengstem.github.io/NetdiskGo/migration/)
 
 ### 怎么切换多个网盘账号？
 

@@ -16,9 +16,9 @@
 
 | Feature | What you can do |
 | --- | --- |
-| Cross-drive transfers | Copy files and folders between Baidu Netdisk and Quark Drive in either direction without temporary files on disk. |
-| Multiple accounts | Switch accounts from the profile menu. Each account has its own transfer queue. |
-| Video streaming | Play videos in mpv, VLC, IINA or PotPlayer without downloading the whole file first. |
+| [Cross-drive transfers](https://pengstem.github.io/NetdiskGo/en/transfer/) | Copy files and folders between Baidu Netdisk and Quark Drive in either direction without temporary files on disk. |
+| [Multiple accounts](https://pengstem.github.io/NetdiskGo/en/accounts/) | Switch accounts from the profile menu. Each account has its own transfer queue. |
+| [Video streaming](https://pengstem.github.io/NetdiskGo/en/streaming/) | Play videos in mpv, VLC, IINA or PotPlayer without downloading the whole file first. |
 | Previews | Browse images, PDFs, Markdown and source code, listen to audio and skim video frames. |
 | Uploads and downloads | Drag in folders, upload files in parts and resume interrupted multithreaded downloads. Quark also supports instant uploads for matching files. |
 | Sharing | Create and manage links, detect links and access codes on the clipboard and save selected files to your drive. |
@@ -27,6 +27,8 @@
 ## Installation and updates
 
 [Download packages](https://github.com/pengstem/NetdiskGo/releases/latest) · Choose `amd64` for Intel / AMD or `arm64` for ARM.
+
+Installation guides · [macOS](https://pengstem.github.io/NetdiskGo/en/macos/) · [Windows](https://pengstem.github.io/NetdiskGo/en/windows/) · [Linux](https://pengstem.github.io/NetdiskGo/en/linux/)
 
 ### macOS
 
@@ -86,13 +88,15 @@ The interface is in Simplified Chinese. This guide includes the labels you'll se
 
 Yes. NetdiskGo runs on Linux with GTK 4. Both services support QR sign-in, search, uploads, downloads, sharing, saving shared files and restoring deleted items. Offline download tasks and automatic speed tests are currently available only for Baidu Netdisk.
 
+[Linux alternatives for Baidu](https://pengstem.github.io/NetdiskGo/en/baidu-linux/) · [Quark Drive on Linux](https://pengstem.github.io/NetdiskGo/en/quark-linux/) · [Compare BaiduPCS-Go](https://pengstem.github.io/NetdiskGo/en/baidupcs-go/)
+
 ### How do I transfer files between Baidu Netdisk and Quark Drive?
 
 1. Open **跨网盘分享** in the sidebar and add an account for the other service if prompted.
 2. Check the source (**来源**) and destination (**保存到**) accounts. Use **交换方向** to reverse the direction.
 3. Select files or folders and click **下一步**. Choose the destination folder, click **保存到这里**, then **添加任务**.
 
-NetdiskGo leaves the originals in place and keeps both copies if names conflict. It downloads and uploads chunks through your computer's memory without writing temporary files to disk. This uses both your download and upload bandwidth. Keep NetdiskGo running until the transfer finishes.
+NetdiskGo leaves the originals in place and keeps both copies if names conflict. It downloads and uploads chunks through your computer's memory without writing temporary files to disk. This uses both your download and upload bandwidth. Keep NetdiskGo running until the transfer finishes. [Plan a 100 GB migration](https://pengstem.github.io/NetdiskGo/en/migration/)
 
 ### How do I switch between accounts?
 
