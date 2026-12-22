@@ -97,6 +97,8 @@ for (const english of [false,true]) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><meta name="description" content="${desc}">
 <link rel="canonical" href="${url}">
+${url===base?`<meta name="google-site-verification" content="1r82rYYzqSRqAHJr1qJfRRYAfKliR_xGLsPjCm2cdAo">
+<meta name="msvalidate.01" content="86753ADAF560E2602F04F7999BF201EE">`:''}
 <link rel="alternate" hreflang="zh-CN" href="${base+slug}"><link rel="alternate" hreflang="en" href="${base}en/${slug}">
 <meta property="og:type" content="website"><meta property="og:url" content="${url}">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}">
