@@ -246,6 +246,9 @@ func (a *App) fileList(t *ui.Theme, p *palette, l *listing) {
 				return style.Of(style.Background(t.Accent), style.TextColor(t.AccentText))
 			case row.Selected():
 				return style.Background(t.Background.Mix(t.Text, 0.09))
+			case row.Focused():
+				// Ctrl+arrow can move the keyboard cursor off the selection.
+				return style.Background(t.Background.Mix(t.Accent, 0.16))
 			}
 			bg := t.Background
 			if row.Index()%2 == 1 {

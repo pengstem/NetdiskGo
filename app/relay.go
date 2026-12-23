@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/fakepan"
 	"github.com/pengstem/NetdiskGo/internal/quark"
@@ -30,7 +32,7 @@ type relayDisk struct {
 type relayState struct {
 	disks    []*relayDisk
 	src, dst *relayDisk
-	selected map[string]bool
+	selected *ui.Set[string]
 	ctx      context.Context
 	close    context.CancelFunc
 	demo     *fakepan.Server
@@ -46,7 +48,7 @@ type relayState struct {
 }
 
 func (a *App) newRelay() *relayState {
-	r := &relayState{selected: map[string]bool{}}
+	r := &relayState{selected: ui.NewSet[string]()}
 	r.ctx, r.close = context.WithCancel(context.Background())
 	s := a.sess
 	dir := a.lastDir
@@ -119,7 +121,7 @@ func (a *App) readRelay(r *relayState, d *relayDisk, dir string) {
 		return
 	}
 	if d == r.picking {
-		clear(r.selected)
+		r.selected.Clear()
 	}
 	d.dir, d.items, d.problem, d.loading = dir, nil, "", true
 	active := a.sess.client

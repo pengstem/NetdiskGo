@@ -71,7 +71,7 @@ func (a *App) tileGrid(l *listing, maker func(e ui.Element), tile func(f baidu.F
 		a.gridSize = [2]float32{width, b.Height}
 		n := cols.Get()
 		if g.cols > 0 && n != g.cols {
-			y := max(ui.Untrack(g.scroll.Y)-gridPadTop, 0)
+			y := max(ui.Untrack(g.scrollY)-gridPadTop, 0)
 			row := int(y / gridPitch)
 			g.scroll.ScrollTo(0, gridPadTop+float32(row*g.cols/n)*gridPitch+(y-float32(row)*gridPitch))
 		}
@@ -257,11 +257,20 @@ func (g *gridState) keys(ev ui.KeyEvent, l *listing, n int) (to int, extend, ok 
 // scrollIntoView scrolls the grid as little as shows tile i in a viewport
 // viewH high.
 func (g *gridState) scrollIntoView(i int, viewH float32) {
+	y := g.scrollY()
 	top := gridPadTop + float32(i/max(g.cols, 1))*gridPitch
 	switch {
-	case top < g.scroll.Y():
+	case top < y:
 		g.scroll.ScrollTo(0, top)
-	case top+gridPitch > g.scroll.Y()+viewH:
+	case top+gridPitch > y+viewH:
 		g.scroll.ScrollTo(0, top+gridPitch-viewH)
 	}
+}
+
+// Key repeats and column changes can get ahead of layout.
+func (g *gridState) scrollY() float32 {
+	if _, y, ok := g.scroll.Target(); ok {
+		return y
+	}
+	return g.scroll.Y()
 }

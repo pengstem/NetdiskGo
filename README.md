@@ -64,7 +64,9 @@ yay -S netdiskgo-bin
 
 ### 其他 Linux 发行版
 
-先安装 GTK 4，下载 `.tar.gz` 后在下载目录运行。
+先安装 GTK 4。系统支持 FUSE 时，可下载对应架构的 `.AppImage`，在文件属性里允许作为程序执行，双击即可启动。请放在可写目录，方便在应用内更新。
+
+也可以下载 `.tar.gz`，在下载目录运行。
 
 ```sh
 mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./NetdiskGo/netdiskgo
@@ -100,7 +102,7 @@ NetdiskGo 会保留源文件，目标位置遇到同名项时保留两份。文�
 
 ## 分享与转存
 
-在「分享」页可以查看自己创建的链接、复制提取码或取消分享。
+在「分享」页可以查看自己创建的链接、复制提取码或取消分享。macOS 和 Windows 还可以点「系统分享」，把链接和提取码一起交给其他应用。要发送文件本身，可在「传输 → 已完成」中使用「系统分享本地文件」。
 
 先切换到链接所属网盘的账号，点「转存链接」，或在文件页按 `⌘V`（Windows 和 Linux 用 `Ctrl+V`）粘贴分享文本。复制链接后切回 NetdiskGo，应用也会自动识别当前网盘的链接和提取码。
 

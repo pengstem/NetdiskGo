@@ -86,6 +86,24 @@ func TestShareFromClipboard(t *testing.T) {
 	tt.Advance(800 * time.Millisecond)
 	save(t, tt, "share-clip")
 
+	// A range and select-all inside a folder must preserve choices outside it.
+	mustClick(t, tt, "旅行清单.txt")
+	mustClick(t, tt, "分享的旅行照片")
+	waitFor(t, tt, "海边日落.mp4")
+	tt.Advance(time.Second)
+	mustClick(t, tt, "shared-1.png")
+	tt.HoldModifiers(ui.Shift)
+	mustClick(t, tt, "shared-3.png")
+	tt.HoldModifiers(0)
+	waitFor(t, tt, "保存所选 4 项")
+	tt.Key(ui.Cmd, ui.KeyA)
+	mustClick(t, tt, "取消全选")
+	waitFor(t, tt, "保存所选 1 项")
+	mustClick(t, tt, "上一级")
+	tt.Advance(time.Second)
+	mustClick(t, tt, "旅行清单.txt")
+	waitFor(t, tt, "全部保存")
+
 	// Into the folder, choose two pictures, save them.
 	mustClick(t, tt, "分享的旅行照片")
 	waitFor(t, tt, "海边日落.mp4")

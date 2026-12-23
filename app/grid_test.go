@@ -115,3 +115,12 @@ func TestGridKeys(t *testing.T) {
 		t.Errorf("Enter went to %s", p)
 	}
 }
+
+func TestGridPendingScroll(t *testing.T) {
+	g := gridState{scroll: ui.NewScrollState(), cols: 3}
+	g.scrollIntoView(30, 500)
+	g.scrollIntoView(0, 500)
+	if y := g.scrollY(); y > gridPadTop {
+		t.Fatalf("rapid End/Home left first tile offscreen at %v", y)
+	}
+}

@@ -403,3 +403,24 @@ func TestShortcuts(t *testing.T) {
 		t.Errorf("Cmd-comma went to %q", a.router.Path())
 	}
 }
+
+func TestSearchKeyboard(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	tt.Advance(time.Second)
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("img_231")
+	tt.Key(0, ui.KeyEscape)
+	if a.searchOpen || tt.Focused("搜索网盘") {
+		t.Fatal("Escape left search expanded")
+	}
+	a.search("img_231")
+	waitFor(t, tt, "找到 10 个结果")
+	tt.Advance(time.Second)
+	results := a.found.results
+	mustClick(t, tt, results[0].Name)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if a.pv == nil || a.pv.file.FsID != results[1].FsID {
+		t.Fatal("Enter did not open the next result")
+	}
+}

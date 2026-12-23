@@ -65,3 +65,18 @@ func TestSidebarButtonFeedback(t *testing.T) {
 		t.Fatal("arrow remained after reversal")
 	}
 }
+
+func TestAccountPopoverDismissesWithoutNavigation(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	tt.Advance(time.Second)
+	mustClick(t, tt, "账户")
+	waitFor(t, tt, "退出登录")
+	tt.Advance(time.Second)
+	mustClick(t, tt, "传输")
+	tt.Advance(time.Second)
+	if a.section() == "/transfers" || tt.HasText("退出登录") {
+		t.Fatal("click outside should only dismiss the account menu")
+	}
+	mustClick(t, tt, "传输")
+	waitFor(t, tt, "进行中 0")
+}

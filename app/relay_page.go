@@ -131,7 +131,7 @@ func (a *App) relayForm(t *ui.Theme, p *palette, r *relayState) {
 								return s.TextColor(t.Accent)
 							}
 							return s.TextColor(t.Text)
-						})).TooltipTruncated()
+						})).TooltipTruncated().TooltipAtPointer(s.Horizontal)
 						ui.Icon(icon("chevron-right")).Style(s.FontSize(13), s.TextColor(p.Faint))
 					})
 					b.OnClick(func() { a.pickRelay(r, source) })
@@ -164,7 +164,7 @@ func (a *App) pickRelay(r *relayState, source bool) {
 	a.readRelay(r, d, d.dir)
 	if source && r.from == d.dir {
 		for _, f := range r.files {
-			r.selected[f.Path] = true
+			r.selected.Add(f.Path)
 		}
 	}
 	kind := dlgRelay
@@ -190,11 +190,11 @@ func (a *App) relayDialog(t *ui.Theme, p *palette) {
 		}
 		ui.DynamicOn(func() loc { a.revision.Get(); return loc{d.dir, d.loading} }, func(loc) { a.relayPane(t, p, r, d, source) })
 	})
-	a.dialogButtons(t, p, submit, func() bool { a.revision.Get(); return d.loading || d.problem != "" || source && len(r.selected) == 0 }, func() {
+	a.dialogButtons(t, p, submit, func() bool { a.revision.Get(); return d.loading || d.problem != "" || source && r.selected.Len() == 0 }, func() {
 		if source {
 			var files []baidu.File
 			for _, f := range d.items {
-				if r.selected[f.Path] {
+				if r.selected.Has(f.Path) {
 					files = append(files, f)
 				}
 			}
@@ -244,59 +244,31 @@ func (a *App) relayPane(t *ui.Theme, p *palette, r *relayState, d *relayDisk, so
 		if !source {
 			items = foldersOnly(items)
 		}
-		ui.List(items, func(f baidu.File) int64 { return f.FsID }, func(f baidu.File, _ ui.ListRow) {
-			toggle := func() {
-				if r.selected[f.Path] {
-					delete(r.selected, f.Path)
-				} else {
-					r.selected[f.Path] = true
-				}
-
-				a.refresh()
-			}
-			row := ui.ButtonBase().Key(f.Path).Label(label+" "+f.Name).Style(s.Height(32), s.Align(s.Center), s.Gap(8), s.Padding(0, 8), s.Radius(7), s.Hover(s.Background(p.Hover))).Disabled(func() bool { return !source && !f.IsDir })
-			if source {
-				row.Style(s.Dynamic(func() s.Attr {
-					a.revision.Get()
-					if r.selected[f.Path] {
-						return s.Of(s.Background(t.Accent.Alpha(.10)), s.Hover(s.Background(t.Accent.Alpha(.14))))
-					}
-					return s.Of()
-				}))
-			}
-			row.Children(func() {
+		list := ui.List(items, func(f baidu.File) string { return f.Path }, func(f baidu.File, row ui.ListRow) {
+			ui.Row().Style(s.Height(32), s.Align(s.Center), s.Padding(0, 8), s.Gap(8), s.Radius(7), s.Hover(s.Background(p.Hover))).Children(func() {
 				if source {
-					ui.ButtonBase().Label("选择「"+f.Name+"」").Style(s.Width(20), s.Height(24), s.Justify(s.Center), s.Align(s.Center)).OnClick(toggle).Children(func() {
-						ui.DynamicOn(func() bool { a.revision.Get(); return r.selected[f.Path] }, func(checked bool) {
-							if checked {
-								ui.Box().Style(s.Width(16), s.Height(16), s.Radius(8), s.Background(t.Accent), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Icon(icon("check")).Style(s.FontSize(12), s.TextColor(t.AccentText)) })
-							} else {
-								ui.Box().Style(s.Width(16), s.Height(16), s.Radius(8), s.BorderWidth(1.25), s.BorderColor(p.Faint.Alpha(.65)))
-							}
-						})
-					})
+					selectionMark(t, p, f.Name, row)
 				}
-				look := kindOf(&f).look(p)
-				if f.IsDir {
-					folderGlyph(p, 23)
-				} else {
-					ui.Icon(icon(look.icon)).Style(s.FontSize(18), s.TextColor(look.color), s.Width(23))
-				}
-				wholeOnHover(ui.Text(f.Name).Style(s.SingleLine(true), s.Shrink(1), s.Grow(1)), f.Name)
-				if f.IsDir {
-					ui.Icon(icon("chevron-right")).Style(s.FontSize(13), s.TextColor(p.Faint))
-				} else {
-					figure(humanSize(f.Size)).Style(s.FontSize(11), s.TextColor(t.TextMuted))
-				}
+				entry := folderEntry(f, func() { a.readRelay(r, d, f.Path) })
+				entry.Label(label+" "+f.Name).Style(s.Height(32), s.Gap(8)).Children(func() {
+					if f.IsDir {
+						folderGlyph(p, 23)
+					} else {
+						look := kindOf(&f).look(p)
+						ui.Icon(icon(look.icon)).Style(s.FontSize(18), s.TextColor(look.color), s.Width(23))
+					}
+					wholeOnHover(ui.Text(f.Name).Style(s.SingleLine(true), s.Shrink(1), s.Grow(1)), f.Name)
+					if f.IsDir {
+						ui.Icon(icon("chevron-right")).Style(s.FontSize(13), s.TextColor(p.Faint))
+					} else {
+						figure(humanSize(f.Size)).Style(s.FontSize(11), s.TextColor(t.TextMuted))
+					}
+				})
 			})
-			row.OnClick(func() {
-				if f.IsDir {
-
-					a.readRelay(r, d, f.Path)
-				} else if source {
-					toggle()
-				}
-			})
-		}).RowHeight(32).Style(s.Grow(1), s.Padding(6, 10))
+		}).RowHeight(32).RowLabel(func(f baidu.File) string { return f.Name })
+		if source {
+			list.SelectMany(r.selected).Toggles().SelectionColor(t.Accent.Alpha(.10))
+		}
+		list.Style(s.Grow(1), s.Padding(6, 10))
 	}
 }

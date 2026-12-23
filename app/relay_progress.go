@@ -78,7 +78,7 @@ func (a *App) relayRow(t *ui.Theme, p *palette, r *relayState, task *relayTask, 
 					return r.progress.name
 				}
 				return name
-			}).Style(s.Grow(1), s.Shrink(1), s.SingleLine(true), s.FontWeight(500)).TooltipTruncated()
+			}).Style(s.Grow(1), s.Shrink(1), s.SingleLine(true), s.FontWeight(500)).TooltipTruncated().TooltipAtPointer(s.Horizontal)
 			color := t.TextMuted
 			if task.failed {
 				color = t.Danger
@@ -103,7 +103,7 @@ func (a *App) relayRow(t *ui.Theme, p *palette, r *relayState, task *relayTask, 
 					text += " · 剩余 " + humanDuration(max(time.Second, time.Duration(float64(v.size-v.sent)/v.up)*time.Second))
 				}
 				return text
-			}).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(color), s.SingleLine(true), s.MaxWidth(s.Percent(55))).TooltipTruncated()
+			}).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(color), s.SingleLine(true), s.MaxWidth(s.Percent(55))).TooltipTruncated().TooltipAtPointer(s.Horizontal)
 			if cancel != nil {
 				label := "移出队列"
 				if running {

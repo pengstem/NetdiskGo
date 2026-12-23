@@ -270,7 +270,7 @@ func (a *App) cookiePanel(t *ui.Theme, p *palette) {
 	}
 	ui.Text(hint).Style(s.TextColor(t.TextMuted))
 	cookie := ui.NewSignal(l.cookie)
-	in := ui.TextArea(cookie).OnChange(func() { l.cookie = cookie.Peek() }).Placeholder(placeholder).Lines(4, 6).Style(s.Font("monospace"), s.FontSize(12)).Label("Cookie")
+	in := ui.TextArea(cookie).InputMethod(false).OnChange(func() { l.cookie = cookie.Peek() }).Placeholder(placeholder).Lines(4, 6).Style(s.Font("monospace"), s.FontSize(12)).Label("Cookie")
 	if l.err != "" {
 		in.Error(l.err)
 		ui.Text(l.err).Style(s.TextColor(t.Danger)).Style(rowEnter)

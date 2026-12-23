@@ -797,7 +797,9 @@ func mdView(src string) *markdown.ViewElement {
 	opts.EnableFrontmatter()
 	opts.Theme = markdown.DefaultTheme(ui.Untrack(c.Theme))
 	opts.WrapCode = true
-	opts.OnLink = func(url string) { c.OpenURL(url) }
+	// Let Markdown resolve document anchors and filter external URLs.
+	opts.Theme.LinkUnderline = true
+	opts.Theme.InlineCodePadding = 0.18
 	return markdown.View(src, opts)
 }
 
@@ -883,7 +885,12 @@ func (pv *previewState) zoomPDF(f, x, y float32) {
 	}
 	now := pv.pdfLayout()
 	s := pv.pdfScroll
-	cx, cy := s.X()+x, s.Y()+y
+	// Several pinch or wheel events can arrive before the next layout.
+	sx, sy, pending := s.Target()
+	if !pending {
+		sx, sy = s.X(), s.Y()
+	}
+	cx, cy := sx+x, sy+y
 	i := was.pageAt(cy)
 	fx, fy := (cx-was.left())/was.w, (cy-was.tops[i])/was.heights[i]
 	s.ScrollTo(clamp(now.left()+fx*now.w-x, 0, max(0, now.contentW-pv.view.W)), clamp(now.tops[i]+fy*now.heights[i]-y, 0, max(0, now.contentH-pv.view.H)))

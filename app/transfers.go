@@ -487,7 +487,9 @@ func (a *App) transferRow(t *ui.Theme, p *palette, current *ui.Signal[transfer.T
 				ui.Text(arrow).Style(style.FontSize(12), style.FontWeight(700), style.TextColor(color))
 				ui.Spacer()
 				detail := ui.Text(func() string { return transferDetail(current.Get()) }).Style(style.FontFeatures("tnum"), style.FontSize(12), style.TextColor(t.TextMuted), style.Shrink(1))
-				if task.State == transfer.Failed {
+				if task.State == transfer.Done {
+					detail.Style(style.MaxWidth(style.Percent(50)), style.SingleLine(true)).TooltipTruncated().TooltipAtPointer(style.Horizontal)
+				} else if task.State == transfer.Failed {
 					detail.Style(style.TextColor(t.Danger))
 				} else if task.State == transfer.Queued && task.Retries > 0 {
 					detail.Style(style.TextColor(t.Warning))
@@ -593,6 +595,12 @@ func (a *App) transferActions(t *ui.Theme, p *palette, task transfer.Task) {
 			iconButton(t, p, "folder-open", "在文件夹中显示").OnClick(func() {
 				mygo.Shell.ShowItemInFolder(task.Local)
 			})
+			if a.shareSheet != nil && task.Local != "" {
+				b := iconButton(t, p, "share-2", "系统分享本地文件")
+				b.OnClick(func() {
+					a.showShareSheet(b.Bounds(), mygo.ShareOptions{Title: task.Name, Files: []string{task.Local}})
+				})
+			}
 		} else {
 			iconButton(t, p, "folder-open", "在网盘中显示").OnClick(func() { a.router.Push(filesRoute(path.Dir(task.Remote))) })
 		}

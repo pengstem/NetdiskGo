@@ -64,7 +64,9 @@ yay -S netdiskgo-bin
 
 ### Other Linux distributions
 
-Install GTK 4, download the `.tar.gz` and run this in its folder.
+Install GTK 4. On systems with FUSE, download the `.AppImage` for your architecture, allow execution in its file properties and double-click to start. Keep it in a writable folder for in-app updates.
+
+You can also download the `.tar.gz` and run this in its folder.
 
 ```sh
 mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./NetdiskGo/netdiskgo
@@ -104,7 +106,7 @@ NetdiskGo leaves the originals in place and keeps both copies if names conflict.
 
 Switch to an account on the service that issued the link. Open **分享 → 转存链接** or paste the share text in the file browser with `Ctrl+V` (`⌘V` on macOS). NetdiskGo also detects links and access codes when you return to the app. Choose a destination and confirm with **全部保存** for all files or **保存所选** for selected items.
 
-Under **分享**, you can also copy access codes or revoke your own links.
+Under **分享**, you can also copy access codes or revoke your own links. On macOS and Windows, use **系统分享** to send a link and its access code together through another app. To send the downloaded file itself, use **系统分享本地文件** under **传输 → 已完成**.
 
 ## File previews and video playback
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
@@ -57,6 +58,8 @@ func (*outgoingDisk) CancelShares(_ context.Context, ids []int64) error {
 func TestQuarkOutgoingShare(t *testing.T) {
 	a := New()
 	a.fake = true
+	requests := make(chan mygo.ShareOptions, 2)
+	a.shareSheet = func(o mygo.ShareOptions) error { requests <- o; return nil }
 	c := &outgoingDisk{readDisk: readDisk{quark.Open(baidu.Credentials{})}}
 	a.signedIn(c, &baidu.User{UK: -42, Name: "小明"}, false)
 	defer a.onSignedOut()
@@ -75,8 +78,19 @@ func TestQuarkOutgoingShare(t *testing.T) {
 	waitFor(t, tt, "分享链接已创建")
 	tt.Advance(400 * time.Millisecond)
 	save(t, tt, "quark-share-created")
-	click("复制链接和提取码")
 	want := shareText(outgoingLink, a.shareForm.pwd)
+	checkPicker := func(label string) {
+		t.Helper()
+		tt.SetClipboard("原有内容")
+		click(label)
+		waitUntil(t, tt, label, func() bool { return len(requests) != 0 })
+		opts := <-requests
+		if opts.Text != want || opts.Width <= 0 || opts.Height <= 0 || len(opts.Files) != 0 || tt.Clipboard() != "原有内容" {
+			t.Fatalf("unexpected share request %+v or clipboard change", opts)
+		}
+	}
+	checkPicker("系统分享")
+	click("复制链接和提取码")
 	if tt.Clipboard() != want {
 		t.Fatal("creation did not copy the link and code")
 	}
@@ -90,6 +104,7 @@ func TestQuarkOutgoingShare(t *testing.T) {
 	waitFor(t, tt, "19 次浏览")
 	tt.Advance(400 * time.Millisecond)
 	save(t, tt, "quark-share-history")
+	checkPicker("系统分享链接和提取码")
 	tt.SetClipboard("")
 	click("复制链接和提取码")
 	settle(tt)

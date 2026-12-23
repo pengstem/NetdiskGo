@@ -86,7 +86,7 @@ func pillOf(t *ui.Theme, p *palette, ic, label string, primary, folded bool) ui.
 
 // wholeOnHover shows the full text when the layout cut it with an ellipsis.
 func wholeOnHover(el ui.Element, s string) ui.Element {
-	return el.TooltipTruncated()
+	return el.TooltipTruncated().TooltipAtPointer(style.Horizontal)
 }
 func buttonColors(bg, hover, pressed style.Color) style.Attr {
 	return style.Of(style.Background(bg), style.Hover(style.Background(hover)), style.Pressed(style.Background(pressed)), style.Disabled(style.Opacity(.42)), ui.Animate(&ui.Transition{Colors: true, Animation: motionHover}))

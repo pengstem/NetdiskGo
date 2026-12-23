@@ -36,6 +36,10 @@ const systems = {
   linux: [['x64 DEB','netdiskgo_@_amd64.deb'],['ARM64 DEB','netdiskgo_@_arm64.deb'],
           ['x64 tar.gz','netdiskgo-@-linux-amd64.tar.gz','amd64'],['ARM64 tar.gz','netdiskgo-@-linux-arm64.tar.gz','arm64']]
 }
+// A push can rebuild the site while the previous release is still current.
+if (release.assets.some(a=>a.name.endsWith('.AppImage'))) {
+  systems.linux.push(['x64 AppImage','netdiskgo-@-linux-x86_64.AppImage'],['ARM64 AppImage','netdiskgo-@-linux-arm64.AppImage'])
+}
 const icons = {
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
   star:'M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.1-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z',

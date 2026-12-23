@@ -1,11 +1,13 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
@@ -14,6 +16,8 @@ func TestDownloadAndUploadPage(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	dir := t.TempDir()
 	a.settings.DownloadDir = dir
+	requests := make(chan mygo.ShareOptions, 1)
+	a.shareSheet = func(o mygo.ShareOptions) error { requests <- o; return os.ErrNotExist }
 	a.router.Push(filesRoute("/文档"))
 	waitFor(t, tt, "读我.txt")
 	a.download(a.listings["/文档"].files)
@@ -54,6 +58,15 @@ func TestDownloadAndUploadPage(t *testing.T) {
 	mustClick(t, tt, "已完成 5")
 	tt.Advance(time.Second)
 	save(t, tt, "transfers")
+	tt.Resize(780, 540)
+	tt.Advance(time.Second)
+	save(t, tt, "transfers-small")
+	mustClick(t, tt, "系统分享本地文件")
+	waitFor(t, tt, "无法分享，请确认下载的文件仍在原位置")
+	opts := <-requests
+	if len(opts.Files) != 1 || opts.Files[0] != filepath.Join(dir, opts.Title) || opts.Text != "" || opts.URL != "" {
+		t.Fatalf("expected only a downloaded file: %+v", opts)
+	}
 }
 
 // TestDropUploads drops a file from Finder on a folder's page, which

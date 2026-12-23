@@ -7,6 +7,9 @@
     "github": "pengstem/NetdiskGo",
     "publicKey": "O4gVpOyLAPskTkDUU3HZyPIs7lc3X+sqTW/y06Cg3sM="
   },
+  "linux": {
+    "formats": ["deb", "rpm", "pkgbuild", "appimage"]
+  },
   "macos": {
     "entitlements": "entitlements.plist"
   }

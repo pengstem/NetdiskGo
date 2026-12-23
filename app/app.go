@@ -5,6 +5,7 @@ package app
 
 import (
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,9 +25,10 @@ type App struct {
 	folded          *ui.Signal[bool]
 	CheckForUpdates func() // nil when running without the updater plugin
 
-	win      *mygo.Window
-	router   *ui.Router
-	revision *ui.Signal[uint64]
+	win        *mygo.Window
+	shareSheet func(mygo.ShareOptions) error
+	router     *ui.Router
+	revision   *ui.Signal[uint64]
 
 	store *auth.Store
 	// saveMu guards saving, the client whose session is kept, and saved,
@@ -117,6 +119,9 @@ func New() *App {
 // Attach gives the app the window that shows it.
 func (a *App) Attach(win *mygo.Window) {
 	a.win = win
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		a.shareSheet = win.Share
+	}
 	a.store = OpenStore()
 	a.settings = loadSettings()
 	a.useSettings()

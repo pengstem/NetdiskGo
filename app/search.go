@@ -150,7 +150,8 @@ func (a *App) searchResults(t *ui.Theme, p *palette, q, from, in string) {
 						}
 					})
 				})
-				list.OnActivate(a.open).Style(style.Grow(1), style.Padding(4, 10, 20, 10))
+				list.Select(ui.NewSignal(int64(0))).SelectionColor(t.Accent.Alpha(.14)).
+					RowLabel(func(f baidu.File) string { return f.Name }).OnActivate(a.open).Style(style.Grow(1), style.Padding(4, 10, 20, 10))
 			}
 		})
 	})
@@ -222,7 +223,10 @@ func (a *App) searchField(t *ui.Theme, p *palette) {
 	})
 	ui.Effect(func() { a.query = value.Get(); a.searchOpen = open.Get() })
 	in.OnSubmit(func() { a.search(value.Peek()) })
-	in.OnShortcut(0, ui.KeyEscape, func() { value.Set("") })
+	in.OnShortcut(0, ui.KeyEscape, func() {
+		value.Set("")
+		ui.Current().Blur()
+	})
 	in.Style(style.MinWidth(0), style.Height(28), style.Radius(14), style.Padding(4, 0, 4, 26), style.PaddingEnd(func() float32 {
 		if fold() {
 			return 0

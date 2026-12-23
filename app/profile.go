@@ -85,7 +85,7 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 				open.Set(false)
 				a.signOut()
 			})
-		})
+		}, ui.Placement{SwallowOutside: true})
 		gear := iconButton(t, p, "settings", "设置")
 		gear.Style(style.Dynamic(func() style.Attr {
 			if a.section() == "/settings" {

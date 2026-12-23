@@ -37,7 +37,7 @@ func TestRelayPage(t *testing.T) {
 	mustClick(t, tt, "分享自 README.md")
 	tt.Advance(time.Second)
 	save(t, tt, "relay")
-	if len(r.selected) != 2 {
+	if r.selected.Len() != 2 {
 		t.Fatalf("selection: %v", r.selected)
 	}
 	next()

@@ -30,14 +30,15 @@ type linkState struct {
 	dir     string // the share's folder showing, "" for its top
 	back    bool   // the folder showing was gone up to
 	dirs    map[string]*sharedFolder
-	chosen  *ui.Set[int64]
 	dest    picker
 	moving  bool // the destination's folders show
 }
 
+// Each list owns its selection. Shift and Cmd+A only change the current folder.
 type sharedFolder struct {
-	files []baidu.File
-	err   string
+	chosen *ui.Set[int64]
+	files  []baidu.File
+	err    string
 }
 
 const (
@@ -116,7 +117,7 @@ func (a *App) openShare(link, pwd string) {
 		return
 	}
 	l.key, l.opening, l.err, l.shared, l.avatar = key, true, nil, nil, nil
-	l.dir, l.dirs, l.chosen = "", map[string]*sharedFolder{}, ui.NewSet[int64]()
+	l.dir, l.dirs = "", map[string]*sharedFolder{}
 	c := a.sess.client
 	go func() {
 		s, openErr := c.OpenShare(context.Background(), link, pwd)
@@ -126,7 +127,7 @@ func (a *App) openShare(link, pwd string) {
 			}
 			l.opening, l.shared, l.err = false, s, openErr
 			if s != nil {
-				l.dirs[""] = &sharedFolder{files: s.Files}
+				l.dirs[""] = &sharedFolder{chosen: ui.NewSet[int64](), files: s.Files}
 			}
 		})
 		if s == nil || s.Avatar == "" {
@@ -168,7 +169,7 @@ func (a *App) loadSharedDir(dir string) {
 	c := a.sess.client
 	go func() {
 		files, err := s.ReadDir(context.Background(), dir)
-		f := &sharedFolder{files: files}
+		f := &sharedFolder{chosen: ui.NewSet[int64](), files: files}
 		if err != nil {
 			f.err = err.Error()
 		}
@@ -216,7 +217,16 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 				return !l.moving || c.Size().Get().Height >= 740
 			}, func() { a.sharedBrowser(t, p) })
 			a.destRow(t, p)
-			ui.DynamicOn(l.chosen.Len, func(n int) {
+			ui.DynamicOn(func() int {
+				a.revision.Get()
+				n := 0
+				for _, folder := range l.dirs {
+					if folder != nil {
+						n += folder.chosen.Len()
+					}
+				}
+				return n
+			}, func(n int) {
 				label := "全部保存"
 				if n > 0 {
 					label = "保存所选 " + itoa(n) + " 项"
@@ -423,14 +433,8 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 				}
 			})
 			if len(files) > 0 {
-				ui.DynamicOn(func() bool {
-					for _, f := range files {
-						if !l.chosen.Has(f.FsID) {
-							return false
-						}
-					}
-					return true
-				}, func(all bool) {
+				chosen := state.folder.chosen
+				ui.DynamicOn(func() bool { return chosen.Len() == len(files) }, func(all bool) {
 					label := "全选"
 					if all {
 						label = "取消全选"
@@ -438,9 +442,15 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 					b := ui.ButtonBase().Label(label).Style(style.PaddingX(6), style.Height(24), style.Radius(6), style.TextColor(t.Accent), style.Hover(style.Background(t.Accent.Alpha(0.1))))
 					b.Children(func() { ui.Text(label).Style(style.FontSize(t.Rem(0.88)), style.FontWeight(500)) })
 					b.OnClick(func() {
-						for _, f := range files {
-							l.chosen.Set(f.FsID, !all)
+						if all {
+							chosen.Clear()
+							return
 						}
+						ids := make([]int64, len(files))
+						for i, f := range files {
+							ids[i] = f.FsID
+						}
+						chosen.Replace(ids...)
 					})
 				})
 			}
@@ -462,8 +472,10 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 				})
 			default:
 				ui.List(files, func(f baidu.File) int64 { return f.FsID }, func(f baidu.File, row ui.ListRow) {
-					a.sharedRow(t, p, f, row.Index())
-				}).RowHeight(shareRowHeight).Style(style.Height(min(shareListMax, float32(len(files)*shareRowHeight+8))), style.Padding(4))
+					a.sharedRow(t, p, f, row)
+				}).RowHeight(shareRowHeight).SelectMany(state.folder.chosen).Toggles().
+					SelectionColor(t.Accent.Alpha(.10)).RowLabel(func(f baidu.File) string { return f.Name }).
+					Style(style.Height(min(shareListMax, float32(len(files)*shareRowHeight+8))), style.Padding(4))
 			}
 		})
 	})
@@ -471,44 +483,61 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 
 // sharedRow is an entry of the share: a folder opens as it is clicked, a
 // file is chosen; the mark at its start chooses either.
-func (a *App) sharedRow(t *ui.Theme, p *palette, f baidu.File, i int) {
-	l := &a.link
-	chosen := l.chosen
-	row := ui.ButtonBase().Key(f.FsID).Label(f.Name).Style(style.Height(shareRowHeight), style.Padding(0, 8, 0, 8), style.Gap(10), style.Align(style.Center), style.Radius(7))
+func (a *App) sharedRow(t *ui.Theme, p *palette, f baidu.File, item ui.ListRow) {
+	row := ui.Row().Style(style.Height(shareRowHeight), style.Padding(0, 8), style.Gap(10), style.Align(style.Center), style.Radius(7))
+	i := ui.Untrack(item.Index)
 	in := ui.Keyframes([]ui.Keyframe{{At: 0, Value: 0}, {At: entranceFor, Value: 1, Ease: easeStandard}}, ui.KeyframeOptions{Delay: time.Duration(min(i, 12)) * 18 * time.Millisecond})
 	row.Style(style.Hover(style.Background(p.Hover)), ui.LiveOpacity(in), ui.LivePose(func() style.Transform { return style.Transform{Y: (1 - in.Get()) * 8} }))
 	row.Children(func() {
-		mark := ui.ButtonBase().Label("选择「"+f.Name+"」").Style(style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
-		mark.Style(style.Dynamic(func() style.Attr {
-			if chosen.Has(f.FsID) {
-				return style.Background(t.Accent)
-			}
-			return style.Of(style.BorderWidth(1.5), style.BorderColor(p.Faint), style.Hover(style.BorderColor(t.Accent)))
-		}))
-		mark.Children(func() {
-			ui.Show(func() bool { return chosen.Has(f.FsID) }, func() { ui.Icon(icon("check")).Style(style.FontSize(12), style.TextColor(t.AccentText)) })
-		})
-		mark.OnClick(func() { chosen.Toggle(f.FsID) })
-		a.fileIcon(t, p, &f, 26)
-		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
-			wholeOnHover(ui.Text(f.Name).Style(style.SingleLine(true)), f.Name)
-			detail := humanSize(f.Size)
-			if f.IsDir {
-				detail = "文件夹"
-			}
-			figure(detail).Style(style.FontSize(11), style.TextColor(t.TextMuted))
-		})
-		if f.IsDir {
-			ui.Icon(icon("chevron-right")).Style(style.FontSize(13), style.TextColor(p.Faint))
-		}
-	})
-	row.OnClick(func() {
-		if f.IsDir {
-			l.dir, l.back = f.Path, false
+		selectionMark(t, p, f.Name, item)
+		entry := folderEntry(f, func() {
+			a.link.dir, a.link.back = f.Path, false
 			a.refresh()
-		} else {
-			chosen.Toggle(f.FsID)
+		})
+		entry.Label(f.Name).Style(style.Height(shareRowHeight), style.Gap(10)).Children(func() {
+			a.fileIcon(t, p, &f, 26)
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
+				wholeOnHover(ui.Text(f.Name).Style(style.SingleLine(true)), f.Name)
+				detail := humanSize(f.Size)
+				if f.IsDir {
+					detail = "文件夹"
+				}
+				figure(detail).Style(style.FontSize(11), style.TextColor(t.TextMuted))
+			})
+			if f.IsDir {
+				ui.Icon(icon("chevron-right")).Style(style.FontSize(13), style.TextColor(p.Faint))
+			}
+		})
+	})
+}
+
+// A folder opens on its name. Leave the mark and file names to the list
+// so a click toggles a row and Shift extends the selection.
+func folderEntry(f baidu.File, open func()) ui.Element {
+	var entry ui.Element
+	if f.IsDir {
+		entry = ui.ButtonBase().OnClick(open)
+	} else {
+		entry = ui.Row()
+	}
+	return entry.Style(style.Grow(1), style.Shrink(1), style.Align(style.Center))
+}
+
+func selectionMark(t *ui.Theme, p *palette, name string, row ui.ListRow) {
+	mark := ui.Box().Label("选择「" + name + "」").Role(ui.RoleCheckBox).Checked(row.Selected)
+	mark.Style(style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+	mark.Style(style.Dynamic(func() style.Attr {
+		if row.Selected() {
+			return style.Background(t.Accent)
 		}
+		color := p.Faint
+		if row.Focused() {
+			color = t.Accent
+		}
+		return style.Of(style.BorderWidth(1.5), style.BorderColor(color), style.Hover(style.BorderColor(t.Accent)))
+	}))
+	mark.Children(func() {
+		ui.Show(row.Selected, func() { ui.Icon(icon("check")).Style(style.FontSize(12), style.TextColor(t.AccentText)) })
 	})
 }
 
@@ -578,7 +607,12 @@ func shareProblem(t *ui.Theme, p *palette, msg string, retry func()) {
 func (a *App) saveShared() {
 	l := &a.link
 	s, dest := l.shared, l.dest.dir
-	ids := l.chosen.PeekKeys()
+	var ids []int64
+	for _, folder := range l.dirs {
+		if folder != nil {
+			ids = append(ids, folder.chosen.PeekKeys()...)
+		}
+	}
 	session := a.sess
 	if !a.isQuark() {
 		a.settings.ShareDest = dest

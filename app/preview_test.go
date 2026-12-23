@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -184,6 +185,15 @@ func TestPreviewPDFZoom(t *testing.T) {
 		return i, (cx - l.left()) / l.w, (cy - l.tops[i]) / l.heights[i]
 	}
 	i0, fx0, fy0 := where()
+	// Two events in one frame should preserve the same point as one pinch.
+	pv.zoomPDF(1.5, x, y)
+	pv.zoomPDF(2, x, y)
+	tt.Advance(100 * time.Millisecond)
+	if i, fx, fy := where(); i != i0 || abs32(fx-fx0) > .002 || abs32(fy-fy0) > .002 {
+		t.Fatalf("batched zoom drifted to %d at %v,%v", i, fx, fy)
+	}
+	pv.zoomPDF(0, x, y)
+	tt.Advance(100 * time.Millisecond)
 	tt.Pinch(ui.Point{X: v.X + x, Y: v.Y + y}, 3)
 	tt.Advance(100 * time.Millisecond)
 	i1, fx1, fy1 := where()
@@ -454,5 +464,27 @@ func TestPreviewNavigation(t *testing.T) {
 	tt.Advance(time.Second)
 	if a.pv != nil {
 		t.Fatal("click just outside close button did not dismiss preview")
+	}
+}
+
+func TestMarkdownLinks(t *testing.T) {
+	src := "[网站](https://example.com)\n\n[本地文件](file:///tmp/demo)\n\n[跳转](#target)\n\n" + strings.Repeat("正文\n\n", 40) + "# Target\n"
+	tt := ui.NewTester(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { mdView(src) })
+	}, 400, 200)
+	defer tt.Close()
+	for _, label := range []string{"网站", "本地文件", "跳转"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatal(label, tt.Texts())
+		}
+		tt.ClickAt(ui.Point{X: r.X + 6, Y: r.Y + r.H/2})
+		tt.Advance(time.Second)
+	}
+	if urls := tt.OpenedURLs(); len(urls) != 1 || urls[0] != "https://example.com" {
+		t.Fatalf("opened %q", urls)
+	}
+	if r, ok := tt.Find("Target"); !ok || r.Y < 0 || r.Y+r.H > 201 {
+		t.Fatalf("anchor did not scroll to heading: %+v", r)
 	}
 }

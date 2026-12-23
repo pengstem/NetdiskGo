@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -44,12 +45,37 @@ func (a *App) share(files []baidu.File) {
 	a.ask(dlgShare, path.Dir(files[0].Path), files)
 }
 
-// shareText is what the clipboard holds for a link and its password.
+// Keep the link and code together even in apps that accept only text.
 func shareText(link, pwd string) string {
 	if pwd == "" {
 		return link
 	}
 	return "链接: " + link + "?pwd=" + pwd + " 提取码: " + pwd
+}
+
+// showShareSheet opens the picker. Its return says nothing about whether
+// the user sent anything. Leave the dialog and clipboard as they are.
+func (a *App) showShareSheet(anchor ui.Rect, opts mygo.ShareOptions) {
+	opts.X, opts.Y = float64(anchor.X), float64(anchor.Y)
+	opts.Width, opts.Height = float64(anchor.W), float64(anchor.H)
+	show, session := a.shareSheet, a.sess
+	go func() {
+		if err := show(opts); err != nil {
+			a.update(func() {
+				if a.sess == session {
+					msg := "无法打开系统分享，请尝试复制链接"
+					if len(opts.Files) != 0 {
+						msg = "无法分享，请确认下载的文件仍在原位置"
+					}
+					a.toast(msg, "error")
+				}
+			})
+		}
+	}()
+}
+
+func (a *App) shareLink(anchor ui.Rect, text string) {
+	a.showShareSheet(anchor, mygo.ShareOptions{Title: "网盘分享链接", Text: text})
 }
 
 func (a *App) shareDialog(t *ui.Theme, p *palette) {
@@ -70,6 +96,10 @@ func (a *App) shareDialog(t *ui.Theme, p *palette) {
 				})
 				ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 					pill(t, p, "", "完成", false).OnClick(a.cancelDialog)
+					if a.shareSheet != nil {
+						b := pill(t, p, "share-2", "系统分享", false)
+						b.OnClick(func() { a.shareLink(b.Bounds(), shareText(f.link, f.pwd)) })
+					}
 					pill(t, p, "copy", "复制链接和提取码", true).AutoFocus().OnClick(func() {
 						a.copy(shareText(f.link, f.pwd), "已复制分享链接")
 						a.cancelDialog()
@@ -124,7 +154,7 @@ func (a *App) shareDialog(t *ui.Theme, p *palette) {
 // shareCode accepts a whole pasted code or individual letters and digits.
 // Keep the original case, including for a server-generated password.
 func shareCode(code *ui.Signal[string]) ui.Element {
-	return ui.OneTimeCodeInput(code).Length(4).Alphanumeric().Label("提取码").Style(style.Width(148), style.Height(36), style.Font("monospace"), style.FontSize(17), style.Gap(5))
+	return ui.OneTimeCodeInput(code).Length(4).Alphanumeric().Autofill(ui.AutofillNone).Label("提取码").Style(style.Width(148), style.Height(36), style.Font("monospace"), style.FontSize(17), style.Gap(5))
 }
 
 func periodLabel(days int) string {
@@ -180,7 +210,16 @@ func (a *App) sharesPage(t *ui.Theme, p *palette) {
 			}
 			chip(status, color)
 			ui.Show(func() bool { a.revision.Get(); return s.busy[it.ID] }, func() { ui.Spinner().Label("处理中") }, func() {
-				iconButton(t, p, "copy", "复制链接和提取码").Disabled(it.Expired(now) || it.Link == "").OnClick(func() {
+				unavailable := it.Expired(now) || it.Link == ""
+				if a.shareSheet != nil {
+					b := iconButton(t, p, "share-2", "系统分享链接和提取码").Disabled(unavailable)
+					b.OnClick(func() {
+						// Fetching the password replaces this button with a spinner.
+						anchor := b.Bounds()
+						a.withShareText(it, func(text string) { a.shareLink(anchor, text) })
+					})
+				}
+				iconButton(t, p, "copy", "复制链接和提取码").Disabled(unavailable).OnClick(func() {
 					a.copyShare(it)
 				})
 				cancel := iconButton(t, p, "x", "取消分享")
@@ -194,6 +233,10 @@ func (a *App) sharesPage(t *ui.Theme, p *palette) {
 }
 
 func (a *App) copyShare(it baidu.Share) {
+	a.withShareText(it, func(text string) { a.copy(text, "已复制分享链接") })
+}
+
+func (a *App) withShareText(it baidu.Share, use func(string)) {
 	if it.Link == "" {
 		a.toast("未获取到有效的分享链接，请刷新后重试", "error")
 		return
@@ -204,7 +247,7 @@ func (a *App) copyShare(it baidu.Share) {
 		var err error
 		pwd, err = c.SharePassword(ctx, it.ID)
 		return err
-	}, func() { a.copy(shareText(it.Link, pwd), "已复制分享链接") })
+	}, func() { use(shareText(it.Link, pwd)) })
 }
 
 func (a *App) cancelShare(it baidu.Share) {
