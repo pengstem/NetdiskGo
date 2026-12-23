@@ -4,13 +4,17 @@
 
 ```sh
 gh api repos/pengstem/NetdiskGo/releases/latest > /tmp/netdiskgo-release.json
-node --test docs/site/discovery.test.mjs
+node --test docs/site/*.test.mjs
 node docs/site/build.mjs /tmp/netdiskgo-release.json build/www/NetdiskGo
 node docs/site/check.mjs build/www/NetdiskGo
 python3 -m http.server 8000 --bind 127.0.0.1 --directory build/www
 ```
 
 打开 http://127.0.0.1:8000/NetdiskGo/ 。安装包名称与发布流程对应，缺少文件时构建会停止。
+
+## 版本与更新日志
+
+正式版发布后，官网从 GitHub 最新正式版读取版本号、发布日期、安装包链接、大小和更新说明。中英文首页的更新日志均保留简体中文原文。正文为空时读取 `CHANGELOG.md` 中同版本的条目，另列出之前四个版本。编辑 GitHub Release 或提交更新日志也会触发构建。可以在 Actions 的 NetdiskGo website 中单独重跑。
 
 ## 内容与图片
 

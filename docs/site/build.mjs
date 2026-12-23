@@ -2,6 +2,7 @@ import {readFileSync, writeFileSync, mkdirSync, copyFileSync} from 'node:fs'
 import {zh, en} from './guides.mjs'
 import * as topics from './topics.mjs'
 import {related, shots} from './related.mjs'
+import {releaseHistory} from './releases.mjs'
 import {buildImages} from './images.mjs'
 import {base, readState, pageState, publishFiles} from './discovery.mjs'
 
@@ -11,6 +12,8 @@ const out = process.argv[3]
 const tag = release.tag_name
 if (!/^v\d+\.\d+\.\d+$/.test(tag) || release.draft || release.prerelease) throw Error('Expected a stable release')
 const version = tag.slice(1)
+const history = releaseHistory(release,readFileSync('CHANGELOG.md','utf8'))
+const published = history[0].date
 const previous = readState(process.argv[4])
 const pages = {}
 const today = new Date().toISOString().slice(0,10)
@@ -23,7 +26,8 @@ function asset(pattern) {
   const name = pattern.replace('@',version)
   const file = release.assets.find(a=>a.name===name)
   if (!file || file.browser_download_url!==repo+'/releases/download/'+tag+'/'+name) throw Error('Missing release file: '+name)
-  return file.browser_download_url
+  if (!Number.isSafeInteger(file.size) || file.size<=0) throw Error('Invalid size: '+name)
+  return file
 }
 const systems = {
   macos: [['Universal','netdiskgo-@.dmg','universal']],
@@ -52,10 +56,21 @@ for (const english of [false,true]) {
   const get = t('下载','Download')
   const hero = t('两个网盘，<span>一个窗口。</span>','Two drives. <span>One window.</span>')
   const brand = `<a class="brand" href="${home}"><img src="/NetdiskGo/assets/icon.webp" width="36" height="36" alt="">NetdiskGo</a>`
-  const choices = k=>`<div class="system" id="download-${k}"><div>${link(k)}${icon('arrow')}</div><div>${systems[k].map(([label,file,arch])=>`<a data-arch="${arch||''}" href="${asset(file)}">${icon('download')}${label}</a>`).join('')}</div></div>`
-  const download = `<section id="download" class="wrap"><small>NetdiskGo ${tag}</small><h2>${t('选择你的系统。','Choose your system.')}</h2>
+  const choices = k=>`<div class="system" id="download-${k}"><div>${link(k)}${icon('arrow')}</div><div>${systems[k].map(([label,pattern,arch])=>{
+    const file = asset(pattern)
+    return `<a data-arch="${arch||''}" href="${file.browser_download_url}">${icon('download')}${label} <span>${(file.size/1048576).toFixed(1)} MiB</span></a>`
+  }).join('')}</div></div>`
+  const download = `<section id="download" class="wrap"><small>NetdiskGo ${tag} · <time datetime="${published}">${published}</time></small><h2>${t('选择你的系统。','Choose your system.')}</h2>
     ${Object.keys(systems).map(choices).join('')}
-    <p>${t('Mac 通用版支持 Apple 芯片和 Intel，使用自签名证书，未经 Apple 公证。Linux 需要 GTK 4。','The self-signed Mac app supports Apple silicon and Intel and is not notarized by Apple. Linux requires GTK 4.')} <a href="${repo}/releases/tag/${tag}">${t('版本说明','Release notes')} ↗</a></p></section>`
+    <p>${t('Mac 通用版支持 Apple 芯片和 Intel，使用自签名证书，未经 Apple 公证。Linux 需要 GTK 4。','The self-signed Mac app supports Apple silicon and Intel and is not notarized by Apple. Linux requires GTK 4.')} <a href="#changelog">${t('版本说明','Release notes')} ↓</a></p></section>`
+  const changelog = `<section class="wrap" id="changelog"><h2>${t('更新日志','Release notes')}</h2>
+    ${english?'<p>Release notes are published in Simplified Chinese.</p>':''}
+    ${history.map(({tag,date,html},i)=>`<details${i===0?' open':''}>
+      <summary>${tag} <time datetime="${date}">${date}</time></summary>
+      <div lang="zh-CN">${html}</div>
+      <a href="${repo}/releases/tag/${tag}">${t('在 GitHub 查看','View on GitHub')} ↗</a>
+    </details>`).join('')}
+    <a href="${repo}/releases">${t('全部版本','All releases')} ↗</a></section>`
   const scenes = [['grid','照片','Photos'],['preview-pdf','文档','Documents'],['transfers','传输','Transfers'],['share','分享','Sharing'],['settings-dark','深色模式','Dark mode']]
   const gallery = `<div class="gallery" aria-label="${t('模拟网盘演示','Demo drive')}">
     <div class="window">
@@ -70,7 +85,7 @@ for (const english of [false,true]) {
   const landing = `<section class="hero"><h1>${hero}</h1><p>${intro}</p>
     <div class="actions"><a class="primary" id="get" href="#download">${icon('download')}<span>${t('免费下载','Free download')}</span></a>
     <a class="other" href="#download">${t('所有平台','All platforms')} ${icon('arrow')}</a></div>
-    <a class="release" href="${repo}/releases/tag/${tag}">${tag} &nbsp;·&nbsp; macOS &nbsp; Windows &nbsp; Linux</a>${gallery}</section>
+    <a class="release" href="#changelog">${tag} &nbsp;·&nbsp; macOS &nbsp; Windows &nbsp; Linux</a>${gallery}</section>
     <section class="wrap features" id="features"><small>NetdiskGo</small><h2>${t('两边的文件，都好打理。','Make both drives feel at home.')}</h2>
     <div class="cards">${cards.map(([k,c,e,cc,ee])=>`<a href="${home+k}/">${icon(k)}<h3>${t(c,e)}</h3><p>${t(cc,ee)}</p><b>${guides[k][0]} ${icon('arrow')}</b></a>`).join('')}</div></section>${download}`
   const reading = `<section class="wrap reading"><small>${t('使用指南','Guides')}</small><h2>${t('从你想做的事开始。','What would you like to do?')}</h2>
@@ -108,7 +123,7 @@ for (const english of [false,true]) {
       description:desc,applicationCategory:'UtilitiesApplication',operatingSystem:'macOS, Windows, Linux',
       sameAs:repo,releaseNotes:repo+'/releases/tag/'+tag,isAccessibleForFree:true,
       inLanguage:'zh-CN',featureList:cards.map(([id])=>guides[id][0]),screenshot:base+'assets/grid.webp',
-      softwareVersion:version,downloadUrl:url+'#download',license:repo+'/blob/main/LICENSE',image:base+'assets/icon.webp',
+      softwareVersion:version,datePublished:published,downloadUrl:url+'#download',license:repo+'/blob/main/LICENSE',image:base+'assets/icon.webp',
       offers:{'@type':'Offer',price:'0',priceCurrency:'USD'}}
     const html = `<!doctype html>
 <html lang="${t('zh-CN','en')}"><head>
@@ -121,14 +136,14 @@ ${url===base?`<meta name="google-site-verification" content="1r82rYYzqSRqAHJr1qJ
 <meta property="og:type" content="website"><meta property="og:url" content="${url}">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}">
 <meta property="og:image" content="${base}assets/social.jpg"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/NetdiskGo/assets/icon.webp"><link rel="stylesheet" href="/NetdiskGo/assets/main.css?v=3">
+<link rel="icon" href="/NetdiskGo/assets/icon.webp"><link rel="stylesheet" href="/NetdiskGo/assets/main.css?v=4">
 <script type="application/ld+json">${JSON.stringify(info)}</script>
 ${k?'':'<script defer src="/NetdiskGo/assets/main.js?v=2"></script>'}</head>
 <body><header><nav class="wrap">${brand}
-<div class="links"><a href="${home}#features">${t('功能','Features')}</a>${link('transfer')}${link('faq')}<a href="${repo}/releases">${t('更新日志','Releases')}</a></div>
+<div class="links"><a href="${home}#features">${t('功能','Features')}</a>${link('transfer')}${link('faq')}<a href="${home}#changelog">${t('更新日志','Releases')}</a></div>
 <a class="language" href="/NetdiskGo/${t('en/','')+slug}">${icon('globe')}${t('EN','中文')}</a>
 <a class="github" href="${repo}">${icon('star')} GitHub</a></nav></header>
-<main>${k?article(k):landing+reading}</main>
+<main>${k?article(k):landing+changelog+reading}</main>
 <footer><div class="wrap">${brand}<div>${Object.keys(guides).map(link).join('')}</div>
 <p>${t('原名 BaiduNetGo。独立第三方客户端，与百度、夸克无隶属关系。','Formerly BaiduNetGo. An independent client unaffiliated with Baidu or Quark. The app UI is in Chinese.')}</p>
 <div><a href="${repo}">GitHub ↗</a><a href="${repo}/issues">${t('反馈问题','Report an issue')}</a><a href="${repo}/blob/main/LICENSE">Apache 2.0</a></div></div></footer>

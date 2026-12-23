@@ -1,8 +1,10 @@
 name: NetdiskGo website
 on:
+  release:
+    types: [published, edited]
   push:
     branches: [main]
-    paths: ['docs/site/**', 'docs/screenshots/**', 'resources/icon.png', '.github/workflows/pages.yml']
+    paths: ['CHANGELOG.md', 'docs/site/**', 'docs/screenshots/**', 'resources/icon.png', '.github/workflows/pages.yml']
   # Releases published with GITHUB_TOKEN do not trigger a release event.
   workflow_run:
     workflows: ['CI and Release']
@@ -42,7 +44,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends imagemagick
           fi
-          node --test docs/site/discovery.test.mjs
+          node --test docs/site/*.test.mjs
       - name: Read the previously published page hashes
         run: |
           state="$RUNNER_TEMP/previous.json"

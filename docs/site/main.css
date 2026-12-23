@@ -120,3 +120,11 @@ figcaption{margin-top:18px;text-align:center}
 @media(max-width:800px) and (prefers-color-scheme:dark){
  .hero:before{background-image:linear-gradient(#091737da,#0d225899 40%,#16245355 65%,var(--paper)),url(lake-small.webp)}
 }
+.system a span{font-size:12px;font-variant-numeric:tabular-nums}
+#changelog details{border-top:1px solid var(--rule);margin:14px 0;overflow-wrap:anywhere}
+#changelog summary{cursor:pointer;font-size:21px;font-weight:600;padding:16px 0}
+#changelog time{float:right;color:var(--muted);font-size:15px;font-weight:400;line-height:2.2}
+#changelog h3{font-size:17px;margin:12px 0}
+#changelog ul{padding-left:1.25em;margin:10px 0 18px}
+#changelog li,#changelog p{max-width:78ch;margin-bottom:8px;color:var(--muted)}
+#changelog a{color:var(--blue);font-size:15px}

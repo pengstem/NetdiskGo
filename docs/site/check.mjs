@@ -27,6 +27,9 @@ for (const path of paths) {
   } else {
     assert.equal(ld['@type'],'SoftwareApplication')
     assert.equal(ld.url,url)
+    assert.match(ld.datePublished,/^\d{4}-\d{2}-\d{2}$/)
+    assert.ok(page.includes(`<summary>v${ld.softwareVersion} <time datetime="${ld.datePublished}">`))
+    assert.equal([...page.matchAll(/ MiB<\/span>/g)].length,9)
     assert.equal([...page.matchAll(/data-arch=/g)].length,9)
   }
   for (const tag of ['google-site-verification','msvalidate.01'])
