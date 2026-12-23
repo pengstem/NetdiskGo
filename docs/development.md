@@ -99,3 +99,15 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 见 [NOTICE](../NOTICE)。
 
 macOS 首次读取旧会话时会尝试从 com.pengstem.baidunetgo 钥匙串服务读取旧密钥，再用本地密钥重新加密。拒绝授权或仅有更早的开发版密钥时可重新登录。日常读写和退出登录均不操作钥匙串。请将整个应用数据目录视为敏感信息，同一用户下有权读取这两个文件的程序可以恢复登录凭据。
+
+## 包管理器与官网
+
+正式版发布成功后，Actions 的 [Package channels](https://github.com/pengstem/NetdiskGo/actions/workflows/channels.yml) 分别同步 Homebrew、AUR 和 WinGet。只在 CI 中的 `release / publish` 成功后自动执行。改动该任务名称时同步更新筛选条件。各渠道互不等待，官网由 [NetdiskGo website](https://github.com/pengstem/NetdiskGo/actions/workflows/pages.yml) 单独构建，详见[官网说明](site/README.md)。
+
+重试时在 Package channels 点 **Run workflow**，选择 `main` 和 `homebrew`、`aur`、`winget` 或 `all`。每个渠道开始时重新读取最新正式版。重试不会创建客户端版本。不要用 CI and Release 的手动升版入口重试。
+
+- Homebrew 使用 `TAP_SSH_KEY` 写入 `pengstem/homebrew-tap` 的 Cask，更新版本号和 DMG 的 SHA-256。Tap 的工作流会验证安装。
+- AUR 使用 `AUR_SSH_KEY` 写入 `netdiskgo-bin`，同时更新 PKGBUILD 和 .SRCINFO。两种架构的包使用 GitHub 发布文件的 SHA-256，NOTICE 取自同一标签。SSH 主机公钥固定在 `tools/channels/known_hosts`。
+- WinGet 使用 `WINGET_TOKEN` 写入 `pengstem/winget-pkgs` 并向 `microsoft/winget-pkgs` 提交 PR。令牌需要对公开 fork 的写权限和向上游提 PR 的权限。审核及合并由上游负责。相同版本已有打开的 PR 或已合并时跳过。若创建分支后提交 PR 失败，重试会复用该分支。
+
+在仓库根目录运行 `python3 -B -m unittest discover -s tools/channels` 测试清单生成与重试，不会访问远端。

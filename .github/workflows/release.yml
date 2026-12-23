@@ -33,6 +33,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Test package updates
+        run: python3 -B -m unittest discover -s tools/channels
       - name: Vet
         run: |
           go vet ./...

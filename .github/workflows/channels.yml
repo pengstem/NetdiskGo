@@ -1,0 +1,75 @@
+name: Package channels
+on:
+  workflow_run:
+    workflows: ['CI and Release']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Sync the latest stable release
+        type: choice
+        options: [all, homebrew, aur, winget]
+        default: all
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  select:
+    if: >-
+      github.repository == 'pengstem/NetdiskGo' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    outputs:
+      channels: ${{ steps.select.outputs.channels }}
+    steps:
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          CHANNEL: ${{ inputs.channel || 'all' }}
+        run: |
+          if [[ -n "$RUN" ]]; then
+            published=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" \
+              --jq '.jobs[] | select(.name=="release / publish" and .conclusion=="success") | .id')
+            [[ -n "$published" ]] || exit 0
+          fi
+          channels=$(jq -cn --arg c "$CHANNEL" '["homebrew","aur","winget"] | map(select($c=="all" or .==$c))')
+          echo "channels=$channels" >> "$GITHUB_OUTPUT"
+
+  sync:
+    needs: select
+    if: needs.select.outputs.channels != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.select.outputs.channels) }}
+    concurrency: packages-${{ matrix.channel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read stable release and its license notices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          tag=$(jq -er '.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$RUNNER_TEMP/release.json")
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/NOTICE?ref=$tag" > "$RUNNER_TEMP/NOTICE"
+      - name: Update package
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          TAP_KEY: ${{ matrix.channel == 'homebrew' && secrets.TAP_SSH_KEY || '' }}
+          AUR_KEY: ${{ matrix.channel == 'aur' && secrets.AUR_SSH_KEY || '' }}
+          WINGET_AUTHORIZED: ${{ matrix.channel == 'winget' && secrets.WINGET_TOKEN != '' && 'yes' || '' }}
+          GH_TOKEN: ${{ matrix.channel == 'winget' && secrets.WINGET_TOKEN || github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          python3 "$GITHUB_WORKSPACE/tools/channels/sync.py" "$CHANNEL"
