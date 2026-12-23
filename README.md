@@ -1,6 +1,6 @@
 <p align="center"><img src="resources/icon.png" width="96" alt="NetdiskGo 图标"></p>
 <h1 align="center">NetdiskGo</h1>
-<p align="center">开源的百度网盘与夸克网盘第三方桌面客户端，支持 macOS、Windows 和 Linux。<br>跨网盘互传 · 多账号管理 · 在线播放 · 断点续传</p>
+<p align="center">开源的百度网盘与夸克网盘第三方桌面客户端，支持 macOS、Windows 和 Linux。</p>
 <p align="center">
   <a href="https://github.com/pengstem/NetdiskGo/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/pengstem/NetdiskGo"></a>
   <a href="https://github.com/pengstem/NetdiskGo/releases"><img alt="发布文件下载量" src="https://img.shields.io/github/downloads/pengstem/NetdiskGo/total"></a>
@@ -8,21 +8,21 @@
   <a href="LICENSE"><img alt="Apache-2.0 许可证" src="https://img.shields.io/github/license/pengstem/NetdiskGo"></a>
 </p>
 <p align="center"><a href="https://pengstem.github.io/NetdiskGo/">官网</a> · <strong><a href="https://github.com/pengstem/NetdiskGo/releases/latest">下载最新版</a></strong> · <a href="#安装与更新">安装指南</a> · <a href="#常见问题">常见问题</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="README.en.md">English</a></p>
-<p align="center">如果 NetdiskGo 让你用网盘更顺手了，点一下右上角的 ⭐ Star 鼓励我吧 🐱</p>
 
 ![NetdiskGo 浅色模式下的模拟网盘，左侧为导航和容量，右侧为文件列表、搜索和上传入口](docs/screenshots/list.png)
 
-## 功能一览
+## 目录
 
-| 功能 | 在 NetdiskGo 里可以做什么 |
-| --- | --- |
-| [跨网盘互传](https://pengstem.github.io/NetdiskGo/transfer/) | 在百度网盘和夸克网盘之间双向复制文件或整个文件夹，无需在本地保存临时文件。 |
-| [多账号管理](https://pengstem.github.io/NetdiskGo/accounts/) | 从头像菜单切换账号，每个账号单独保存传输队列。 |
-| [在线播放](https://pengstem.github.io/NetdiskGo/streaming/) | 用 mpv、VLC、IINA 或 PotPlayer 播放网盘视频，无需先下载完整文件。 |
-| 在线预览 | 查看图片、PDF、Markdown 和代码，试听音频，移动鼠标预览视频画面。 |
-| 文件传输 | 多线程下载、断点续传、分片上传，支持拖入整个文件夹。夸克还支持秒传。 |
-| 分享与转存 | 创建和管理分享链接，自动识别剪贴板里的链接和提取码，按需转存。 |
-| 原生界面 | 纯 Go 开发，GPU 绘制界面，无需 Electron 或 WebView。支持深浅色、快捷键、列表和网格视图。 |
+- [安装与更新](#安装与更新) · [macOS](#macos) · [Windows](#windows) · [Debian / Ubuntu](#debian--ubuntu) · [Arch Linux](#arch-linux) · [其他 Linux](#其他-linux-发行版)
+- [登录与切换账号](#登录与切换账号)
+- [文件与传输](#文件与传输)
+- [跨网盘互传](#跨网盘互传)
+- [分享与转存](#分享与转存)
+- [预览文件与播放视频](#预览文件与播放视频)
+- [夸克自动快传](#夸克自动快传)
+- [常见问题](#常见问题)
+- [开发与贡献](#开发与贡献)
+- [许可证](#许可证)
 
 ## 安装与更新
 
@@ -32,7 +32,7 @@
 
 ### macOS
 
-也可将通用版 `.dmg` 中的 NetdiskGo 拖入「应用程序」。应用使用自签名证书，未经 Apple 公证。
+用 Homebrew 安装，或将通用版 `.dmg` 中的 NetdiskGo 拖入「应用程序」。应用使用自签名证书，未经 Apple 公证。
 
 ```sh
 brew install --cask pengstem/tap/netdiskgo
@@ -40,7 +40,7 @@ brew install --cask pengstem/tap/netdiskgo
 
 ### Windows
 
-下载 `.exe` 后，在下载目录打开 PowerShell。便携版请完整解压 `.zip` 后运行。
+双击下载的 `.exe` 安装，或在下载目录用 PowerShell 运行下面的命令。便携版请完整解压 `.zip` 后运行。
 
 ```powershell
 Start-Process (Get-Item .\netdiskgo-setup-*.exe).FullName
@@ -56,7 +56,7 @@ sudo apt install ./netdiskgo_*_$(dpkg --print-architecture).deb
 
 ### Arch Linux
 
-从 [AUR](https://aur.archlinux.org/packages/netdiskgo-bin) 安装，也可将 `yay` 换成 `paru`。
+从 [AUR](https://aur.archlinux.org/packages/netdiskgo-bin) 安装，用 Homebrew 安装，或将 `yay` 换成 `paru`。
 
 ```sh
 yay -S netdiskgo-bin
@@ -74,21 +74,23 @@ mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./Netd
 
 通过包管理器安装的版本用原包管理器升级。其他版本启动时自动检查更新，也可在「设置 → 关于 → 检查更新」手动检查。应用内更新需要安装目录可写。
 
-## 开始使用
+## 登录与切换账号
 
-1. **登录**　在登录页选择百度网盘或夸克网盘，用对应的手机 App 扫码，或粘贴对应站点的 Cookie。百度账号还可以沿用本机百度网盘 Linux 客户端或 BaiduPCS-Go 的登录。
-2. **管理文件**　把文件或文件夹拖入「我的文件」即可上传。选中文件可下载、分享、移动、复制、重命名、查看详情或删除。搜索范围可从当前文件夹切换到整个网盘。误删的文件可在回收站还原。
-3. **查看进度**　在「传输」查看上传和下载任务。默认关窗退出。如需关窗后继续传输，在「设置 → 通用」开启「关闭窗口时隐藏」，系统托盘或 macOS 菜单栏会显示应用图标。关闭托盘或菜单栏图标后，关窗会再次退出应用。
+在登录页选择百度网盘或夸克网盘后，用对应的手机 App 扫码，或粘贴该网盘的 Cookie。百度网盘还可以沿用本机百度网盘 Linux 客户端或 BaiduPCS-Go 的登录状态。
 
-## 常见问题
+每个账号有自己的传输队列。点左下角的头像可以添加账号，也可以切回最近用过的账号。要查看或移除已保存的账号，点「切换账号」。切换时，原账号的传输会停止，切回来后可以继续。
 
-### Linux 上能用同一个图形客户端管理百度网盘和夸克网盘吗？
+## 文件与传输
 
-可以。NetdiskGo 提供 Linux 原生图形界面，两个网盘都支持扫码登录、搜索、上传下载、分享转存和回收站还原。Linux 需要 GTK 4。离线下载和自动测速目前仅适用于百度网盘。
+把文件或文件夹拖进当前目录就能上传，也可以点右上角的「上传」。选中文件后可以下载、分享、移动、复制、重命名、查看详情或删除。误删的文件可以从回收站还原。
 
-[百度网盘 Linux 替代方案](https://pengstem.github.io/NetdiskGo/baidu-linux/) · [Linux 使用夸克网盘](https://pengstem.github.io/NetdiskGo/quark-linux/) · [与 BaiduPCS-Go 对比](https://pengstem.github.io/NetdiskGo/baidupcs-go/)
+文件页支持深浅色和快捷键，可以在列表和网格之间切换。在子文件夹里搜索时，可以把搜索范围扩大到整个网盘。离线下载和自动测速目前只支持百度网盘。
 
-### 怎么在百度网盘和夸克网盘之间互传文件？
+下载支持多线程。在「传输」里可以查看进度、暂停任务或断点续传。夸克支持秒传和分片上传。同一次登录期间，续传可以复用已上传的分片。重启应用后需要重新申请上传凭据。
+
+默认情况下，关闭窗口就会退出应用。想让传输在后台继续，请在「设置 → 通用」里打开「关闭窗口时隐藏」。开启后，系统托盘或 macOS 菜单栏会出现 NetdiskGo 图标。图标也可以单独开启。关闭图标会恢复默认的关窗行为。
+
+## 跨网盘互传
 
 1. 打开侧栏的「跨网盘分享」，按提示添加另一个网盘的账号。
 2. 确认「来源」和「保存到」的账号。如果需要反向复制，点「交换方向」。
@@ -96,33 +98,41 @@ mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./Netd
 
 NetdiskGo 会保留源文件，目标位置遇到同名项时保留两份。文件分片通过本机内存边下边传，不生成本地临时文件。传输会占用本机的下载和上传带宽，请保持应用运行。[100 GB 分批迁移指南](https://pengstem.github.io/NetdiskGo/migration/)
 
-### 怎么切换多个网盘账号？
+## 分享与转存
 
-点左下角头像，选择「添加账号」或直接切换到最近使用的账号。「切换账号」会列出所有已保存的账号，也可以在那里移除登录。切换时原账号的上传下载会停止，切回后可继续任务。
+在「分享」页可以查看自己创建的链接、复制提取码或取消分享。
 
-### 怎么转存别人分享的文件？
+先切换到链接所属网盘的账号，点「转存链接」，或在文件页按 `⌘V`（Windows 和 Linux 用 `Ctrl+V`）粘贴分享文本。复制链接后切回 NetdiskGo，应用也会自动识别当前网盘的链接和提取码。
 
-切换到链接所属网盘的账号，打开「分享」→「转存链接」，或在文件页按 `Ctrl+V`（macOS 用 `⌘V`）粘贴分享文本。切回 NetdiskGo 时也会自动识别链接和提取码。选好目标文件夹，点「全部保存」或「保存所选」才会转存。自己创建的链接可在「分享」页复制提取码或取消分享。
+选好目标文件夹，点「全部保存」或「保存所选」后才会开始转存。
 
-### 能不下载完整文件就看网盘视频吗？
+## 预览文件与播放视频
 
-可以。安装 **mpv**（默认）或 **VLC**，在「设置 → 预览」中选择播放器或指定路径。Windows 还支持 **PotPlayer**，macOS 还支持 **IINA**。播放器通过本机地址读取视频，播放期间请保持 NetdiskGo 运行。
+双击图片、文档或代码文件就能预览，也可以试听音频。
 
-夸克视频优先使用当前账号可用的 MP4 或 HLS 转码版本，画质、字幕和音轨可能与原文件不同。没有可用转码时才尝试串流原文件。音轨和字幕由播放器处理，回看 MKV 时若 PGS 字幕消失，建议切回 mpv。
+- 查看 PDF 时可以缩放页面。查看文本时按 `⌘F` 或 `Ctrl+F` 查找。
+- 窗口足够宽时，点 Markdown 目录可跳到对应章节。看长代码时，拖动右侧的缩略图可以快速滚动。
+- 想先看几帧视频，把鼠标停在文件名上，点「预览视频画面」，再左右移动鼠标。支持的格式取决于系统解码器。
 
-### 如何快速预览文档和视频画面？
+播放完整视频需要另装播放器。默认用 **mpv**，也可以用 **VLC**、Windows 上的 **PotPlayer** 或 macOS 上的 **IINA**。在「设置 → 预览」里选择播放器或指定路径。
 
-双击文件打开预览。PDF 支持缩放，文本可按 `Ctrl+F` 或 `⌘F` 查找。窗口足够宽时，可点击 Markdown 目录跳转到章节，或拖动长代码右侧的缩略图快速滚动。将鼠标停在视频文件名上，点击「预览视频画面」后左右移动指针即可浏览画面。支持的格式取决于系统解码器。
+播放器通过本机地址读取视频，播放时请保持 NetdiskGo 运行。音轨和字幕由播放器处理。如果回看 MKV 时 PGS 字幕消失，可以试试切回 mpv。
 
-### 能突破网盘限速吗？夸克自动快传会留下记录吗？
+夸克优先播放当前账号可用的 MP4 或 HLS 转码版本，画质、字幕和音轨可能与原文件不同。没有可用的转码版本时，才会尝试串流播放原文件。
+
+## 夸克自动快传
+
+夸克普通用户首次下载单个文件、预览文件或播放视频时，可以选择是否开启「自动快传」。之后可以在「设置 → 传输」里更改。
+
+**快传会把文件发到夸克的「发给自己」，登录同一账号的其他设备也能看到记录。** 同一次登录期间，同一个文件只发一次，暂停后续传也不用重发。
+
+只把鼠标停在文件上、批量下载或下载整个文件夹都不会触发快传。会员账号和无法确认会员状态的账号走普通通道。
+
+## 常见问题
+
+### 下载速度受什么影响？
 
 NetdiskGo 不承诺突破网盘限速。实际速度受账号权益、网盘服务和本地网络影响。
-
-夸克普通用户首次下载单个文件、预览或播放视频时，可选择是否启用「自动快传」，之后可在「设置 → 传输」更改。**快传会把文件发到夸克「发给自己」，登录同一账号的其他设备也能看到记录。** 同一次登录会复用回执，暂停后续传无需重发。仅悬停、批量下载或下载文件夹不会自动发送。会员或会员状态未知时使用普通通道。
-
-### 夸克上传中断后能续传吗？
-
-同一次登录期间，夸克网盘可以复用已上传的分片。重新启动 NetdiskGo 后需要重新申请上传凭据。
 
 ### 登录凭据保存在哪里？
 
@@ -139,9 +149,13 @@ NetdiskGo 原名 BaiduNetGo。自 v0.17.0 起加入夸克网盘支持，升级�
 - **macOS**　如果升级后仍显示 `BaiduNetGo.app`，退出应用后在「应用程序」中将它改名为 `NetdiskGo.app` 即可。
 - **Arch Linux**　从 `baidunetgo-bin` 升级时，在包冲突提示中确认移除旧包。新包保留 `baidunetgo` 命令。从手动安装迁移时，先确认 `/usr/bin/netdiskgo` 能启动，再停用旧版更新任务并移除旧启动器。
 
+### 还有哪些使用指南？
+
+[跨网盘互传](https://pengstem.github.io/NetdiskGo/transfer/) · [多账号管理](https://pengstem.github.io/NetdiskGo/accounts/) · [在线播放](https://pengstem.github.io/NetdiskGo/streaming/) · [百度网盘 Linux 替代方案](https://pengstem.github.io/NetdiskGo/baidu-linux/) · [Linux 使用夸克网盘](https://pengstem.github.io/NetdiskGo/quark-linux/) · [与 BaiduPCS-Go 对比](https://pengstem.github.io/NetdiskGo/baidupcs-go/)
+
 ## 开发与贡献
 
-界面由 [MyGo](https://github.com/egoist/mygo) 原生 UI 绘制，百度网盘访问使用 [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go)，夸克接口参考了 [GoQuark](https://github.com/ButterFuture/GoQuark)。安装 Go 1.27.3 或更新版本后，在仓库根目录运行以下命令。
+NetdiskGo 用纯 Go 编写，界面由 [MyGo](https://github.com/egoist/mygo) 原生 UI 在 GPU 上绘制，不依赖 Electron 或 WebView，百度网盘访问使用 [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go)，夸克接口参考了 [GoQuark](https://github.com/ButterFuture/GoQuark)。安装 Go 1.27.3 或更新版本后，在仓库根目录运行以下命令。
 
 ```bash
 BAIDUNETGO_FAKE=1 go run .  # 使用内置模拟网盘，无需账号
