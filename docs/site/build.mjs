@@ -30,7 +30,9 @@ function asset(pattern) {
   return file
 }
 const systems = {
-  macos: [['Universal','netdiskgo-@.dmg','universal']],
+  macos: release.assets.some(a=>a.name.endsWith('-arm64.dmg'))
+    ? [['Apple silicon DMG','netdiskgo-@-arm64.dmg','arm64'],['Intel DMG','netdiskgo-@-amd64.dmg','amd64']]
+    : [],
   windows: [['x64 EXE','netdiskgo-setup-@-amd64.exe','amd64'],['ARM64 EXE','netdiskgo-setup-@-arm64.exe','arm64'],
             ['x64 ZIP','NetdiskGo-@-windows-amd64.zip'],['ARM64 ZIP','NetdiskGo-@-windows-arm64.zip']],
   linux: [['x64 DEB','netdiskgo_@_amd64.deb'],['ARM64 DEB','netdiskgo_@_arm64.deb'],
@@ -66,7 +68,7 @@ for (const english of [false,true]) {
   }).join('')}</div></div>`
   const download = `<section id="download" class="wrap"><small>NetdiskGo ${tag} · <time datetime="${published}">${published}</time></small><h2>${t('选择你的系统。','Choose your system.')}</h2>
     ${Object.keys(systems).map(choices).join('')}
-    <p>${t('Mac 通用版支持 Apple 芯片和 Intel，使用自签名证书，未经 Apple 公证。Linux 需要 GTK 4。','The self-signed Mac app supports Apple silicon and Intel and is not notarized by Apple. Linux requires GTK 4.')} <a href="#changelog">${t('版本说明','Release notes')} ↓</a></p></section>`
+    <p>${t('Mac 版支持 Apple 芯片和 Intel，使用自签名证书，未经 Apple 公证。Linux 需要 GTK 4。','The self-signed Mac app supports Apple silicon and Intel and is not notarized by Apple. Linux requires GTK 4.')} <a href="#changelog">${t('版本说明','Release notes')} ↓</a></p></section>`
   const changelog = `<section class="wrap" id="changelog"><h2>${t('更新日志','Release notes')}</h2>
     ${english?'<p>Release notes are published in Simplified Chinese.</p>':''}
     ${history.map(({tag,date,html},i)=>`<details${i===0?' open':''}>

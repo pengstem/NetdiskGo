@@ -6,9 +6,10 @@ import sync
 
 
 def release():
-    names = ['netdiskgo-1.2.3.dmg']
+    names = ['netdiskgo-1.2.3-arm64.dmg']
     for arch in ['amd64', 'arm64']:
         names.extend([f'netdiskgo-1.2.3-linux-{arch}.tar.gz', f'netdiskgo-setup-1.2.3-{arch}.exe'])
+    names.append("netdiskgo-1.2.3-amd64.dmg")
     base = 'https://github.com/pengstem/NetdiskGo/releases/download/v1.2.3/'
     assets = [dict(name=name, digest='sha256:' + str(i)*64, browser_download_url=base+name)
               for i, name in enumerate(names)]
@@ -23,6 +24,7 @@ class Packages(unittest.TestCase):
         new = r.homebrew(old)
         self.assertEqual(new, r.homebrew(new))
         self.assertIn('0'*64, new)
+        self.assertIn('5'*64, new)
         with self.assertRaises(ValueError):
             r.homebrew(old.replace('1.2.2', '1.10.0'))
         next(iter(r.assets.values()))['digest'] = 'sha256:bad'

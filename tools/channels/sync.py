@@ -57,7 +57,13 @@ class Release:
     def homebrew(self, text):
         self.upgrade(text, '^  version "')
         text = replace(text, '^(  version ")' + VERSION, self.version)
-        return replace(text, '^(  sha256 ")[a-f0-9]{64}', self.digest(f'netdiskgo-{self.version}.dmg'))
+        arm = self.digest(f'netdiskgo-{self.version}-arm64.dmg')
+        intel = self.digest(f'netdiskgo-{self.version}-amd64.dmg')
+        if '  arch arm:' not in text:
+            text = text.replace('  version "', '  arch arm: "arm64", intel: "amd64"\n\n  version "')
+            text = text.replace('netdiskgo-#{version}.dmg', 'netdiskgo-#{version}-#{arch}.dmg')
+        return replace(text, r'^(  sha256 )(?:arm: )?"[a-f0-9]{64}"(?:, intel: "[a-f0-9]{64}")?',
+                       f'arm: "{arm}", intel: "{intel}"')
 
     def aur(self, pkg, info, notice):
         old = self.upgrade(pkg, '^pkgver=')

@@ -30,7 +30,8 @@
 
 | 系统 | 芯片 | 直接下载 |
 | --- | --- | --- |
-| macOS | Apple M 系列 / Intel | [通用版 DMG](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0.dmg) |
+| macOS | Apple 芯片（M 系列） | [安装指南](#macos) |
+| macOS | Intel | [安装指南](#macos) |
 | Windows | Intel / AMD (x64) | [安装版](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-setup-0.19.0-amd64.exe) · [便携版 ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/NetdiskGo-0.19.0-windows-amd64.zip) |
 | Windows | ARM64（如骁龙） | [安装版](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-setup-0.19.0-arm64.exe) · [便携版 ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/NetdiskGo-0.19.0-windows-arm64.zip) |
 | Debian / Ubuntu | Intel / AMD (x64) | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo_0.19.0_amd64.deb) |
@@ -46,7 +47,7 @@
 
 ### macOS
 
-用 Homebrew 安装，或将通用版 `.dmg` 中的 NetdiskGo 拖入「应用程序」。应用使用自签名证书，未经 Apple 公证。
+用 Homebrew 安装，或将 `.dmg` 中的 NetdiskGo 拖入「应用程序」。应用使用自签名证书，未经 Apple 公证。
 
 ```sh
 brew install --cask pengstem/tap/netdiskgo
@@ -156,7 +157,7 @@ NetdiskGo 不承诺突破网盘限速。实际速度受账号权益、网盘服�
 
 ### 支持 Apple 芯片和 Linux ARM64 吗？
 
-支持。macOS 通用版同时支持 Apple 芯片和 Intel。Linux 和 Windows 均提供 `amd64` 与 `arm64` 构建，Arch Linux 的 AUR 包支持 x86_64 和 aarch64。
+支持。macOS 支持 Apple 芯片和 Intel。Linux 和 Windows 均提供 `amd64` 与 `arm64` 构建，Arch Linux 的 AUR 包支持 x86_64 和 aarch64。
 
 ### NetdiskGo 和 BaiduNetGo 是什么关系？
 

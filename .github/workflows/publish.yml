@@ -81,7 +81,7 @@ jobs:
           - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
           - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
           # Signing and the disk image need macOS.
-          - { name: macOS, os: macos-latest, platform: "darwin/universal" }
+          - { name: macOS, os: macos-latest, platform: "darwin/universal,darwin/arm64,darwin/amd64" }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -139,9 +139,14 @@ jobs:
             # Pin the leaf certificate so changing or losing it cannot silently reset Keychain access.
             identity=B5583994E70631E172FAB342B2AF9BD0167DBF28
             go tool mygo build -platform "$PLATFORMS" -sign "$identity"
-            codesign --verify --strict --all-architectures \
-              -R="identifier \"com.pengstem.baidunetgo\" and certificate leaf = H\"$identity\"" \
-              build/darwin-universal/NetdiskGo.app
+            for arch in universal arm64 amd64; do
+              codesign --verify --strict --all-architectures \
+                -R="identifier \"com.pengstem.baidunetgo\" and certificate leaf = H\"$identity\"" \
+                "build/darwin-$arch/NetdiskGo.app"
+            done
+            # Keep signed updates for existing universal installs, but only ship thin DMGs.
+            test "$(lipo -archs build/darwin-arm64/NetdiskGo.app/Contents/MacOS/NetdiskGo)" = arm64
+            test "$(lipo -archs build/darwin-amd64/NetdiskGo.app/Contents/MacOS/NetdiskGo)" = x86_64
           else
             go tool mygo build -platform "$PLATFORMS"
           fi
@@ -182,7 +187,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           shopt -s nullglob
-          files=(build/*/*.dmg build/*/*-setup-*.exe build/*/*.deb build/*/*.AppImage build/*/*.tar.gz build/*/update-*.json build/*/*.delta)
+          files=(build/darwin-arm64/*.dmg build/darwin-amd64/*.dmg build/*/*-setup-*.exe build/*/*.deb build/*/*.AppImage build/*/*.tar.gz build/*/update-*.json build/*/*.delta)
           # The Windows apps also as a zip, to run without installing.
           for dir in build/windows-*/; do
             arch="${dir%/}"; arch="${arch##*-}"

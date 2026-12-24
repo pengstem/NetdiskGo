@@ -30,7 +30,8 @@
 
 | System | Processor | Download |
 | --- | --- | --- |
-| macOS | Apple silicon / Intel | [Universal DMG](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0.dmg) |
+| macOS | Apple silicon | [Installation guide](#macos) |
+| macOS | Intel | [Installation guide](#macos) |
 | Windows | Intel / AMD (x64) | [Installer](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-setup-0.19.0-amd64.exe) · [Portable ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/NetdiskGo-0.19.0-windows-amd64.zip) |
 | Windows | ARM64 (Snapdragon) | [Installer](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-setup-0.19.0-arm64.exe) · [Portable ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/NetdiskGo-0.19.0-windows-arm64.zip) |
 | Debian / Ubuntu | Intel / AMD (x64) | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo_0.19.0_amd64.deb) |
@@ -46,7 +47,7 @@ Installation guides · [macOS](https://pengstem.github.io/NetdiskGo/en/macos/) �
 
 ### macOS
 
-Install with Homebrew or drag NetdiskGo from the universal `.dmg` into Applications. The app is self-signed and has not been notarized by Apple.
+Install with Homebrew or drag NetdiskGo from the matching `.dmg` into Applications. The app is self-signed and has not been notarized by Apple.
 
 ```sh
 brew install --cask pengstem/tap/netdiskgo
@@ -152,7 +153,7 @@ NetdiskGo encrypts saved sessions in the local app data directory. On macOS, the
 
 ### Does NetdiskGo support Apple silicon and Linux ARM64?
 
-Yes. The universal macOS build runs on Apple silicon and Intel Macs. Linux and Windows releases include both `amd64` and `arm64` builds. The Arch Linux AUR package supports x86_64 and aarch64.
+Yes. macOS supports Apple silicon and Intel Macs. Linux and Windows releases include both `amd64` and `arm64` builds. The Arch Linux AUR package supports x86_64 and aarch64.
 
 ### What happened to BaiduNetGo?
 

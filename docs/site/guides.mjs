@@ -6,7 +6,7 @@ export const zh = {
     ['Arch Linux', '通过 <a href="https://aur.archlinux.org/packages/netdiskgo-bin">AUR</a> 安装，运行 <code>yay -S netdiskgo-bin</code>。从 baidunetgo-bin 迁移时，确认用新包替换旧包。之后用包管理器升级。'],
     ['AppImage 免安装版', '在支持 FUSE 的系统上，下载对应架构的 AppImage，在文件属性中允许作为程序执行，双击即可启动。请放在可写目录，便于应用内更新。'],
     ['其他发行版', '安装 GTK 4，解压对应的 .tar.gz，在解压目录运行 <code>./netdiskgo</code>。要完整播放视频，另装 mpv 或 VLC。']],
-  macos: ['macOS', '在 Mac 上安装 NetdiskGo', '一份通用安装包，同时支持 Apple 芯片和 Intel Mac。用同一个窗口管理百度网盘与夸克网盘。',
+  macos: ['macOS', '在 Mac 上安装 NetdiskGo', '打开苹果菜单的「关于本机」，按芯片选择 Apple silicon 或 Intel 安装包。用同一个窗口管理百度网盘与夸克网盘。',
     ['安装与更新', '从本页下载 .dmg，打开后把 NetdiskGo 拖进「应用程序」。应用使用自签名证书，未经 Apple 公证。请核对下载来源。启动后在「设置 → 关于」检查更新。'],
     ['从 BaiduNetGo 升级', '原账号、设置和传输记录会保留。如果旧的应用名称仍然显示，退出后把 BaiduNetGo.app 改为 NetdiskGo.app。'],
     ['关窗后继续下载', '在「设置 → 通用」开启「关闭窗口时隐藏」。菜单栏会出现应用图标，关闭窗口后任务继续，退出程序则停止。']],
@@ -44,7 +44,7 @@ export const en = {
     ['Arch Linux', 'Install <a href="https://aur.archlinux.org/packages/netdiskgo-bin">netdiskgo-bin</a> with <code>yay -S netdiskgo-bin</code>. Accept the replacement of baidunetgo-bin if prompted. Use your package manager for updates.'],
     ['Portable AppImage', 'On systems with FUSE, download the AppImage for your architecture. Allow execution in its file properties and double-click to run. Keep it in a writable folder for in-app updates.'],
     ['Other distributions', 'Install GTK 4, extract the .tar.gz and run <code>./netdiskgo</code> in the extracted directory. Install mpv or VLC for full video playback.']],
-  macos: ['macOS', 'Install NetdiskGo on a Mac', 'One universal download for Apple silicon and Intel Macs. Manage Baidu Netdisk and Quark Drive in the same window.',
+  macos: ['macOS', 'Install NetdiskGo on a Mac', 'Check About This Mac to choose Apple silicon or Intel. Manage Baidu Netdisk and Quark Drive in the same window.',
     ['Install and update', 'Open the .dmg and drag NetdiskGo into Applications. The app is self-signed and has not been notarized by Apple. Check the source of your download. Check for updates under 设置 → 关于.'],
     ['Upgrading from BaiduNetGo', 'Saved sessions, settings and transfers carry over. If you still see the old name, quit and rename BaiduNetGo.app to NetdiskGo.app.'],
     ['Keep downloading', 'Enable 关闭窗口时隐藏 under 设置 → 通用. Closing the window keeps the app in the menu bar. Quitting stops transfers.']],
@@ -81,8 +81,8 @@ zh.transfer.push(['分片传输实测', 'NetdiskGo 0.18.0 的本地模拟测试�
 en.transfer.push(['Relay measurements', 'In a local simulation on NetdiskGo 0.18.0, median cumulative Go allocations were 8.05 MiB for a 64 MiB file and 8.39 MiB for a 512 MiB file. Median processing rates were 555.8 and 553.2 MiB/s respectively. These figures measure chunk copying and verification in memory. They exclude networking and do not measure peak app memory or drive speeds.'],
   ['Reproduce the run', 'Linux x86_64, Ryzen 9 7945HX, Go 1.27.5. In-memory endpoints, 4 MiB chunks, one warmup plus five runs per size. From the repository root run '+bench+'.'])
 
-zh.macos.splice(5, 0, ['使用 Homebrew 安装', '在终端运行 <code>brew install --cask pengstem/tap/netdiskgo</code>。这是项目维护的 <a href="https://github.com/pengstem/homebrew-tap">Homebrew Tap</a>，使用与官网下载相同的通用安装包。之后运行 <code>brew upgrade --cask netdiskgo</code> 升级。'])
-en.macos.splice(5, 0, ['Install with Homebrew', 'Run <code>brew install --cask pengstem/tap/netdiskgo</code>. The <a href="https://github.com/pengstem/homebrew-tap">project tap</a> uses the same universal disk image as the website. Update with <code>brew upgrade --cask netdiskgo</code>.'])
+zh.macos.splice(5, 0, ['使用 Homebrew 安装', '在终端运行 <code>brew install --cask pengstem/tap/netdiskgo</code>。这是项目维护的 <a href="https://github.com/pengstem/homebrew-tap">Homebrew Tap</a>，自动选择对应芯片的安装包。之后运行 <code>brew upgrade --cask netdiskgo</code> 升级。'])
+en.macos.splice(5, 0, ['Install with Homebrew', 'Run <code>brew install --cask pengstem/tap/netdiskgo</code>. The <a href="https://github.com/pengstem/homebrew-tap">project tap</a> selects the disk image for your Mac. Update with <code>brew upgrade --cask netdiskgo</code>.'])
 
 zh.faq[3] = ['百度网盘和夸克网盘有哪些功能差异？', '两个网盘都支持多账号、文件搜索、分片上传、断点下载、预览、转存和回收站。以下为 NetdiskGo 客户端内的功能对比。', [
   ['功能','百度网盘','夸克网盘'],

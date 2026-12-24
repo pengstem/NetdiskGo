@@ -18,8 +18,7 @@ async function suggestDownload(button) {
   const cn = document.documentElement.lang==='zh-CN'
   let label = name
   button.href = '#'+section.id
-  if (id==='macos') button.href = installer('universal')
-  else {
+  if (id!=='macos') {
     const hints = await navigator.userAgentData?.getHighEntropyValues(['architecture','bitness']).catch(()=>null)
     if (hints?.bitness==='64' && ['x86','arm'].includes(hints.architecture)) {
       const arm = hints.architecture==='arm'

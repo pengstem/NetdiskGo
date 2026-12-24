@@ -20,9 +20,9 @@ def downloads(release, english=False):
 
     rows = ["| System | Processor | Download |" if english else "| 系统 | 芯片 | 直接下载 |",
             "| --- | --- | --- |"]
-    dmg = link("Universal DMG" if english else "通用版 DMG", f"netdiskgo-{version}.dmg")
-    rows.append(f"| macOS | Apple M 系列 / Intel | {dmg} |" if not english
-                else f"| macOS | Apple silicon / Intel | {dmg} |")
+    for arch, chip in [("arm64", "Apple silicon" if english else "Apple 芯片（M 系列）"), ("amd64", "Intel")]:
+        dmg = link("DMG", f"netdiskgo-{version}-{arch}.dmg")
+        rows.append(f"| macOS | {chip} | {dmg} |")
     chips = [("amd64", "Intel / AMD (x64)"),
              ("arm64", "ARM64 (Snapdragon)" if english else "ARM64（如骁龙）")]
     for arch, chip in chips:
@@ -37,8 +37,8 @@ def downloads(release, english=False):
         image = link("AppImage", f"netdiskgo-{version}-linux-{cpu}.AppImage")
         archive = link("tar.gz", f"netdiskgo-{version}-linux-{arch}.tar.gz")
         rows.append(f"| Linux | {chip} | {image} · {archive} |")
-    rows.extend(["", "On Windows, check **Settings → System → About → System type**. On Linux, run `uname -m` (`x86_64` = Intel / AMD, `aarch64` = ARM64)." if english else
-                 "不确定芯片型号？Windows 打开「设置 → 系统 → 系统信息」查看「系统类型」。Linux 运行 `uname -m`，`x86_64` 选 Intel / AMD，`aarch64` 选 ARM64。"])
+    rows.extend(["", "On Mac, check ** → About This Mac**. On Windows, check **Settings → System → About → System type**. On Linux, run `uname -m` (`x86_64` = Intel / AMD, `aarch64` = ARM64)." if english else
+                 "不确定芯片型号？Mac 打开苹果菜单 →「关于本机」。Windows 打开「设置 → 系统 → 系统信息」查看「系统类型」。Linux 运行 `uname -m`，`x86_64` 选 Intel / AMD，`aarch64` 选 ARM64。"])
     return "\n".join(rows)
 
 
