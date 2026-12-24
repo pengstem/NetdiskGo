@@ -7,7 +7,7 @@
   <a href="https://github.com/pengstem/NetdiskGo/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/pengstem/NetdiskGo"></a>
   <a href="LICENSE"><img alt="Apache-2.0 许可证" src="https://img.shields.io/github/license/pengstem/NetdiskGo"></a>
 </p>
-<p align="center"><a href="https://pengstem.github.io/NetdiskGo/">官网</a> · <strong><a href="https://github.com/pengstem/NetdiskGo/releases/latest">下载最新版</a></strong> · <a href="#安装与更新">安装指南</a> · <a href="#常见问题">常见问题</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://pengstem.github.io/NetdiskGo/">官网</a> · <strong><a href="#安装与更新">下载最新版</a></strong> · <a href="#安装与更新">安装指南</a> · <a href="#常见问题">常见问题</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="README.en.md">English</a></p>
 
 ![NetdiskGo 浅色模式下的模拟网盘，左侧为导航和容量，右侧为文件列表、搜索和上传入口](docs/screenshots/list.png)
 
@@ -26,7 +26,21 @@
 
 ## 安装与更新
 
-[下载安装包](https://github.com/pengstem/NetdiskGo/releases/latest) · Intel / AMD 选 `amd64`，ARM 选 `arm64`。
+<!-- downloads -->
+
+| 系统 | 芯片 | 直接下载 |
+| --- | --- | --- |
+| macOS | Apple M 系列 / Intel | [通用版 DMG](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0.dmg) |
+| Windows | Intel / AMD (x64) | [安装版](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-setup-0.19.0-amd64.exe) · [便携版 ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/NetdiskGo-0.19.0-windows-amd64.zip) |
+| Windows | ARM64（如骁龙） | [安装版](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-setup-0.19.0-arm64.exe) · [便携版 ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/NetdiskGo-0.19.0-windows-arm64.zip) |
+| Debian / Ubuntu | Intel / AMD (x64) | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo_0.19.0_amd64.deb) |
+| Debian / Ubuntu | ARM64（如骁龙） | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo_0.19.0_arm64.deb) |
+| Linux | Intel / AMD (x64) | [AppImage](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0-linux-x86_64.AppImage) · [tar.gz](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0-linux-amd64.tar.gz) |
+| Linux | ARM64（如骁龙） | [AppImage](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0-linux-arm64.AppImage) · [tar.gz](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0-linux-arm64.tar.gz) |
+
+不确定芯片型号？Windows 打开「设置 → 系统 → 系统信息」查看「系统类型」。Linux 运行 `uname -m`，`x86_64` 选 Intel / AMD，`aarch64` 选 ARM64。
+
+<!-- /downloads -->
 
 分平台安装指南 · [macOS](https://pengstem.github.io/NetdiskGo/macos/) · [Windows](https://pengstem.github.io/NetdiskGo/windows/) · [Linux](https://pengstem.github.io/NetdiskGo/linux/)
 

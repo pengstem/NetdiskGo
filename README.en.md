@@ -7,7 +7,7 @@
   <a href="https://github.com/pengstem/NetdiskGo/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/pengstem/NetdiskGo"></a>
   <a href="LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/github/license/pengstem/NetdiskGo"></a>
 </p>
-<p align="center"><a href="https://pengstem.github.io/NetdiskGo/en/">Website</a> · <strong><a href="https://github.com/pengstem/NetdiskGo/releases/latest">Download</a></strong> · <a href="#installation-and-updates">Install</a> · <a href="#faq">FAQ</a> · <a href="CHANGELOG.md">Changelog (Chinese)</a> · <a href="README.md">简体中文</a></p>
+<p align="center"><a href="https://pengstem.github.io/NetdiskGo/en/">Website</a> · <strong><a href="#installation-and-updates">Download</a></strong> · <a href="#installation-and-updates">Install</a> · <a href="#faq">FAQ</a> · <a href="CHANGELOG.md">Changelog (Chinese)</a> · <a href="README.md">简体中文</a></p>
 
 ![NetdiskGo in light mode showing a demo drive with storage usage, file list, search and upload controls](docs/screenshots/list.png)
 
@@ -26,7 +26,21 @@
 
 ## Installation and updates
 
-[Download packages](https://github.com/pengstem/NetdiskGo/releases/latest) · Choose `amd64` for Intel / AMD or `arm64` for ARM.
+<!-- downloads -->
+
+| System | Processor | Download |
+| --- | --- | --- |
+| macOS | Apple silicon / Intel | [Universal DMG](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0.dmg) |
+| Windows | Intel / AMD (x64) | [Installer](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-setup-0.19.0-amd64.exe) · [Portable ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/NetdiskGo-0.19.0-windows-amd64.zip) |
+| Windows | ARM64 (Snapdragon) | [Installer](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-setup-0.19.0-arm64.exe) · [Portable ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/NetdiskGo-0.19.0-windows-arm64.zip) |
+| Debian / Ubuntu | Intel / AMD (x64) | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo_0.19.0_amd64.deb) |
+| Debian / Ubuntu | ARM64 (Snapdragon) | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo_0.19.0_arm64.deb) |
+| Linux | Intel / AMD (x64) | [AppImage](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0-linux-x86_64.AppImage) · [tar.gz](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0-linux-amd64.tar.gz) |
+| Linux | ARM64 (Snapdragon) | [AppImage](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0-linux-arm64.AppImage) · [tar.gz](https://github.com/pengstem/NetdiskGo/releases/download/v0.19.0/netdiskgo-0.19.0-linux-arm64.tar.gz) |
+
+On Windows, check **Settings → System → About → System type**. On Linux, run `uname -m` (`x86_64` = Intel / AMD, `aarch64` = ARM64).
+
+<!-- /downloads -->
 
 Installation guides · [macOS](https://pengstem.github.io/NetdiskGo/en/macos/) · [Windows](https://pengstem.github.io/NetdiskGo/en/windows/) · [Linux](https://pengstem.github.io/NetdiskGo/en/linux/)
 

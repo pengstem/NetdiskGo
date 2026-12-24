@@ -198,7 +198,22 @@ jobs:
     needs: [version, build]
     runs-on: ubuntu-latest
     steps:
-      - name: Publish the release
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Publish with verified download links
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "${{ needs.version.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release view "$TAG" --json tagName,assets,body |
+            python3 tools/release/downloads.py > "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --draft=false --latest
+      - name: Point both READMEs to the published packages
+        run: |
+          git diff --quiet -- README.md README.en.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh download links for ${{ needs.version.outputs.tag }} [skip ci]" -- README.md README.en.md
+          git pull --rebase origin main
+          git push origin HEAD:main
