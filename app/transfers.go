@@ -19,12 +19,41 @@ import (
 
 // transfersState is the transfers page.
 type transfersState struct {
-	tab   int // 0 going, 1 done
-	tasks []transfer.Task
-	gen   int // counts changes of tasks
+	tab    int // 0 going, 1 done
+	tasks  []transfer.Task
+	gen    int // counts changes of tasks
+	follow *previewDownload
 
 	speeds  []float64 // the total speed each second, the latest last
 	sampled time.Time // when speeds last took a sample
+}
+
+// A download from an unavailable preview follows just that task until
+// completion or until the user leaves the page or changes tabs.
+type previewDownload struct {
+	id        int64
+	preparing string // file name until the first queue snapshot includes it
+}
+
+// Either the task ID or the first snapshot (possibly already done) can arrive first.
+func (x *transfersState) syncPreviewDownload() {
+	d := x.follow
+	if d == nil || d.id == 0 {
+		return
+	}
+	for _, t := range x.tasks {
+		if t.ID == d.id {
+			d.preparing = ""
+			if t.State == transfer.Done {
+				x.tab = 1
+				x.follow = nil
+			}
+			return
+		}
+	}
+	if d.preparing == "" {
+		x.follow = nil // removed
+	}
 }
 
 // startTransfers starts the queue of a session.
@@ -42,6 +71,7 @@ func (a *App) startTransfers() {
 			if a.xfer == m {
 				a.transfers.tasks = tasks
 				a.transfers.gen++
+				a.transfers.syncPreviewDownload()
 				a.showTransfers(tasks)
 			}
 		})
@@ -100,17 +130,31 @@ func (a *App) download(files []baidu.File) {
 	if a.xfer == nil || len(files) == 0 {
 		return
 	}
-	if len(files) == 1 && !files[0].IsDir && files[0].Size > 0 && a.isQuark() {
-		a.chooseFast(func(enabled bool) {
-			if enabled {
-				a.autoDownload(files[0])
-				return
-			}
-			a.queueDownloads(files)
-		})
+	if len(files) == 1 && !files[0].IsDir {
+		a.downloadFile(files[0], false)
 		return
 	}
 	a.queueDownloads(files)
+}
+
+func (a *App) downloadFile(f baidu.File, reveal bool) {
+	start := func(fast bool) {
+		var follow *previewDownload
+		if reveal {
+			follow = &previewDownload{preparing: f.Name}
+			a.transfers.tab, a.transfers.follow = 0, follow
+			a.router.Push("/transfers")
+		} else if !fast {
+			a.queueDownloads([]baidu.File{f})
+			return
+		}
+		a.queueFile(f, fast, follow)
+	}
+	if f.Size > 0 && a.isQuark() {
+		a.chooseFast(start)
+	} else {
+		start(false)
+	}
 }
 
 func (a *App) queueDownloads(files []baidu.File) {
@@ -118,7 +162,7 @@ func (a *App) queueDownloads(files []baidu.File) {
 	defer a.refresh()
 	a.pendingToasts = append(a.pendingToasts, ui.Toast{
 		Title: "已加入下载：" + countLabel(files), Type: "success", Action: "查看", Timeout: briefToast,
-		OnAction: func() { a.router.Push("/transfers") },
+		OnAction: func() { a.closePreview(); a.router.Push("/transfers") },
 	})
 }
 
@@ -296,12 +340,31 @@ func (a *App) transfersPage(t *ui.Theme, p *palette) {
 	})
 	type page struct {
 		empty, reading bool
+		preparing      string
 		tab            int
 	}
 	ui.DynamicOn(func() page {
 		a.revision.Get()
-		return page{len(rows.Get()) == 0, a.xfer != nil && a.xfer.Reading() > 0 && x.tab == 0, x.tab}
+		var preparing string
+		if x.follow != nil {
+			preparing = x.follow.preparing
+		}
+		return page{
+			empty:     len(rows.Get()) == 0,
+			reading:   a.xfer != nil && a.xfer.Reading() > 0 && x.tab == 0,
+			preparing: preparing,
+			tab:       x.tab,
+		}
 	}, func(v page) {
+		if v.preparing != "" {
+			ui.Row().Style(style.Gap(8), style.Padding(12, 20), style.Align(style.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("正在准备下载「"+v.preparing+"」").Style(style.SingleLine(true), style.Shrink(1), style.TextColor(t.TextMuted))
+			})
+			if v.empty {
+				return
+			}
+		}
 		reading := v.reading
 		if v.empty && reading {
 			ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner().Label("正在读取文件夹") })
@@ -339,7 +402,7 @@ func (a *App) transfersPage(t *ui.Theme, p *palette) {
 // transfer page is hidden. The clock stops once all samples are idle.
 func (a *App) sampleTransfers() {
 	c := ui.Current()
-	ui.DynamicOn(func() bool { a.revision.Get(); n, _ := a.transferPulse(); return n > 0 || len(a.transfers.speeds) > 0 }, func(active bool) {
+	ui.Watch(func() bool { a.revision.Get(); n, _ := a.transferPulse(); return n > 0 || len(a.transfers.speeds) > 0 }, func(active, _ bool) {
 		if !active {
 			return
 		}
@@ -621,8 +684,10 @@ func (a *App) transfersToolbar(t *ui.Theme, p *palette) {
 		return
 	}
 	tab := ui.NewSignal(a.transfers.tab)
+	ui.Watch(func() int { a.revision.Get(); return a.transfers.tab }, func(i, _ int) { tab.Set(i) })
 	ui.Watch(tab.Get, func(i, _ int) {
 		if a.transfers.tab != i {
+			a.transfers.follow = nil
 			a.transfers.tab = i
 			a.refresh()
 		}

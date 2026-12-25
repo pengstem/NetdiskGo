@@ -228,25 +228,26 @@ func (m *Manager) add(t *Task) {
 	m.tasks = append(m.tasks, t)
 }
 
-// AddSelfDownload queues a confirmed self-transfer. Resuming uses the
-// existing receipt, even after the client restarts.
-func (m *Manager) AddSelfDownload(f baidu.File, localDir string, r remote.SelfReceipt) {
-	go func() {
-		m.mu.Lock()
-		if m.closed {
-			m.mu.Unlock()
-			return
-		}
-		taken := map[string]bool{}
-		for _, t := range m.tasks {
-			taken[t.Local] = true
-		}
-		dest := uniquePath(filepath.Join(localDir, f.Name), taken)
-		m.add(&Task{Kind: Download, Name: f.Name, Remote: f.Path, Local: dest, Size: f.Size, MD5: f.MD5, Self: &r})
-		m.save()
+// AddDownload queues one file and returns its task ID. Call it off the UI
+// thread: choosing a free name and saving the queue both touch the disk.
+// A self-transfer keeps its receipt across pauses and restarts.
+func (m *Manager) AddDownload(f baidu.File, localDir string, self *remote.SelfReceipt) int64 {
+	m.mu.Lock()
+	if m.closed {
 		m.mu.Unlock()
-		m.schedule()
-	}()
+		return 0
+	}
+	taken := map[string]bool{}
+	for _, t := range m.tasks {
+		taken[t.Local] = true
+	}
+	dest := uniquePath(filepath.Join(localDir, f.Name), taken)
+	task := &Task{Kind: Download, Name: f.Name, Remote: f.Path, Local: dest, Size: f.Size, MD5: f.MD5, Self: self}
+	m.add(task)
+	m.save()
+	m.mu.Unlock()
+	m.schedule()
+	return task.ID
 }
 
 // AddDownloads queues files and the files of folders, saving them under

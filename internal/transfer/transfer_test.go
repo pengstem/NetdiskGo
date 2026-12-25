@@ -435,10 +435,10 @@ func TestSelfTransfer(t *testing.T) {
 		m := New(disk, baidu.Expired, file)
 		defer m.Close()
 		c.expire.Store(1)
-		m.AddSelfDownload(baidu.File{Name: "大文件.bin", Path: "/大文件.bin", Size: int64(len(data))}, dir, remote.SelfReceipt{FileID: "id", Message: "message", Conversation: "self"})
+		id := m.AddDownload(baidu.File{Name: "大文件.bin", Path: "/大文件.bin", Size: int64(len(data))}, dir, &remote.SelfReceipt{FileID: "id", Message: "message", Conversation: "self"})
 		task := wait(t, m, Done)
 		got, err := os.ReadFile(task.Local)
-		if err != nil || !bytes.Equal(got, data) || task.Self == nil || disk.calls.Load() < 2 || (c.links.Load() > 0) != fail {
+		if task.ID != id || err != nil || !bytes.Equal(got, data) || task.Self == nil || disk.calls.Load() < 2 || (c.links.Load() > 0) != fail {
 			t.Fatalf("bytes %d, calls %d, normal %d, err %v", len(got), disk.calls.Load(), c.links.Load(), err)
 		}
 		saved, err := os.ReadFile(file)

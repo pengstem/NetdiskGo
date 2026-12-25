@@ -9,6 +9,7 @@ import (
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/quark"
+	"github.com/pengstem/NetdiskGo/internal/remote"
 	"github.com/pengstem/NetdiskGo/internal/stream"
 )
 
@@ -76,25 +77,34 @@ func (a *App) fastLink(f baidu.File, enabled bool) stream.FastLink {
 	}
 }
 
-func (a *App) autoDownload(f baidu.File) {
-	c, ok := a.sess.client.(*quark.Client)
-	if !ok {
-		a.queueDownloads([]baidu.File{f})
-		return
-	}
-	dir := a.settings.downloadDir()
+// queueFile prepares a single download, optionally through Quark's self-transfer.
+func (a *App) queueFile(f baidu.File, fast bool, follow *previewDownload) {
+	m, dir := a.xfer, a.settings.downloadDir()
+	c, _ := a.sess.client.(*quark.Client)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		defer cancel()
-		receipt, err := c.SendSelf(ctx, f)
-		a.updateFor(c, func() {
-			if err != nil {
-				a.xfer.AddDownloads([]baidu.File{f}, dir)
-				a.toast("快传不可用，已改用普通下载", "")
+		var self *remote.SelfReceipt
+		if fast && c != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			receipt, err := c.SendSelf(ctx, f)
+			cancel()
+			if err == nil {
+				self = &receipt
+			}
+		}
+		id := m.AddDownload(f, dir, self)
+		a.update(func() {
+			if a.xfer != m || id == 0 {
 				return
 			}
-			a.xfer.AddSelfDownload(f, dir, receipt)
-			a.toast("已加入快传下载："+f.Name, "success")
+			if follow != nil && a.transfers.follow == follow {
+				follow.id = id
+				a.transfers.syncPreviewDownload()
+			}
+			if fast && self == nil {
+				a.toast("快传不可用，已改用普通下载", "")
+			} else if follow == nil {
+				a.toast("已加入快传下载："+f.Name, "success")
+			}
 		})
 	}()
 }

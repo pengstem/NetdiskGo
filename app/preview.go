@@ -464,12 +464,25 @@ func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
 			})
 		}
 		glassButton("download", "下载").OnClick(func() {
-			a.download([]baidu.File{pv.file})
+			a.downloadPreview(pv)
 		})
 		glassButton("x", "关闭").OnClick(func() {
 			a.closePreview()
 		})
 	})
+}
+
+// Keep a readable preview open for background saves. When the only
+// content is a download prompt, take the user straight to the file.
+func (a *App) downloadPreview(pv *previewState) {
+	if a.pv != pv || a.xfer == nil {
+		return
+	}
+	reveal := pv.err != "" || (!pv.loading && !pv.hasImage() && pv.doc == nil && pv.player == nil && pv.buf == nil)
+	if reveal {
+		a.closePreview()
+	}
+	a.downloadFile(pv.file, reveal)
 }
 
 // zoomable reports whether the preview zooms: a picture, or a PDF.
@@ -570,7 +583,7 @@ func (a *App) previewMessage(t *ui.Theme, p *palette, pv *previewState, ic, msg 
 		ui.Text(msg).Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center))
 		ui.Row().Style(style.Gap(8)).Style(style.MarginTop(6)).Children(func() {
 			pill(t, p, "download", "下载到本地", true).OnClick(func() {
-				a.download([]baidu.File{pv.file})
+				a.downloadPreview(pv)
 			})
 		})
 	})
@@ -718,7 +731,7 @@ func (a *App) imageMenu(img ui.Element, pv *previewState) {
 		}
 		m.Separator()
 		m.Item("下载").OnClick(func() {
-			a.download([]baidu.File{pv.file})
+			a.downloadPreview(pv)
 		})
 	})
 }

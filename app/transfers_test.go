@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
 	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
 
@@ -120,4 +122,121 @@ func TestSpeedCard(t *testing.T) {
 		}
 	}
 	save(t, tt, "transfers-going")
+}
+
+func TestPreviewDownload(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	a.settings.DownloadDir = t.TempDir()
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "预算.xlsx")
+	tt.Advance(time.Second)
+	r, ok := tt.Find("预算.xlsx")
+	if !ok {
+		t.Fatal("missing spreadsheet")
+	}
+	pt := ui.Point{X: r.X + 5, Y: r.Y + 5}
+	tt.ClickAt(pt)
+	tt.ClickCount(pt, 2)
+	waitFor(t, tt, "下载到本地")
+	tt.Advance(time.Second)
+	mustClick(t, tt, "下载到本地")
+	waitUntil(t, tt, "download finished", func() bool {
+		return len(a.transfers.tasks) == 1 && a.transfers.tasks[0].State == transfer.Done
+	})
+	tt.Advance(time.Second)
+	if a.pv != nil || a.router.Path() != "/transfers" || a.transfers.tab != 1 {
+		t.Fatalf("after download: preview=%t route=%s tab=%d texts=%q", a.pv != nil, a.router.Path(), a.transfers.tab, tt.Texts())
+	}
+	waitFor(t, tt, "预算.xlsx")
+	if _, ok := tt.Find("在文件夹中显示"); !ok {
+		t.Fatalf("missing downloaded file actions: %q", tt.Texts())
+	}
+}
+
+func TestPreviewDownloadWhileQueued(t *testing.T) {
+	for _, action := range []string{"wait", "leave", "switch tabs"} {
+		t.Run(action, func(t *testing.T) {
+			a, tt, _ := signedIn(t)
+			a.settings.DownloadDir = t.TempDir()
+			a.router.Push(filesRoute("/文档"))
+			waitFor(t, tt, "预算.xlsx")
+			f := fileNamed(t, a, "/文档", "预算.xlsx")
+			a.download([]baidu.File{f})
+			waitUntil(t, tt, "previous download", func() bool {
+				return len(a.transfers.tasks) == 1 && a.transfers.tasks[0].State == transfer.Done
+			})
+			a.xfer.Hold()
+			a.transfers.tab = 1
+			a.open(f)
+			waitFor(t, tt, "下载到本地")
+			tt.Advance(time.Second)
+			mustClick(t, tt, "下载到本地")
+			waitFor(t, tt, "进行中 1")
+			tt.Advance(time.Second)
+			if a.pv != nil || a.transfers.tab != 0 || !tt.HasText("预算.xlsx") || tt.HasText("清除已完成") {
+				t.Fatalf("queued task not visible: %q", tt.Texts())
+			}
+			switch action {
+			case "leave":
+				a.router.Back()
+				tt.Advance(time.Second)
+			case "switch tabs":
+				mustClick(t, tt, "已完成 1")
+				tt.Advance(time.Second)
+				mustClick(t, tt, "进行中 1")
+				tt.Advance(time.Second)
+			}
+			a.xfer.Unhold()
+			waitUntil(t, tt, "second download", func() bool {
+				return a.transfers.tasks[0].State == transfer.Done
+			})
+			tt.Advance(time.Second)
+			switch action {
+			case "wait":
+				waitFor(t, tt, "清除已完成")
+				if !tt.HasText(transferDetail(a.transfers.tasks[0])) {
+					t.Fatalf("missing new download: %q", tt.Texts())
+				}
+			case "leave":
+				if a.currentDir() != "/文档" || a.transfers.tab != 0 {
+					t.Fatal("download overrode back navigation")
+				}
+			case "switch tabs":
+				if a.transfers.tab != 0 || !tt.HasText("没有正在进行的传输") {
+					t.Fatalf("download overrode tab selection: %q", tt.Texts())
+				}
+			}
+		})
+	}
+}
+
+func TestPreviewDownloadKeepsReadableFileOpen(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	a.settings.DownloadDir = t.TempDir()
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "读我.txt")
+	a.open(fileNamed(t, a, "/文档", "读我.txt"))
+	waitFor(t, tt, "复制全文")
+	tt.Advance(time.Second)
+	mustClick(t, tt, "下载")
+	waitUntil(t, tt, "background download", func() bool {
+		return len(a.transfers.tasks) == 1 && a.transfers.tasks[0].State == transfer.Done
+	})
+	if a.pv == nil || a.currentDir() != "/文档" {
+		t.Fatal("background save interrupted reading")
+	}
+}
+
+func TestPreviewDownloadFailedPreview(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	a.settings.DownloadDir = t.TempDir()
+	srv.Add(fakepan.Node{Path: "/文档/损坏.png", Data: []byte("invalid image")})
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "损坏.png")
+	a.open(fileNamed(t, a, "/文档", "损坏.png"))
+	waitFor(t, tt, "下载到本地")
+	tt.Advance(time.Second)
+	mustClick(t, tt, "下载")
+	waitFor(t, tt, "清除已完成")
+	waitFor(t, tt, "在文件夹中显示")
 }
