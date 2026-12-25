@@ -2,6 +2,8 @@ package remote
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -87,4 +89,32 @@ func (l *Link) Read(ctx context.Context, off int64, dst []byte, tries int, delay
 		}
 	}
 	return err
+}
+
+// FileLink validates the requested byte range and the listed file size
+// before forwarding data to a destination that cannot roll back a write.
+func FileLink(src Source, expired Expired, path string, size int64) *Link {
+	return &Link{Source: checkedSource{src, size}, Expired: expired, Path: path}
+}
+
+// Reject a server that ignores a range or serves a different file size.
+// This matters in particular for files listed without a checksum.
+type checkedSource struct {
+	Source
+	size int64
+}
+
+func (s checkedSource) Fetch(ctx context.Context, link string, off, n int64) (*http.Response, error) {
+	resp, err := s.Source.Fetch(ctx, link, off, n)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusOK && off == 0 && n == s.size && resp.ContentLength == n {
+		return resp, nil
+	}
+	if resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", off, off+n-1, s.size) {
+		resp.Body.Close()
+		return nil, errors.New("源文件大小或下载范围已变化，请刷新后重试")
+	}
+	return resp, nil
 }

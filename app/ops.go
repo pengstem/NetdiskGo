@@ -340,7 +340,7 @@ func (a *App) selectionBar(t *ui.Theme, p *palette, l *listing, page ui.Element)
 					}
 				})
 			}
-			action("download", "下载", a.download)
+			a.dragDownload(action("download", "下载", a.download), l.chosen)
 			action("share-2", "分享", a.share)
 			action("move", "移动", func(files []baidu.File) { a.ask(dlgMove, l.dir, files) })
 			action("copy", "复制", func(files []baidu.File) { a.ask(dlgCopy, l.dir, files) })

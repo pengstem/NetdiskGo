@@ -1,6 +1,10 @@
 package app
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -239,4 +243,38 @@ func TestPreviewDownloadFailedPreview(t *testing.T) {
 	mustClick(t, tt, "下载")
 	waitFor(t, tt, "清除已完成")
 	waitFor(t, tt, "在文件夹中显示")
+}
+
+func TestFilePromises(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	data := bytes.Repeat([]byte("netdisk"), 200000)
+	srv.Add(fakepan.Node{Path: "/large.txt", Data: data})
+	files := []baidu.File{
+		{Name: "empty", Path: "/empty"},
+		{Name: "large.txt", Path: "/large.txt", Size: int64(len(data))},
+	}
+	offer := a.filePromises(files)
+	var out bytes.Buffer
+	for i, p := range offer {
+		if p.Name != files[i].Name || p.Size != files[i].Size {
+			t.Fatalf("file %d metadata mismatch", i)
+		}
+		if err := p.Write(t.Context(), &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !bytes.Equal(out.Bytes(), data) {
+		t.Fatal("promised bytes differ from source")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := offer[1].Write(ctx, io.Discard); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled write returned %v", err)
+	}
+	files[1].Size--
+	out.Reset()
+	if err := a.filePromises(files)[1].Write(t.Context(), &out); err == nil || out.Len() != 0 {
+		t.Fatal("wrote bytes after the source size changed")
+	}
+	waitFor(t, tt, "无法保存「large.txt」，请点击下载重试")
 }

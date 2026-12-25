@@ -109,9 +109,13 @@ The file browser supports keyboard shortcuts, light and dark modes, and list and
 
 On Quark, choose **设置 → 传输 → 测速** to measure download speed. The test reads up to 512 MiB from files of at least 24 MiB. It never saves the files or sends them to your chat. You can cancel at any time. With **自动优化传输** enabled, NetdiskGo uses the results for the current account and plan to choose connection counts, block size and simultaneous downloads. Manual mode keeps your connection and file counts.
 
+On macOS and Windows, select one or more files and drag the **下载** button to a folder in Finder or File Explorer. You can also drag the same button in a preview. These copies share the download speed limit. Keep the app open and stay signed in to the same account until the copy finishes. For folders, Quark fast transfers or resumable downloads, click **下载**.
+
 Open **传输** to check progress, pause transfers or resume them. Downloads use multiple connections. Quark supports instant uploads for matching files and can reuse uploaded parts during the same session. After a restart, NetdiskGo requests fresh upload credentials.
 
 Closing the window quits the app by default. To keep transfers running, turn on **设置 → 通用 → 关闭窗口时隐藏**. This also shows the system tray or macOS menu bar icon. You can enable the icon separately. Turning it off restores the default window behavior.
+
+Open the icon menu to see the number of unfinished tasks and the current speed, or to pause or resume transfers. On macOS and Linux desktops with notification buttons, you can also locate files or open **传输 → 已完成** from a completion notification.
 
 ## Copying between drives
 
@@ -130,6 +134,8 @@ Under **分享**, you can also copy access codes or revoke your own links. On ma
 ## File previews and video playback
 
 Double-click an image, document or source file to preview it. You can also listen to audio files. Zoom in on PDFs or search text with `Ctrl+F` or `⌘F`. In a wide window, use the Markdown outline to jump to headings or drag the code minimap to scroll.
+
+In a code preview, click to the left of a line number to add or remove a bookmark. Use **行书签** in the toolbar to jump to a marked line. Bookmarks clear when you close the preview.
 
 To skim a video, hover over its filename, click **预览视频画面** and move the pointer left or right. Format support depends on system codecs.
 

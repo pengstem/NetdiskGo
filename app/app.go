@@ -142,6 +142,13 @@ func (a *App) askToQuit() bool {
 		n += len(a.relay.queue)
 		detail = "跨网盘分享会停止，已传好的文件会保留。其他传输会在下次打开时继续。"
 	}
+	if a.transfers.dragFiles > 0 {
+		n += a.transfers.dragFiles
+		detail = "退出会中断拖出保存。传输队列中的任务下次打开时可以继续。"
+		if a.relay != nil && a.relay.cancel != nil {
+			detail += "跨网盘分享也会停止。"
+		}
+	}
 	switch {
 	case n == 0 || a.quitOK.Load():
 		return false

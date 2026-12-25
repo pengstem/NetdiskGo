@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 )
 
@@ -22,28 +21,6 @@ type Relay struct {
 	Progress func(int64)
 }
 
-// Reject a server that ignores a range or serves a different file size.
-// This matters in particular for files listed without a checksum.
-type relaySource struct {
-	Source
-	size int64
-}
-
-func (s relaySource) Fetch(ctx context.Context, link string, off, n int64) (*http.Response, error) {
-	resp, err := s.Source.Fetch(ctx, link, off, n)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode == http.StatusOK && off == 0 && n == s.size && resp.ContentLength == n {
-		return resp, nil
-	}
-	if resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", off, off+n-1, s.size) {
-		resp.Body.Close()
-		return nil, errors.New("源文件大小或下载范围已变化，请刷新后重试")
-	}
-	return resp, nil
-}
-
 // Parts overlaps a single upload with at most one download. A slow
 // destination holds the two buffers and stops further reads. The caller
 // must only commit the returned part tags on success.
@@ -53,7 +30,7 @@ func (r Relay) Parts(ctx context.Context, block int64, send func(context.Context
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	link := Link{Source: relaySource{r.Source, r.Size}, Expired: r.Expired, Path: r.Path}
+	link := FileLink(r.Source, r.Expired, r.Path, r.Size)
 	n := max(1, int((r.Size+block-1)/block))
 	free := make(chan []byte, 2)
 	for i := range min(n, 2) {

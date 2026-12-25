@@ -38,7 +38,7 @@ func (a *App) traySetting(t *ui.Theme, p *palette) {
 			})
 		})
 	}
-	row("在"+trayName()+"显示图标", "可从图标打开主窗口或退出应用。关闭图标后，关窗将退出应用", &s.ShowTray, func(on bool) {
+	row("在"+trayName()+"显示图标", "可在菜单中查看、暂停或继续传输。关闭图标后，关窗将退出应用", &s.ShowTray, func(on bool) {
 		s.ShowTray = on
 		if !on {
 			s.CloseToTray = false
@@ -120,19 +120,62 @@ func (a *App) updateTray() {
 	}
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID: "main", Icon: b.Bytes(), IconIsTemplate: true, ToolTip: "NetdiskGo",
-		Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.ShowWindow() }},
-			mygo.Separator(),
-			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-		}),
+		Menu: a.trayMenu(),
 	})
 	if err != nil {
 		a.trayUnavailable()
 		return
 	}
 	tray.OnClick(a.ShowWindow)
+	tray.OnMenuWillOpen(a.refreshTrayMenu)
 	a.tray.icon = tray
 	a.checkTray(false)
+}
+
+func (a *App) refreshTrayMenu() {
+	if tray := a.tray.icon; tray != nil {
+		tray.SetMenu(a.trayMenu())
+	}
+}
+
+// Keep stable IDs so Linux can patch an open menu. A menu can outlive
+// the signed-in session, so never apply its commands to a different queue.
+func (a *App) trayMenu() *mygo.Menu {
+	items := []*mygo.MenuItem{
+		{ID: "show", Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.ShowWindow() }},
+	}
+	if m := a.xfer; m != nil {
+		n := a.transfers.counts()
+		label := "查看传输"
+		if n.going > 0 {
+			label += " · " + itoa(n.going) + " 项未完成"
+			if _, speed := a.transferPulse(); speed > 0 {
+				label += " · " + humanSpeed(speed)
+			}
+		}
+		items = append(items, &mygo.MenuItem{ID: "transfers", Label: label, Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.ShowWindow()
+			a.update(func() {
+				if a.xfer == m {
+					a.openTransfers(0)
+				}
+			})
+		}})
+		if n.going > 0 {
+			id, label, run := "pause", "全部暂停", m.PauseAll
+			if n.going == n.stopped {
+				id, label, run = "resume", "全部开始", m.ResumeAll
+			}
+			items = append(items, &mygo.MenuItem{ID: id, Label: label, Click: func(*mygo.MenuItem, *mygo.Window) {
+				if a.xfer == m {
+					run()
+				}
+			}})
+		}
+	}
+	return mygo.NewMenu(append(items, mygo.Separator(), &mygo.MenuItem{
+		ID: "quit", Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() },
+	}))
 }
 
 func (a *App) trayUnavailable() {

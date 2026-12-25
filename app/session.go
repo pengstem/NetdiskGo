@@ -390,6 +390,10 @@ func (a *App) onSignedIn() {
 	a.clipCheck = true
 	a.startThumbs()
 	a.startTransfers()
+	if open := a.sys.pendingNotification; open != nil {
+		a.sys.pendingNotification = nil
+		open()
+	}
 	if srv, err := stream.Start(a.sess.client, baidu.Expired); err == nil {
 		a.stream = srv
 	} else {

@@ -54,6 +54,7 @@ func main() {
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.Shutdown() })
 	// Before Run, to hear of a click that launched the app.
 	mygo.App.OnNotificationClick(a.Notification)
+	mygo.App.OnNotificationAction(a.NotificationAction)
 	mygo.App.WhenReady(func() {
 		if !alone && runtime.GOOS == "darwin" {
 			// Keep Check for Updates available before sign-in, too.

@@ -32,6 +32,40 @@ type partMeta struct {
 	Blocks []bool `json:"blocks"`
 }
 
+// DownloadTo streams a file into a sequential destination such as Finder.
+// Validate each range before handing bytes to a writer that cannot seek.
+func (m *Manager) DownloadTo(ctx context.Context, w io.Writer, path string, size int64) error {
+	if size < 0 {
+		return errors.New("未知文件大小")
+	}
+	link := remote.FileLink(m.nd, m.expired, path, size)
+	buf := make([]byte, min(size, 1<<20))
+	for off := int64(0); off < size; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		part := buf[:min(int64(len(buf)), size-off)]
+		if err := link.Read(ctx, off, part, 3, 0); err != nil {
+			return err
+		}
+		if err := m.down.wait(ctx, int64(len(part))); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, err := w.Write(part)
+		if err != nil {
+			return err
+		}
+		if n != len(part) {
+			return io.ErrShortWrite
+		}
+		off += int64(n)
+	}
+	return ctx.Err()
+}
+
 // download fetches a file in blocks over several connections into a part
 // file, which becomes the file once whole.
 func (m *Manager) download(ctx context.Context, t *Task) error {

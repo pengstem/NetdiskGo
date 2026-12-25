@@ -19,6 +19,10 @@ import (
 
 // transfersState is the transfers page.
 type transfersState struct {
+	dragContext context.Context
+	cancelDrags context.CancelFunc
+	dragFiles   int
+
 	tab    int // 0 going, 1 done
 	tasks  []transfer.Task
 	gen    int // counts changes of tasks
@@ -93,6 +97,7 @@ func (a *App) startTransfers() {
 	}
 	a.xfer = m
 	a.transfers.tasks = m.Tasks()
+	a.refreshTrayMenu()
 	a.holdTransfers()
 }
 
@@ -101,7 +106,11 @@ func (a *App) stopTransfers() {
 		a.xfer.Close()
 		a.xfer = nil
 	}
+	if a.transfers.cancelDrags != nil {
+		a.transfers.cancelDrags()
+	}
 	a.transfers = transfersState{}
+	a.refreshTrayMenu()
 	a.gathers = nil
 	a.showTransfers(nil)
 }
@@ -115,13 +124,8 @@ func (a *App) finished(t transfer.Task) {
 		a.toast("「"+t.Name+"」传输失败："+t.Err, "error")
 		return
 	}
-	// A click shows the file (Notification), so each has its own ID.
-	verb, id := "下载", "file:"+t.Local
-	if t.Kind == transfer.Upload {
-		verb, id = "上传", "dir:"+path.Dir(t.Remote)
-	}
 	if a.win != nil && !a.win.IsFocused() {
-		mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: verb + "完成", Body: t.Name, Group: "transfers"}).Show()
+		mygo.NewNotification(transferNotification(a.sess.user.UK, t)).Show()
 	}
 }
 
@@ -677,6 +681,28 @@ func (a *App) transferActions(t *ui.Theme, p *palette, task transfer.Task) {
 	})
 }
 
+type taskCounts struct{ stopped, going, done int }
+
+func (x *transfersState) counts() (n taskCounts) {
+	for _, task := range x.tasks {
+		if task.State == transfer.Done {
+			n.done++
+			continue
+		}
+		n.going++
+		if task.State == transfer.Paused || task.State == transfer.Failed {
+			n.stopped++
+		}
+	}
+	return n
+}
+
+func (a *App) openTransfers(tab int) {
+	a.closePreview()
+	a.transfers.tab, a.transfers.follow = tab, nil
+	a.router.Push("/transfers")
+}
+
 // transfersToolbar is the title bar's controls on the transfers page.
 func (a *App) transfersToolbar(t *ui.Theme, p *palette) {
 	m := a.xfer
@@ -692,28 +718,16 @@ func (a *App) transfersToolbar(t *ui.Theme, p *palette) {
 			a.refresh()
 		}
 	})
-	type counts struct{ stopped, going, done int }
-	ui.DynamicOn(func() counts {
+	ui.DynamicOn(func() taskCounts {
 		a.revision.Get()
-		stopped, going, done := 0, 0, 0
-		for _, task := range a.transfers.tasks {
-			if task.State == transfer.Paused || task.State == transfer.Failed {
-				stopped++
-			}
-			if task.State == transfer.Done {
-				done++
-			} else {
-				going++
-			}
-		}
-		return counts{stopped, going, done}
-	}, func(n counts) {
+		return a.transfers.counts()
+	}, func(n taskCounts) {
 		stopped, going, done := n.stopped, n.going, n.done
 		tabs := choice(t, p, tab, a.compact, "进行中 "+itoa(going), "已完成 "+itoa(done)).Label("传输")
 		if !a.compact {
 			tabs.Style(style.Width(190))
 		}
-		if a.activeTransfers() > 0 {
+		if going > stopped {
 			pill(t, p, "", "全部暂停", false).OnClick(func() {
 				m.PauseAll()
 			})

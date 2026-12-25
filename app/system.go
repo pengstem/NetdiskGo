@@ -2,6 +2,8 @@ package app
 
 import (
 	"math"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,8 +14,9 @@ import (
 
 // systemState is what the app has told the system, and heard from it.
 type systemState struct {
-	offline bool // the computer has no network
-	asleep  bool // the computer sleeps, or just woke
+	pendingNotification func() // navigation requested before the first sign-in
+	offline             bool   // the computer has no network
+	asleep              bool   // the computer sleeps, or just woke
 
 	badge    int     // the count on the Dock icon
 	progress float64 // the bar on it, in hundredths
@@ -123,23 +126,62 @@ func transferProgress(tasks []transfer.Task) (int, float64) {
 	return n, float64(done) / float64(size)
 }
 
-// Notification opens what a clicked notification tells of: a download in
-// its folder, the folder an upload went into in the window. Its id is
-// one finished gives, "file:<local path>" or "dir:<netdisk folder>".
-func (a *App) Notification(id string) {
+func transferNotification(uk int64, t transfer.Task) mygo.NotificationOptions {
+	title, target, reveal := "下载完成", "file:"+t.Local, "在文件夹中显示"
+	if t.Kind == transfer.Upload {
+		title, target, reveal = "上传完成", "dir:"+t.Remote, "在网盘中显示"
+	}
+	return mygo.NotificationOptions{
+		ID: strconv.FormatInt(uk, 10) + ":" + target, Title: title, Body: t.Name, Group: "transfers",
+		Actions: []mygo.NotificationAction{
+			{ID: "reveal", Title: reveal, Foreground: true},
+			{ID: "completed", Title: "查看已完成", Foreground: true},
+		},
+	}
+}
+
+// Notification also handles clicks on older notifications, whose dir:
+// target was already the parent directory.
+func (a *App) Notification(id string) { a.NotificationAction(id, "reveal") }
+
+func (a *App) NotificationAction(id, action string) {
 	kind, arg, _ := strings.Cut(id, ":")
-	switch kind {
-	case "file":
-		mygo.Shell.ShowItemInFolder(arg)
-	case "dir":
-		if a.win == nil {
-			return // the click launched the app: it opens on its files
+	uk, err := strconv.ParseInt(kind, 10, 64)
+	if err == nil {
+		kind, arg, _ = strings.Cut(arg, ":")
+		if kind == "dir" {
+			arg = path.Dir(arg)
 		}
+	}
+	if arg == "" || (kind != "file" && kind != "dir") || (action != "reveal" && action != "completed") {
+		return
+	}
+	if action == "reveal" && kind == "file" {
+		mygo.Shell.ShowItemInFolder(arg)
+		return
+	}
+	open := func() {
+		if err == nil && uk != a.sess.user.UK {
+			a.toast("这条通知来自其他网盘账号", "")
+			return
+		}
+		if action == "completed" {
+			a.openTransfers(1)
+		} else {
+			a.closePreview()
+			a.router.Push(filesRoute(arg))
+		}
+	}
+	if a.win != nil {
+		a.ShowWindow()
+	}
+	if a.phase == phaseBooting {
+		a.sys.pendingNotification = open
+	} else if a.phase == phaseReady {
 		a.update(func() {
 			if a.phase == phaseReady {
-				a.router.Push(filesRoute(arg))
+				open()
 			}
 		})
-		a.ShowWindow()
 	}
 }

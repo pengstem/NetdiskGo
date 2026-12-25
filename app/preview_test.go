@@ -427,6 +427,15 @@ func TestPreviewNavigation(t *testing.T) {
 	if !a.pv.ed.BracketColors || a.pv.ed.NoStickyScroll {
 		t.Fatal("missing code navigation styles")
 	}
+	editorBox, ok := tt.AccessByRole(ui.RoleTextField, "代码编辑器")
+	if !ok {
+		t.Fatalf("missing code editor: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: editorBox.Bounds.X + 6, Y: editorBox.Bounds.Y + float32(a.pv.ed.LineTop(2)) + 8})
+	tt.Advance(time.Second)
+	if marks := a.pv.ed.GutterMarks; len(marks) != 1 || marks[0].Line != 2 {
+		t.Fatalf("gutter click produced %v", marks)
+	}
 	r := check("代码缩略图", true)
 	tt.ClickAt(r.Center())
 	tt.Advance(time.Second)
@@ -434,6 +443,17 @@ func TestPreviewNavigation(t *testing.T) {
 		t.Fatal("minimap did not scroll code")
 	}
 	save(t, tt, "preview-code-map")
+	click("行书签")
+	if err := chooseMenu(tt, "第 3 行"); err != nil {
+		t.Fatal(err)
+	}
+	if a.pv.ed.CursorPos().Line != 2 || a.pv.ed.ScrollY() > a.pv.ed.LineTop(2) {
+		t.Fatal("bookmark did not return to line 3")
+	}
+	click("行书签")
+	if err := chooseMenu(tt, "移除当前行书签"); err != nil || len(a.pv.ed.GutterMarks) != 0 {
+		t.Fatalf("remove bookmark: %v", err)
+	}
 	tt.Resize(730, 600)
 	check("代码缩略图", false)
 	tt.Resize(1180, 760)

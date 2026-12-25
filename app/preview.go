@@ -5,6 +5,8 @@ import (
 	"errors"
 	"math"
 	"path"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -427,6 +429,9 @@ func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
 				a.copyImage(pv.file, pv.data)
 			})
 		}
+		if pv.kind == kindCode && pv.buf != nil {
+			pv.bookmarks(t.Accent)
+		}
 		if pv.buf != nil {
 			glassButton("search", "页内查找").OnClick(pv.find)
 			glassButton("copy", "复制全文").OnClick(func() {
@@ -463,12 +468,49 @@ func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
 				a.playExternal(pv.file)
 			})
 		}
-		glassButton("download", "下载").OnClick(func() {
-			a.downloadPreview(pv)
-		})
+		download := glassButton("download", "下载").OnClick(func() { a.downloadPreview(pv) })
+		a.dragDownload(download, func() []baidu.File { return []baidu.File{pv.file} })
 		glassButton("x", "关闭").OnClick(func() {
 			a.closePreview()
 		})
+	})
+}
+
+// Bookmarks live only for this read-only preview. Keep them in document
+// order so jumps stay predictable even when the user reads backwards.
+func (pv *previewState) bookmarks(accent style.Color) {
+	ed := &pv.ed
+	ed.GutterMarkColumn = true
+	ed.GutterMarkHint = editor.GutterMark{Icon: editor.GutterBookmark, Color: accent.Alpha(0.5), Tooltip: "添加书签"}
+	ed.OnGutterMarkClick = func(line int) {
+		i := sort.Search(len(ed.GutterMarks), func(i int) bool { return ed.GutterMarks[i].Line >= line })
+		if i < len(ed.GutterMarks) && ed.GutterMarks[i].Line == line {
+			ed.GutterMarks = slices.Delete(ed.GutterMarks, i, i+1)
+		} else {
+			ed.GutterMarks = slices.Insert(ed.GutterMarks, i, editor.GutterMark{
+				Line: line, Icon: editor.GutterBookmark, Color: accent, Tooltip: "移除书签",
+			})
+		}
+		pv.invalidate()
+	}
+	menuButton(glassButton("bookmark", "行书签"), func(m *ui.Menu) {
+		line := ed.CursorPos().Line
+		label := "添加当前行书签"
+		if slices.ContainsFunc(ed.GutterMarks, func(mark editor.GutterMark) bool { return mark.Line == line }) {
+			label = "移除当前行书签"
+		}
+		m.Item(label).OnClick(func() { ed.OnGutterMarkClick(line) })
+		if len(ed.GutterMarks) == 0 {
+			return
+		}
+		m.Separator()
+		for _, mark := range ed.GutterMarks {
+			m.Item("第 " + itoa(mark.Line+1) + " 行").OnClick(func() {
+				ed.GoTo(editor.Pos{Line: mark.Line})
+			})
+		}
+		m.Separator()
+		m.Item("清空书签").OnClick(func() { ed.GutterMarks = nil; pv.invalidate() })
 	})
 }
 
