@@ -10,6 +10,15 @@ const local = new URL(base).pathname
 assert.ok(pages[''] && pages['en/'])
 assert.equal([...sitemap.matchAll(/<loc>/g)].length,paths.length)
 const html = Object.fromEntries(paths.map(path=>[path,readFileSync(dir+'/'+path+'index.html','utf8')]))
+function downloads(path) {
+  const page = html[path]
+  const links = [...page.matchAll(/<a data-arch="([^"]*)" href="([^"]+)"/g)]
+  assert.ok(links.length, 'No downloads on '+base+path)
+  assert.equal(new Set(links.map(m=>m[2])).size,links.length,'Duplicate downloads on '+base+path)
+  assert.equal([...page.matchAll(/ MiB<\/span>/g)].length,links.length,'Missing download sizes on '+base+path)
+  return links.map(([,arch,url])=>[arch,url])
+}
+
 for (const path of paths) {
   const page = html[path]
   const url = base+path
@@ -29,9 +38,9 @@ for (const path of paths) {
     assert.equal(ld.url,url)
     assert.match(ld.datePublished,/^\d{4}-\d{2}-\d{2}$/)
     assert.ok(page.includes(`<summary>v${ld.softwareVersion} <time datetime="${ld.datePublished}">`))
-    const count = page.includes('.AppImage"') ? 11 : 9
-    assert.equal([...page.matchAll(/ MiB<\/span>/g)].length,count)
-    assert.equal([...page.matchAll(/data-arch=/g)].length,count)
+    // Each platform guide lists the packages available for this release.
+    const packages = ['macos','windows','linux'].flatMap(os=>downloads(path+os+'/'))
+    assert.deepEqual(downloads(path).sort(),packages.sort(),'Download mismatch on '+url)
   }
   for (const tag of ['google-site-verification','msvalidate.01'])
     assert.equal(page.includes('name="'+tag+'"'),path==='')

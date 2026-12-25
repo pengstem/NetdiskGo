@@ -30,9 +30,9 @@ function asset(pattern) {
   return file
 }
 const systems = {
-  macos: release.assets.some(a=>a.name.endsWith('-arm64.dmg'))
+  macos: release.assets.some(a=>/-(arm64|amd64)\.dmg$/.test(a.name))
     ? [['Apple silicon DMG','netdiskgo-@-arm64.dmg','arm64'],['Intel DMG','netdiskgo-@-amd64.dmg','amd64']]
-    : [],
+    : [['Universal DMG','netdiskgo-@.dmg','universal']],
   windows: [['x64 EXE','netdiskgo-setup-@-amd64.exe','amd64'],['ARM64 EXE','netdiskgo-setup-@-arm64.exe','arm64'],
             ['x64 ZIP','NetdiskGo-@-windows-amd64.zip'],['ARM64 ZIP','NetdiskGo-@-windows-arm64.zip']],
   linux: [['x64 DEB','netdiskgo_@_amd64.deb'],['ARM64 DEB','netdiskgo_@_arm64.deb'],

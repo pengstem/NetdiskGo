@@ -20,7 +20,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory build/www
 
 - `guides.mjs` 和 `topics.mjs` 存放中英文指南，`related.mjs` 定义相关链接和插图。每页都要有对应语言版本。
 - 应用截图使用模拟网盘，湖景与演示相册由 AI 生成。构建时从原图生成不同尺寸的 WebP。分享图 `social.jpg` 是静态首页预览。传输测试的复现程序在 `../relay-bench`。
-- `check.mjs` 检查两个 README 的官网链接、页面间链接、语言配对、下载数量、结构化数据和站点验证标签。
+- `check.mjs` 检查两个 README 的官网链接、页面间链接、语言配对、首页与各平台指南的下载链接和架构是否一致、结构化数据和站点验证标签。
 
 ## 部署与搜索通知
 
