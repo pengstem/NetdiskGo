@@ -24,8 +24,7 @@ func (a *App) toast(msg, kind string) {
 // toasts shows the messages asked for, with the app's look.
 func (a *App) toasts(t *ui.Theme, p *palette) {
 	c := ui.Current()
-	ui.Effect(func() {
-		a.revision.Get()
+	ui.Watch(a.revision.Get, func(_, _ uint64) {
 		for _, tt := range a.pendingToasts {
 			c.AddToast(tt)
 		}
