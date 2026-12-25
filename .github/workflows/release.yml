@@ -35,6 +35,8 @@ jobs:
           go-version-file: go.mod
       - name: Test package updates
         run: python3 -B -m unittest discover -s tools/channels
+      - name: Pack PDFium for the release preview path
+        run: python3 internal/pdf/pack.py
       - name: Vet
         run: |
           go vet ./...
@@ -42,7 +44,7 @@ jobs:
       - name: Install mpv, which the self-test plays through
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mpv
       - name: Test
-        run: go test ./...
+        run: go test -tags=packed_pdfium ./...
 
       - name: Check for client changes
         id: changes

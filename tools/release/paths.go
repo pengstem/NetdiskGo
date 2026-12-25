@@ -6,7 +6,7 @@ import "strings"
 // Check both ends of renames so moving code out of the app counts too.
 var clientPaths = []string{
 	":(glob)*.go", ":(glob)app/**/*.go", ":(glob)internal/**/*.go",
-	"app/icons/*.svg", "app/shaders/*.kage", "resources/", "tools/legacy/",
+	"internal/pdf/pack.py", "app/icons/*.svg", "app/shaders/*.kage", "resources/", "tools/legacy/",
 	"go.mod", "go.sum", "mygo.json", "entitlements.plist",
 	":(glob,exclude)**/*_test.go", ":(glob,exclude)**/testdata/**",
 	":(glob,exclude)**/*.md",

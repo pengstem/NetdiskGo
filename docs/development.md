@@ -13,6 +13,13 @@ go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证�
 
 依赖：Go 1.27.3+、MyGo v1.0.0-beta.16；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
 
+正常开发直接使用 go-pdfium 自带的 PDFium。发布版把同一个模块压缩后嵌入程序，首次预览 PDF 时在内存中解压一次。要在本地复现发布版的体积，先用带有 `lzma` 模块的 Python 3 生成压缩文件，再启用 `packed_pdfium`。升级 go-pdfium 后要重新生成。
+
+```bash
+python3 internal/pdf/pack.py
+GOFLAGS=-tags=mygo_nowebview,packed_pdfium go tool mygo build
+```
+
 调试用的环境变量：
 
 | 变量 | 作用 |
@@ -45,7 +52,11 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 
 ### 发布
 
-推送客户端变更到 `main` 会触发自动发版（`.github/workflows/release.yml`）：跑测试 → 按版本号规则计算新版本 → 把更新说明写进 [CHANGELOG.md](../CHANGELOG.md) 并提交、打 tag → 在 GitHub 上打包 Linux（amd64 / arm64 的 .deb、tar.gz 和 AppImage）、Windows（amd64 / arm64 安装包与免安装 zip）、macOS（通用版 .dmg）→ 发布 Release。
+推送客户端变更到 `main` 会触发[自动发版](../.github/workflows/release.yml)。CI 用压缩版 PDFium 运行测试，通过后计算版本号，写入[更新日志](../CHANGELOG.md)并打标签。各平台和架构并行打包，分别缓存 Go 依赖和编译结果。所有任务成功后才发布 Release。
+
+- Linux 发布 amd64 和 arm64 的 DEB、tar.gz 和 AppImage。本地仍可生成 RPM 和 PKGBUILD。
+- Windows 发布 amd64 和 arm64 的安装包和便携版 ZIP。
+- macOS 分别发布 Intel 和 Apple 芯片的 DMG，同时为已安装通用版的用户保留签名更新包。
 
 - GitHub Actions 通过仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名更新包，随安装包发布各平台的更新清单、完整包和可用的增量包。客户端用 `mygo.json` 中的公钥验签。请妥善备份私钥，换密钥后旧客户端将无法安装更新。
 - macOS 正式版用固定的自签名证书签名。自签名不提供 Apple 公证。

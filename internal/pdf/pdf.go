@@ -28,7 +28,7 @@ func Warm() { go instancePool() }
 
 func instancePool() (pdfium.Pool, error) {
 	poolOnce.Do(func() {
-		pool, poolErr = webassembly.Init(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 2})
+		pool, poolErr = initPDFium(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 2})
 	})
 	return pool, poolErr
 }
