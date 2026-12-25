@@ -9,7 +9,7 @@ on:
       channel:
         description: Sync the latest stable release
         type: choice
-        options: [all, homebrew, aur, winget]
+        options: [all, homebrew, aur]
         default: all
 
 permissions:
@@ -39,7 +39,7 @@ jobs:
               --jq '.jobs[] | select(.name=="release / publish" and .conclusion=="success") | .id')
             [[ -n "$published" ]] || exit 0
           fi
-          channels=$(jq -cn --arg c "$CHANNEL" '["homebrew","aur","winget"] | map(select($c=="all" or .==$c))')
+          channels=$(jq -cn --arg c "$CHANNEL" '["homebrew","aur"] | map(select($c=="all" or .==$c))')
           echo "channels=$channels" >> "$GITHUB_OUTPUT"
 
   sync:
@@ -68,8 +68,6 @@ jobs:
           CHANNEL: ${{ matrix.channel }}
           TAP_KEY: ${{ matrix.channel == 'homebrew' && secrets.TAP_SSH_KEY || '' }}
           AUR_KEY: ${{ matrix.channel == 'aur' && secrets.AUR_SSH_KEY || '' }}
-          WINGET_AUTHORIZED: ${{ matrix.channel == 'winget' && secrets.WINGET_TOKEN != '' && 'yes' || '' }}
-          GH_TOKEN: ${{ matrix.channel == 'winget' && secrets.WINGET_TOKEN || github.token }}
         run: |
           cd "$RUNNER_TEMP"
           python3 "$GITHUB_WORKSPACE/tools/channels/sync.py" "$CHANNEL"

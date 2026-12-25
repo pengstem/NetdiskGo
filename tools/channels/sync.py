@@ -10,19 +10,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 VERSION = r'\d+\.\d+\.\d+'
-UPSTREAM = 'microsoft/winget-pkgs'
-FORK = 'pengstem/winget-pkgs'
 
 
 def run(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs).strip()
-
-
-def api(path, data=None):
-    args = ['gh', 'api', 'repos/' + path]
-    if data is not None:
-        args += ['--input', '-']
-    return json.loads(run(*args, input=json.dumps(data) if data is not None else None))
 
 
 def replace(text, pattern, value):
@@ -38,7 +29,6 @@ class Release:
         if data['draft'] or data['prerelease'] or not re.fullmatch('v' + VERSION, tag):
             raise ValueError('Expected a stable release')
         self.version = tag[1:]
-        self.date = data['published_at'][:10]
         self.assets = {a['name']: a for a in data['assets']}
 
     def digest(self, name):
@@ -82,18 +72,6 @@ class Release:
             info = replace(info, rf'^(\s*{field} = )[a-f0-9]{{64}}', digest)
         return pkg, info
 
-    def manifests(self):
-        values = {'VERSION': self.version, 'DATE': self.date}
-        for arch in ('amd64', 'arm64'):
-            values[arch.upper()] = self.digest(f'netdiskgo-setup-{self.version}-{arch}.exe').upper()
-        files = {}
-        for path in sorted((ROOT / 'winget').glob('*.yaml.in')):
-            text = re.sub('@([A-Z0-9]+)@', lambda m: values[m[1]], path.read_text())
-            files[path.stem] = text.replace('\n', '\r\n')
-        if len(files) != 4:
-            raise ValueError('Incomplete WinGet manifests')
-        return files
-
 
 def git_package(channel, release, key):
     if not key:
@@ -127,54 +105,8 @@ def git_package(channel, release, key):
         run('git', 'push', 'origin', 'HEAD', cwd=repo, env=env)
 
 
-def winget(release):
-    version = release.version
-    files = release.manifests()
-    directory = 'manifests/p/pengstem/NetdiskGo/' + version
-    branch = 'netdiskgo-' + version
-    title = 'New version: pengstem.NetdiskGo version ' + version
-    # Include the original hand-submitted package. Never duplicate an open PR.
-    for pr in api(UPSTREAM + '/pulls?state=open&per_page=100&head=pengstem:' + branch):
-        print(pr['html_url'])
-        return
-    if version == '0.18.0':
-        initial = api(UPSTREAM + '/pulls/513363')
-        if initial['state'] == 'open' or initial['merged_at']:
-            print(initial['html_url'])
-            return
-    base = api(UPSTREAM + '/commits/master')
-    parent = base['sha']
-    # A missing path is normal. Authentication, rate limits and other errors must fail.
-    def present(path):
-        try:
-            run('gh', 'api', '--include', '--silent', 'repos/' + path)
-            return True
-        except subprocess.CalledProcessError as err:
-            if ' 404' in err.output.split('\n')[0]:
-                return False
-            raise
-
-    if present(UPSTREAM + '/contents/' + directory + '?ref=' + parent):
-        print('Already merged')
-        return
-    if not os.environ.get('WINGET_AUTHORIZED'):
-        raise ValueError('Set the WINGET_TOKEN Actions secret to submit a WinGet PR')
-    if not present(FORK + '/git/ref/heads/' + branch):
-        entries = [dict(path=directory + '/' + name, mode='100644', type='blob', content=text)
-                   for name, text in files.items()]
-        tree = api(FORK + '/git/trees', dict(base_tree=base['commit']['tree']['sha'], tree=entries))
-        commit = api(FORK + '/git/commits', dict(message=title, tree=tree['sha'], parents=[parent]))
-        api(FORK + '/git/refs', dict(ref='refs/heads/' + branch, sha=commit['sha']))
-    pr = api(UPSTREAM + '/pulls', dict(title=title, head='pengstem:' + branch,
-                                     base='master', body='https://github.com/pengstem/NetdiskGo/releases/tag/v' + version))
-    print(pr['html_url'])
-
-
 if __name__ == '__main__':
     channel = sys.argv[1]
     release = Release(json.loads(Path('release.json').read_text()))
     print(channel, release.version, flush=True)
-    if channel == 'winget':
-        winget(release)
-    else:
-        git_package(channel, release, os.environ.pop({'homebrew': 'TAP_KEY', 'aur': 'AUR_KEY'}[channel]))
+    git_package(channel, release, os.environ.pop({'homebrew': 'TAP_KEY', 'aur': 'AUR_KEY'}[channel]))
