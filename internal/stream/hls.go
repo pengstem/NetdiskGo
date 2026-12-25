@@ -9,18 +9,52 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
 type playlist struct {
-	body     string
-	segments []string
+	body          string
+	path, quality string
+	mu            sync.Mutex
+	segments      []string
 }
 
-// VideoURL always uses an available Quark rendition. Only fall back to
-// bounded file reads when no playable version is available.
+// OriginalVideoURL checks that the ordinary download link actually serves
+// ranges before handing it to a player. An empty address lets the caller
+// try a rendition instead. This path never sends a file to the user's chat.
+func (s *Server) OriginalVideoURL(ctx context.Context, p string, size int64) string {
+	if size <= 0 {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	link, err := s.src.DownloadURL(ctx, p)
+	if err != nil {
+		return ""
+	}
+	resp, err := s.src.Fetch(ctx, link, 0, 1)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent {
+		return ""
+	}
+	var b [1]byte
+	if _, err := io.ReadFull(resp.Body, b[:]); err != nil {
+		return ""
+	}
+	f := &file{path: p, name: path.Base(p), size: size}
+	f.link.URL = link
+	address, _ := s.register(f)
+	return address
+}
+
+// VideoURL tries a Quark rendition, then bounded file reads when no
+// playable version is available.
 func (s *Server) VideoURL(ctx context.Context, p string, size int64, fast FastLink) string {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -38,6 +72,7 @@ func (s *Server) VideoURL(ctx context.Context, p string, size int64, fast FastLi
 		}
 	case "m3u8":
 		if list := s.readPlaylist(ctx, v.URL); list != nil {
+			list.path, list.quality = p, v.Quality
 			address, _ := s.register(&file{name: "video.m3u8", playlist: list})
 			return address
 		}
@@ -98,6 +133,40 @@ func (s *Server) readPlaylist(ctx context.Context, raw string) *playlist {
 	return &list
 }
 
+// Renew the signed segment URLs together after an expiry. Keep the local
+// playlist immutable: a different quality, timeline or segment layout must
+// never be spliced into a player that's already reading this one.
+func (s *Server) renewSegment(ctx context.Context, list *playlist, index int, stale string) string {
+	list.mu.Lock()
+	defer list.mu.Unlock()
+	if current := list.segments[index]; current != stale {
+		return current
+	}
+	source, ok := s.src.(remote.VideoSource)
+	if !ok || list.quality == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	v, err := source.Video(ctx, list.path, list.quality)
+	if err != nil || v.Quality != list.quality || v.Format != "m3u8" {
+		return ""
+	}
+	fresh := s.readPlaylist(ctx, v.URL)
+	if fresh == nil || fresh.body != list.body || len(fresh.segments) != len(list.segments) {
+		return ""
+	}
+	for i, old := range list.segments {
+		before, _, _ := strings.Cut(old, "?")
+		after, _, _ := strings.Cut(fresh.segments[i], "?")
+		if before != after {
+			return ""
+		}
+	}
+	list.segments = fresh.segments
+	return list.segments[index]
+}
+
 func (s *Server) servePlaylist(w http.ResponseWriter, r *http.Request, list *playlist) {
 	name := path.Base(r.URL.Path)
 	if name == "video.m3u8" {
@@ -106,11 +175,20 @@ func (s *Server) servePlaylist(w http.ResponseWriter, r *http.Request, list *pla
 		return
 	}
 	index, err := strconv.Atoi(strings.TrimSuffix(name, ".ts"))
+	list.mu.Lock()
 	if err != nil || index < 0 || index >= len(list.segments) {
+		list.mu.Unlock()
 		http.NotFound(w, r)
 		return
 	}
-	resp, err := s.src.Fetch(r.Context(), list.segments[index], 0, 0)
+	link := list.segments[index]
+	list.mu.Unlock()
+	resp, err := s.src.Fetch(r.Context(), link, 0, 0)
+	if err != nil && s.expired != nil && s.expired(err) {
+		if renewed := s.renewSegment(r.Context(), list, index, link); renewed != "" {
+			resp, err = s.src.Fetch(r.Context(), renewed, 0, 0)
+		}
+	}
 	if err != nil {
 		http.Error(w, "segment unavailable", http.StatusBadGateway)
 		return

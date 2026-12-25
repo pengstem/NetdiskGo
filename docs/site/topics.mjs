@@ -17,7 +17,7 @@ export const zh = {
     ['安装后选对网盘', 'Ubuntu 和 Debian 用户选择对应架构的 DEB，Arch 用户可用 AUR 包。启动后选择「夸克网盘」，用夸克手机端扫码。已登录百度时，从左下角头像选「添加账号」。'],
     ['把分享保存到自己的目录', '复制夸克分享链接和提取码，回到「我的文件」按 Ctrl+V。先核对分享者和目录，再勾选文件、选择目标文件夹并点「保存所选」。转存完成后在目标目录打开文件。'],
     ['一次传一个文件夹', '把文件夹拖进目标目录，在「传输」查看进度。遇到空间不足时，先检查夸克账号的剩余容量。需要离线使用时，选中文件下载到本机。'],
-    ['为什么视频和原文件不同？', '播放器优先读取账号可用的转码版本。遇到缺少音轨、字幕或画质变化，下载原文件后对比。若启用了「自动快传」，也请留意「发给自己」中的记录。']],
+    ['为什么视频和原文件不同？', '若转码后缺少音轨、字幕或画质有变化，可开启「设置 → 预览 → 优先播放夸克原文件」。若启用了「自动快传」，也请留意「发给自己」中的记录。']],
   migration: ['大文件夹迁移', '百度和夸克之间怎么搬运 100 GB 文件？',
     '在 NetdiskGo 里按文件夹分批复制。数据会经过电脑的内存和网络，无需给整批文件预留 100 GB 本地空间。源文件保留，完成后再核对目标目录。',
     ['第一步，估算时间和空间', '以 100 GB（十进制）为例，按持续有效上传速度计算，假设下载更快、全部内容都需要传输。预留额外时间给小文件、网络波动和服务限速。',[
@@ -57,7 +57,7 @@ export const en = {
     ['Choose your service', 'On Ubuntu or Debian, use the DEB for your architecture. Arch users can install the AUR package. Select 夸克网盘 and scan the code with the Quark mobile app. Already signed in to Baidu? Open the profile menu and choose 添加账号.'],
     ['Save a shared file', 'Copy the Quark link and access code. Press Ctrl+V in 我的文件, check the owner and folder, select the files and destination, then click 保存所选. Open the saved file in its new location.'],
     ['Upload a folder', 'Drag a folder into the target directory and check progress in 传输. Check your Quark storage quota if an upload runs out of space. Download individual files to work offline.'],
-    ['Why does playback look different?', 'Playback favors a transcode available to your account. Compare it with a downloaded original if audio tracks, subtitles or picture quality differ. If you enabled 自动快传, check your own Quark chat for transfer records.']],
+    ['Why does playback look different?', 'Enable 设置 → 预览 → 优先播放夸克原文件 to keep the original audio tracks, subtitles and picture quality. If you enabled 自动快传, check your own Quark chat for transfer records.']],
   migration: ['Large migrations', 'How to copy 100 GB between Baidu Netdisk and Quark Drive',
     'Copy folders in batches with NetdiskGo. Data passes through your computer over the network in small chunks held in memory. You can leave the originals in place and verify the destination without reserving 100 GB of disk space.',
     ['1. Budget for time and traffic', 'These estimates use decimal GB and sustained upload rates, assuming a faster download and a full transfer. Allow extra time for small files, network changes and service limits.',[

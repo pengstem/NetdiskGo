@@ -20,12 +20,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
-const chunk = 2 << 20
+const (
+	chunk      = 2 << 20
+	smallChunk = 256 << 10
+)
 
 // Server serves registered files.
 type Server struct {
@@ -36,9 +40,12 @@ type Server struct {
 
 	mu    sync.Mutex
 	files map[string]*file
-	// Block limits each upstream read on slower connections. Zero uses the default.
-	Block int64
+	slow  atomic.Bool
 }
+
+// SetSlow limits upstream reads for throttled accounts. A change in
+// membership takes effect on the next request without disrupting playback.
+func (s *Server) SetSlow(slow bool) { s.slow.Store(slow) }
 
 // FastLink obtains or renews the original file via a confirmed self-transfer.
 type FastLink func(context.Context) (string, error)
@@ -214,15 +221,22 @@ func (s *Server) copy(ctx context.Context, w io.Writer, f *file, start, end int6
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ahead, block := max(int64(remote.Parallel.Load()), 1), int64(chunk)
-	if s.Block > 0 {
-		block = s.Block
+	if s.slow.Load() {
+		block = smallChunk
 	}
 	if f.preview != nil {
 		stop := context.AfterFunc(f.preview, cancel)
 		defer stop()
 		// A seek often needs just the index and one keyframe. Avoid
 		// fetching a full playback buffer at each pointer position.
-		ahead, block = 1, 256<<10
+		ahead, block = 1, smallChunk
+	}
+	// A player often probes the header or index and immediately seeks.
+	// Return that first range quickly, then amortize round trips over
+	// larger reads on fast connections.
+	first := block
+	if _, ok := s.src.(remote.VideoSource); ok {
+		first = smallChunk
 	}
 	// Reuse each slot only after its bytes have been written in order.
 	type slot struct {
@@ -230,12 +244,14 @@ func (s *Server) copy(ctx context.Context, w io.Writer, f *file, start, end int6
 		data []byte
 		err  error
 	}
-	slots := make([]slot, min(ahead, (end-start)/block+1))
-	next := start
+	tail := max(end-start+1-first, 0)
+	slots := make([]slot, min(ahead, 1+(tail+block-1)/block))
+	next, nextSize := start, first
 	launch := func(slt *slot) {
-		off, n := next, min(block, end-next+1)
+		off, n := next, min(nextSize, end-next+1)
+		nextSize = block
 		next += n
-		if slt.data == nil {
+		if int64(cap(slt.data)) < n {
 			slt.data = make([]byte, n)
 		}
 		slt.data = slt.data[:n]

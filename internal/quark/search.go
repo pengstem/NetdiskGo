@@ -12,41 +12,43 @@ import (
 	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
-// Search results carry only a parent FID. Ask for its breadcrumb instead
-// of presenting a nested file as a root file, which could target a namesake.
 func (c *Client) folderPath(ctx context.Context, id string) (string, error) {
+	trail, err := c.folderTrail(ctx, id)
+	return trail[id], err
+}
+
+// Search results carry only a parent FID. Keep the full breadcrumb so
+// later pages can reuse its ancestors without trusting an older search.
+func (c *Client) folderTrail(ctx context.Context, id string) (map[string]string, error) {
 	if id == "0" {
-		return "/", nil
+		return map[string]string{"0": "/"}, nil
 	}
 	if id == "" {
-		return "", errors.New("缺少夸克文件夹标识")
+		return nil, errors.New("缺少夸克文件夹标识")
 	}
 	var r response[struct {
 		Path []entry `json:"full_path"`
 	}]
 	q := url.Values{"pdir_fid": {id}, "_page": {"1"}, "_size": {"1"}, "_fetch_full_path": {"1"}}
 	if err := c.api(ctx, drive+"/file/sort", q, nil, &r); err != nil {
-		return "", err
+		return nil, err
 	}
 	dir := "/"
-	ids := map[string]string{}
+	parents := make(map[string]string, len(r.Data.Path))
 	for _, part := range r.Data.Path {
 		if part.FID == "0" {
 			continue
 		}
 		if part.FID == "" || !validName(part.Name) {
-			return "", errors.New("夸克返回了无效文件夹路径")
+			return nil, errors.New("夸克返回了无效文件夹路径")
 		}
 		dir = path.Join(dir, part.Name)
-		ids[dir] = part.FID
+		parents[part.FID] = dir
 	}
-	if ids[dir] != id {
-		return "", errors.New("文件夹路径已变化，请刷新后重试")
+	if parents[id] != dir {
+		return nil, errors.New("文件夹路径已变化，请刷新后重试")
 	}
-	c.mu.Lock()
-	maps.Copy(c.ids, ids)
-	c.mu.Unlock()
-	return dir, nil
+	return parents, nil
 }
 
 type searchHit struct {
@@ -68,6 +70,7 @@ func (c *Client) Search(ctx context.Context, dir, word string) ([]baidu.File, bo
 	}
 	parents := map[string]string{"0": "/", scope: dir}
 	seen := map[string]bool{}
+	ids := map[string]string{}
 	var files []baidu.File
 	q := url.Values{"q": {word}, "_sort": {"file_name:asc"}}
 	if dir != "/" {
@@ -78,7 +81,6 @@ func (c *Client) Search(ctx context.Context, dir, word string) ([]baidu.File, bo
 		if err := c.searchParents(ctx, hits, parents); err != nil {
 			return 0, err
 		}
-		ids := map[string]string{}
 		for _, hit := range hits {
 			if seen[hit.FID] {
 				continue
@@ -92,17 +94,49 @@ func (c *Client) Search(ctx context.Context, dir, word string) ([]baidu.File, bo
 			if err != nil {
 				return 0, err
 			}
+			if id := ids[f.Path]; id != "" && id != hit.FID {
+				return 0, errors.New("搜索结果已变化，请重新搜索")
+			}
 			files = append(files, f)
 			ids[f.Path] = hit.FID
 		}
-		c.mu.Lock()
-		maps.Copy(c.ids, ids)
-		c.mu.Unlock()
 		return len(seen), nil
 	})
 	if err != nil {
 		return nil, false, err
 	}
+	// Publish only a complete search. A newly discovered folder with an
+	// old name also invalidates every cached descendant of the old folder.
+	for id, p := range parents {
+		if p == dir && id != scope {
+			return nil, false, errors.New("搜索目录已变化，请重新搜索")
+		}
+		if p == dir || dir != "/" && !strings.HasPrefix(p, dir+"/") {
+			continue
+		}
+		if old := ids[p]; old != "" && old != id {
+			return nil, false, errors.New("搜索结果已变化，请重新搜索")
+		}
+		ids[p] = id
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	if c.ids[dir] != scope {
+		return nil, false, errors.New("搜索目录已变化，请重新搜索")
+	}
+	var replaced []string
+	for p, id := range ids {
+		if old := c.ids[p]; old != "" && old != id {
+			replaced = append(replaced, p)
+		}
+	}
+	if len(replaced) > 0 {
+		c.forgetLocked(replaced)
+	}
+	maps.Copy(c.ids, ids)
 	return files, more, nil
 }
 
@@ -115,17 +149,22 @@ func (c *Client) searchParents(ctx context.Context, hits []searchHit, parents ma
 		}
 	}
 	// Resolve each unknown folder once, at most four requests at a time.
-	dirs := make([]string, len(pending))
+	trails := make([]map[string]string, len(pending))
 	err := remote.ForEach(ctx, len(pending), 4, func(ctx context.Context, i int) error {
-		dir, err := c.folderPath(ctx, pending[i])
-		dirs[i] = dir
+		trail, err := c.folderTrail(ctx, pending[i])
+		trails[i] = trail
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	for i, id := range pending {
-		parents[id] = dirs[i]
+	for _, trail := range trails {
+		for id, p := range trail {
+			if old := parents[id]; old != "" && old != p {
+				return errors.New("文件夹路径已变化，请刷新后重试")
+			}
+			parents[id] = p
+		}
 	}
 	return nil
 }

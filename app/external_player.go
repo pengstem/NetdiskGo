@@ -12,11 +12,12 @@ import (
 )
 
 type playerSettings struct {
-	PotPlayer string      `json:"potplayer,omitempty"`
-	Player    player.Kind `json:"player,omitempty"`
-	MPV       string      `json:"mpv,omitempty"` // Keep the original path key for existing installations.
-	IINA      string      `json:"iina,omitempty"`
-	VLC       string      `json:"vlc,omitempty"`
+	QuarkOriginal bool        `json:"quark_original,omitempty"`
+	PotPlayer     string      `json:"potplayer,omitempty"`
+	Player        player.Kind `json:"player,omitempty"`
+	MPV           string      `json:"mpv,omitempty"` // Keep the original path key for existing installations.
+	IINA          string      `json:"iina,omitempty"`
+	VLC           string      `json:"vlc,omitempty"`
 }
 
 func (s *playerSettings) selectedPlayer() player.Kind {
@@ -69,6 +70,12 @@ func (a *App) playerRows(t *ui.Theme, p *palette) {
 		}
 		pill(t, p, "", "选择…", false).OnClick(func() { a.pickPlayer(k) })
 	})
+	if a.isQuark() {
+		settingSwitch(t, p, "优先播放夸克原文件", "保留原画质、字幕和音轨，可能需要更高带宽", s.QuarkOriginal, func(on bool) {
+			s.QuarkOriginal = on
+			a.applySettings()
+		})
+	}
 }
 
 func (a *App) pickPlayer(k player.Kind) {
@@ -119,11 +126,18 @@ func (a *App) playExternal(f baidu.File) {
 	}
 	srv := a.stream
 	if a.isQuark() && kindOf(&f) == kindVideo {
+		preferOriginal := a.settings.QuarkOriginal
 		a.chooseFast(func(enabled bool) {
 			fast := a.fastLink(f, enabled)
 			a.toast("正在准备视频…", "")
 			go func() {
-				address := srv.VideoURL(context.Background(), f.Path, f.Size, fast)
+				var address string
+				if preferOriginal {
+					address = srv.OriginalVideoURL(context.Background(), f.Path, f.Size)
+				}
+				if address == "" {
+					address = srv.VideoURL(context.Background(), f.Path, f.Size, fast)
+				}
 				a.updateFor(s.client, func() { launch(address) })
 			}()
 		})

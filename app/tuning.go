@@ -28,10 +28,7 @@ func (a *App) vip() int {
 // membership and the last measurement call for, with the user's counts
 // of connections and files when they chose them.
 func (a *App) transferConfig() tune.Config {
-	cfg := tune.Recommend(a.vip(), a.measured())
-	if a.isQuark() {
-		cfg.Ahead, cfg.Threads, cfg.Parallel, cfg.Upload = 4, 4, 2, 4
-	}
+	cfg := a.recommendedConfig()
 	if s := &a.settings; s.Manual {
 		count := func(n, fallback int) int {
 			if n > 0 {
@@ -44,13 +41,27 @@ func (a *App) transferConfig() tune.Config {
 	return cfg
 }
 
+func (a *App) recommendedConfig() tune.Config {
+	if a.isQuark() {
+		return tune.QuarkConfig(a.measured())
+	}
+	return tune.Recommend(a.vip(), a.measured())
+}
+
+func (a *App) tuneRecord() *tuneRecord {
+	if a.isQuark() {
+		if a.sess.user == nil {
+			return nil
+		}
+		return a.settings.QuarkTune[a.sess.user.UK]
+	}
+	return a.settings.Tune
+}
+
 // measured returns the last measurement, if it was made with the
 // membership the account has now, of all a probe measures now.
 func (a *App) measured() *tune.Result {
-	if a.isQuark() {
-		return nil
-	}
-	if t := a.settings.Tune; t != nil && t.VIP == a.vip() && t.Result != nil && t.Result.Version == tune.Version {
+	if t := a.tuneRecord(); t != nil && t.VIP == a.vip() && t.Result != nil && t.Result.Version == tune.Version {
 		return t.Result
 	}
 	return nil
@@ -78,53 +89,99 @@ func (s *settings) beginAutoTune() bool {
 	return true
 }
 
-// runTune measures transfers, on large files of the account read into
-// nowhere and uploads never finished, and keeps the result.
+func (a *App) cancelTune() {
+	if a.tuneCancel != nil {
+		a.tuneCancel()
+		a.tuneCancel = nil
+		a.tuneStage = "正在取消…"
+	}
+}
+
 func (a *App) runTune(announce bool) {
 	s := a.sess
-	if s == nil || a.isQuark() || a.tuning {
+	if s == nil || s.user == nil || a.tuning {
 		return
 	}
-	a.tuning, a.tuneErr, a.tuneStage = true, "", ""
-	vip := a.vip()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-		defer cancel()
-		files, err := tune.FindFiles(ctx, s.baidu, 128<<20, 2)
-		if err != nil {
-			files, err = tune.FindFiles(ctx, s.baidu, 24<<20, 2)
-		}
-		var res *tune.Result
-		if err == nil {
-			budget := int64(400 << 20)
-			if vip == 2 {
-				budget = 1200 << 20
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	a.tuning, a.tuneErr, a.tuneStage, a.tuneCancel = true, "", "", cancel
+	vip, quark, per := a.vip(), a.isQuark(), tunePer
+	stage := func(name string) {
+		a.updateFor(s.client, func() {
+			if a.tuneCancel != nil {
+				a.tuneStage = name
 			}
-			res, err = tune.Probe(ctx, s.baidu, files, tune.Options{
-				VIP: vip, Per: tunePer, Budget: budget, Upload: true,
-				Stage: func(name string) {
-					a.updateFor(s.client, func() { a.tuneStage = name })
-				},
-			})
+		})
+	}
+	go func() {
+		defer cancel()
+		var res *tune.Result
+		var err error
+		if quark {
+			res, err = tune.ProbeQuark(ctx, s.client, vip, per, stage)
+		} else {
+			res, err = probeBaidu(ctx, s, vip, per, stage)
+		}
+		if ctx.Err() != nil {
+			err = ctx.Err()
 		}
 		a.updateFor(s.client, func() {
 			a.tuning, a.tuneStage = false, ""
-			if err != nil {
-				a.tuneErr = err.Error()
+			if a.tuneCancel == nil {
+				return
+			}
+			a.tuneCancel = nil
+			if err != nil || a.vip() != vip {
+				switch {
+				case a.vip() != vip:
+					a.tuneErr = "会员等级已变化，请重新测速"
+				case err == context.DeadlineExceeded:
+					a.tuneErr = "测速超时，请稍后重试"
+				default:
+					a.tuneErr = err.Error()
+				}
 				if announce {
-					a.toast("测速失败："+err.Error(), "error")
+					a.toast("测速失败："+a.tuneErr, "error")
 				}
 				return
 			}
-			a.settings.Tune = &tuneRecord{VIP: vip, Result: res}
+			record := &tuneRecord{VIP: vip, Result: res}
+			if quark {
+				if a.settings.QuarkTune == nil {
+					a.settings.QuarkTune = make(map[int64]*tuneRecord)
+				}
+				a.settings.QuarkTune[s.user.UK] = record
+			} else {
+				a.settings.Tune = record
+			}
 			a.applySettings()
 			if announce {
 				a.tuneOpen = true
 			}
-			cfg := a.transferConfig()
+			cfg := a.recommendedConfig()
+			if a.settings.Manual {
+				a.toast("测速完成，已保留手动设置的连接数和文件数", "success")
+				return
+			}
 			a.toast("已根据测速优化：每个文件 "+itoa(cfg.Threads)+" 个连接，同时 "+itoa(cfg.Parallel)+" 个文件，约 "+humanSpeed(res.Total(cfg)), "success")
 		})
 	}()
+}
+
+func probeBaidu(ctx context.Context, s *session, vip int, per time.Duration, stage func(string)) (*tune.Result, error) {
+	files, err := tune.FindFiles(ctx, s.baidu, 128<<20, 2)
+	if err != nil {
+		files, err = tune.FindFiles(ctx, s.baidu, 24<<20, 2)
+	}
+	if err != nil {
+		return nil, err
+	}
+	budget := int64(400 << 20)
+	if vip == 2 {
+		budget = 1200 << 20
+	}
+	return tune.Probe(ctx, s.baidu, files, tune.Options{
+		VIP: vip, Per: per, Budget: budget, Upload: true, Stage: stage,
+	})
 }
 
 // tuneSection is the settings of transfers, chosen for the user or by
@@ -141,7 +198,10 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 		}
 		detail := ""
 		if a.isQuark() {
-			detail = "默认每个文件 4 个连接，同时传输 2 个文件"
+			detail = "每个文件 " + itoa(cfg.Threads) + " 个连接，同时传输 " + itoa(cfg.Parallel) + " 个文件"
+			if s.Manual {
+				detail = "测速时保留手动设置的连接数和文件数"
+			}
 		}
 		settingSwitch(t, p, "自动优化传输", detail, !s.Manual, func(auto bool) {
 			s.Manual = !auto
@@ -157,9 +217,11 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 		})
 		// Shown either way: the host and block size stay measured when
 		// the counts are chosen by hand.
-		if !a.isQuark() {
-			a.tuneResult(t, p, cfg)
+		summary := cfg
+		if s.Manual {
+			summary = a.recommendedConfig()
 		}
+		a.tuneResult(t, p, summary)
 		// Chosen by hand only: what auto-tuning chose shows in the
 		// measurement's details.
 		count := func(name, detail string, v *int, presets []int) {
@@ -213,6 +275,9 @@ func (a *App) tuneResult(t *ui.Theme, p *palette, cfg tune.Config) {
 	c := ui.Current()
 	r := a.measured()
 	detail := "还没有测速"
+	if a.isQuark() {
+		detail = "只测下载，最多读取 512 MiB"
+	}
 	switch {
 	case a.tuning && a.tuneStage != "":
 		detail = "测速中 · " + a.tuneStage
@@ -238,10 +303,20 @@ func (a *App) tuneResult(t *ui.Theme, p *palette, cfg tune.Config) {
 					a.refresh()
 				})
 			}
-			b := pill(t, p, "", "重测", false).Disabled(a.tuning)
 			if a.tuning {
+				b := pill(t, p, "", "取消", false).Disabled(a.tuneCancel == nil)
+				b.OnClick(func() { a.cancelTune(); a.refresh() })
 				// A radar sweeps while the hosts and settings are measured.
 				b.Children(func() { loading.Radar(loading.Options{Size: 14, Color: t.Accent}).Label("测速中") })
+				return
+			}
+			label := "重测"
+			if a.isQuark() && r == nil {
+				label = "测速"
+			}
+			b := pill(t, p, "", label, false)
+			if a.isQuark() {
+				b.Tooltip("从网盘读取最多 512 MiB，不保存文件，不触发快传")
 			}
 			b.OnClick(func() {
 				a.runTune(true)

@@ -71,7 +71,8 @@ type App struct {
 	found         searchState
 	xfer          *transfer.Manager
 	stream        *stream.Server
-	tuning        bool   // measuring download speeds
+	tuning        bool // measuring download speeds
+	tuneCancel    func()
 	tuneErr       string // why the last measurement failed
 	tuneStage     string // what the measurement measures now
 	tuneOpen      bool   // the measurement's details unfolded in settings
@@ -178,6 +179,7 @@ func (a *App) copyPicture(png []byte, msg string) { a.copyPNG, a.copied = png, m
 
 // Shutdown saves what must outlast the app, as it quits.
 func (a *App) Shutdown() {
+	a.cancelTune()
 	a.stopRelay()
 	a.removeTray()
 	if a.sess != nil {

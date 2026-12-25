@@ -97,13 +97,17 @@ The interface is in Simplified Chinese. This guide includes the labels you'll se
 
 Choose Baidu Netdisk (百度网盘) or Quark Drive (夸克网盘). Scan the QR code with the matching mobile app or paste the site's cookies. You can also import a local Baidu session from the official Linux client or BaiduPCS-Go.
 
+Check your Quark membership expiry in the profile menu or under **设置 → 账户**. Times use your local time zone.
+
 Each account has its own transfer queue. Click your profile picture in the lower left to add an account (**添加账号**) or switch to a recent one. Choose **切换账号** to list or remove saved logins. Switching accounts stops the previous account's uploads and downloads. You can resume them when you switch back.
 
 ## Files and transfers
 
 Drag files or folders into **我的文件** to upload them, or click **上传** in the upper right. Select items to download, share, move, copy, rename, inspect or delete them. Restore deleted files from **回收站**.
 
-The file browser supports keyboard shortcuts, light and dark modes, and list and grid views. When searching a folder, you can expand the search to the entire drive. Only Baidu Netdisk supports offline download tasks and automatic speed tests in NetdiskGo.
+The file browser supports keyboard shortcuts, light and dark modes, and list and grid views. When searching a folder, you can expand the search to the entire drive. Only Baidu Netdisk supports offline download tasks and automatic speed tests at sign-in.
+
+On Quark, choose **设置 → 传输 → 测速** to measure download speed. The test reads up to 512 MiB from files of at least 24 MiB. It never saves the files or sends them to your chat. You can cancel at any time. With **自动优化传输** enabled, NetdiskGo uses the results for the current account and plan to choose connection counts, block size and simultaneous downloads. Manual mode keeps your connection and file counts.
 
 Open **传输** to check progress, pause transfers or resume them. Downloads use multiple connections. Quark supports instant uploads for matching files and can reuse uploaded parts during the same session. After a restart, NetdiskGo requests fresh upload credentials.
 
@@ -131,7 +135,7 @@ To skim a video, hover over its filename, click **预览视频画面** and move 
 
 To stream a full video, install **mpv** (default) or **VLC** and select the player or specify its path under **设置 → 预览**. You can also use **PotPlayer** on Windows or **IINA** on macOS. Keep NetdiskGo running while the player reads from a local URL.
 
-For Quark Drive, NetdiskGo prefers MP4 or HLS transcodes available to your account. Quality, subtitles and audio tracks may differ from the original. It tries streaming the original only when no transcode is available. The player handles subtitles and audio tracks. If PGS subtitles disappear after seeking back in an MKV, try mpv.
+Quark defaults to the highest available quality in MP4 or HLS and falls back to the original. Enable **设置 → 预览 → 优先播放夸克原文件** to preserve original quality, subtitles and audio tracks. This may require more bandwidth. If the direct link fails the initial check, NetdiskGo tries a transcode. The player handles subtitles and audio tracks. If PGS subtitles disappear after seeking back in an MKV, try mpv.
 
 ## Quark automatic transfers
 

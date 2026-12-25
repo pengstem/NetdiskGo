@@ -100,7 +100,7 @@ func fewest(samples []Sample, frac float64) int64 {
 	}
 	var ok []int64
 	for _, s := range samples {
-		if s.Speed >= frac*fastest && s.Errors == 0 {
+		if s.Speed > 0 && s.Speed >= frac*fastest && s.Errors == 0 {
 			ok = append(ok, s.Value)
 		}
 	}
@@ -205,7 +205,9 @@ func Recommend(vip int, r *Result) Config {
 func pickBlock(samples []Sample) int64 {
 	fastest := 0.0
 	for _, s := range samples {
-		fastest = max(fastest, s.Speed)
+		if s.Errors == 0 {
+			fastest = max(fastest, s.Speed)
+		}
 	}
 	if fastest == 0 {
 		return 0
@@ -577,10 +579,21 @@ func FindFile(ctx context.Context, c *baidu.Client, least int64) (baidu.File, er
 
 // FindFiles looks for up to n files of at least `least` bytes, the largest
 // first, going through a few folders of the netdisk.
-func FindFiles(ctx context.Context, c *baidu.Client, least int64, n int) ([]baidu.File, error) {
+func FindFiles(ctx context.Context, c Lister, least int64, n int) ([]baidu.File, error) {
+	return findFiles(ctx, c, least, least*4, n)
+}
+
+type Lister interface {
+	List(context.Context, string, baidu.Order) ([]baidu.File, error)
+}
+
+func findFiles(ctx context.Context, c Lister, least, target int64, n int) ([]baidu.File, error) {
 	queue := []string{"/"}
 	var found []baidu.File
 	for visited := 0; len(queue) > 0 && visited < 40; visited++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		dir := queue[0]
 		queue = queue[1:]
 		files, err := c.List(ctx, dir, baidu.Order{By: "size", Desc: true})
@@ -599,7 +612,7 @@ func FindFiles(ctx context.Context, c *baidu.Client, least int64, n int) ([]baid
 		}
 		sort.SliceStable(found, func(i, j int) bool { return found[i].Size > found[j].Size })
 		found = found[:min(len(found), n)]
-		if len(found) == n && found[n-1].Size >= least*4 {
+		if len(found) == n && found[n-1].Size >= target {
 			break
 		}
 	}

@@ -20,6 +20,7 @@ func (s settings) keys() keyBindings {
 }
 
 func (a *App) openSettings() {
+	a.refreshMembership()
 	if a.router.Path() != "/settings" {
 		a.router.Push("/settings")
 	}

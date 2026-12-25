@@ -37,18 +37,19 @@ const (
 )
 
 type Client struct {
-	dirMu        sync.Mutex       // serialize folder creation across parallel uploads
-	shareIDs     map[int64]string // opaque IDs of this account’s outgoing shares
-	http         *http.Client
-	content      *http.Client
-	mu           sync.Mutex
-	cookies      map[string]string
-	cookieHeader string
-	changed      func()
-	ids          map[string]string
-	initialQuota *baidu.Quota
-	sends        map[string]*selfSend
-	uploads      map[string]*uploadSession
+	dirMu         sync.Mutex       // serialize folder creation across parallel uploads
+	shareIDs      map[int64]string // opaque IDs of this account’s outgoing shares
+	http          *http.Client
+	content       *http.Client
+	mu            sync.Mutex
+	cookies       map[string]string
+	cookieHeader  string
+	changed       func()
+	ids           map[string]string
+	reading       map[string]*dirRead // latest in-flight listing of each path
+	initialMember *Membership
+	sends         map[string]*selfSend
+	uploads       map[string]*uploadSession
 }
 
 func Open(cr baidu.Credentials) *Client {
@@ -64,6 +65,7 @@ func Open(cr baidu.Credentials) *Client {
 		content: &http.Client{CheckRedirect: redirect, Transport: downloadTransport()},
 		cookies: map[string]string{},
 		ids:     map[string]string{"/": "0"},
+		reading: map[string]*dirRead{},
 	}
 	items, _ := http.ParseCookie(cr.Cookies)
 	c.merge(items)
@@ -320,49 +322,85 @@ func (c *Client) User(ctx context.Context) (*baidu.User, error) {
 			// Failure to read membership must not block login or imply a free account.
 			ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
-			q, vip, err := c.member(ctx)
+			m, err := c.member(ctx)
 			if err == nil {
 				c.mu.Lock()
-				c.initialQuota = &q
+				c.initialMember = &m
 				c.mu.Unlock()
 			}
-			return &baidu.User{VIP: vip, UK: -key(id), Name: cmp.Or(p.Nickname, p.Name, "夸克用户"), Avatar: imageURL(cmp.Or(p.AvatarURI, p.AvatarURL, p.Avatar))}, nil
+			return &baidu.User{VIP: m.VIP, VIPUntil: m.VIPUntil, UK: -key(id), Name: cmp.Or(p.Nickname, p.Name, "夸克用户"), Avatar: imageURL(cmp.Or(p.AvatarURI, p.AvatarURL, p.Avatar))}, nil
 		}
 	}
 	return nil, baidu.ErrNotLoggedIn
 }
 
+// Membership is a single snapshot of quota and benefits from /member.
+type Membership struct {
+	Quota    baidu.Quota
+	VIP      int
+	VIPUntil time.Time
+}
+
 func (c *Client) Quota(ctx context.Context) (baidu.Quota, error) {
+	m, err := c.Membership(ctx)
+	return m.Quota, err
+}
+
+// Membership reuses the sign-in response for the first profile load.
+func (c *Client) Membership(ctx context.Context) (Membership, error) {
 	c.mu.Lock()
-	cached := c.initialQuota
-	c.initialQuota = nil
+	cached := c.initialMember
+	c.initialMember = nil
 	c.mu.Unlock()
 	if cached != nil {
 		return *cached, nil
 	}
-	q, _, err := c.member(ctx)
-	return q, err
+	return c.member(ctx)
 }
 
-func (c *Client) member(ctx context.Context) (baidu.Quota, int, error) {
+func (c *Client) member(ctx context.Context) (Membership, error) {
 	var r response[struct {
-		Type  string `json:"member_type"`
-		Total int64  `json:"total_capacity"`
-		Used  int64  `json:"use_capacity"`
+		Type       string          `json:"member_type"`
+		Total      int64           `json:"total_capacity"`
+		Used       int64           `json:"use_capacity"`
+		Expiry     json.RawMessage `json:"exp_at"`
+		VIPExpiry  json.RawMessage `json:"vip_exp_at"`
+		SVIPExpiry json.RawMessage `json:"super_vip_exp_at"`
 	}]
-	err := c.api(ctx, drive+"/member", url.Values{"fetch_identity": {"true"}, "fetch_subscribe": {"true"}}, nil, &r)
-	level := -1
-	if err == nil {
-		switch strings.ToUpper(r.Data.Type) {
-		case "NORMAL":
-			level = 0
-		case "VIP", "Z_VIP":
-			level = 1
-		case "SUPER_VIP", "SVIP":
-			level = 2
+	if err := c.api(ctx, drive+"/member", url.Values{"fetch_identity": {"true"}, "fetch_subscribe": {"true"}}, nil, &r); err != nil {
+		return Membership{VIP: -1}, err
+	}
+	d := r.Data
+	m := Membership{Quota: baidu.Quota{Total: d.Total, Used: d.Used}, VIP: -1}
+	// Dates for previous tiers can still be present after an upgrade.
+	switch strings.ToUpper(d.Type) {
+	case "NORMAL":
+		m.VIP = 0
+	case "VIP":
+		m.VIP, m.VIPUntil = 1, memberExpiry(d.VIPExpiry, d.Expiry)
+	case "Z_VIP":
+		m.VIP, m.VIPUntil = 1, memberExpiry(d.Expiry)
+	case "SUPER_VIP", "SVIP":
+		m.VIP, m.VIPUntil = 2, memberExpiry(d.SVIPExpiry, d.Expiry)
+	}
+	return m, nil
+}
+
+// An absent or malformed optional timestamp must not hide the quota.
+func memberExpiry(values ...json.RawMessage) time.Time {
+	for _, raw := range values {
+		n, err := strconv.ParseInt(strings.Trim(string(raw), "\""), 10, 64)
+		if err != nil {
+			continue
+		}
+		switch {
+		case n >= 1e12 && n < 1e13:
+			return time.UnixMilli(n)
+		case n >= 1e9 && n < 1e10:
+			return time.Unix(n, 0)
 		}
 	}
-	return baidu.Quota{Total: r.Data.Total, Used: r.Data.Used}, level, err
+	return time.Time{}
 }
 
 type entry struct {
@@ -377,13 +415,25 @@ type entry struct {
 	Thumb   string `json:"thumbnail"`
 }
 
-func (e entry) file(dir string) (baidu.File, error) {
+func (e entry) filePath(dir string) (string, error) {
 	if e.FID == "" || !validName(e.Name) {
-		return baidu.File{}, errors.New("夸克文件名或标识无效")
+		return "", errors.New("夸克文件名或标识无效")
 	}
+	return path.Join(dir, e.Name), nil
+}
+
+func (e entry) file(dir string) (baidu.File, error) {
+	p, err := e.filePath(dir)
+	if err != nil {
+		return baidu.File{}, err
+	}
+	return e.fileAt(p), nil
+}
+
+func (e entry) fileAt(p string) baidu.File {
 	isDir := string(e.Dir) == "true" || string(e.Dir) == "1" || (e.Type != nil && *e.Type == 0)
 	thumb := imageURL(e.Thumb)
-	return baidu.File{FsID: key(e.FID), Name: e.Name, Path: path.Join(dir, e.Name), IsDir: isDir, Size: e.Size, Ctime: e.Created / 1000, Mtime: e.Updated / 1000, MD5: e.MD5, Thumb: thumb, ThumbSmall: thumb}, nil
+	return baidu.File{FsID: key(e.FID), Name: e.Name, Path: p, IsDir: isDir, Size: e.Size, Ctime: e.Created / 1000, Mtime: e.Updated / 1000, MD5: e.MD5, Thumb: thumb, ThumbSmall: thumb}
 }
 
 func (c *Client) cachedID(p string) string {
@@ -399,7 +449,7 @@ func (c *Client) resolve(ctx context.Context, p string) (string, error) {
 	if !validPath(p) {
 		return "", errors.New("无效的网盘路径")
 	}
-	if _, err := c.List(ctx, path.Dir(p), baidu.Order{}); err != nil {
+	if _, err := c.readDir(ctx, path.Dir(p), p); err != nil {
 		return "", err
 	}
 	id := c.cachedID(p)
@@ -454,6 +504,64 @@ func list[T any](ctx context.Context, c *Client, l listRequest, visit func([]T) 
 }
 
 func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.File, error) {
+	return c.readDir(ctx, dir, "")
+}
+
+type dirRead struct {
+	done  chan struct{}
+	err   error
+	retry bool
+}
+
+// A cold lookup needs only the ID index. Sibling lookups can share an
+// in-flight listing, but explicit refreshes (including after writes) must
+// always start their own. Each waiter keeps its own cancellation.
+func (c *Client) readDir(ctx context.Context, dir, target string) ([]baidu.File, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		if target != "" {
+			if c.ids[target] != "" {
+				c.mu.Unlock()
+				return nil, nil
+			}
+			if active := c.reading[dir]; active != nil {
+				c.mu.Unlock()
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-active.done:
+					if active.retry {
+						continue
+					}
+					return nil, active.err
+				}
+			}
+		}
+		read := &dirRead{done: make(chan struct{})}
+		c.reading[dir] = read
+		c.mu.Unlock()
+
+		files, err := c.loadDir(ctx, dir, read, target == "")
+		c.mu.Lock()
+		if c.reading[dir] == read {
+			delete(c.reading, dir)
+		} else {
+			read.retry = true
+		}
+		read.err = err
+		read.retry = read.retry || ctx.Err() != nil
+		close(read.done)
+		c.mu.Unlock()
+		if target == "" || !read.retry {
+			return files, err
+		}
+	}
+}
+
+func (c *Client) loadDir(ctx context.Context, dir string, read *dirRead, includeFiles bool) ([]baidu.File, error) {
 	parent, err := c.resolve(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -464,23 +572,38 @@ func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.F
 	req := listRequest{path: "/file/sort", query: q, size: 100, stopOnEmpty: true,
 		missing: "夸克未返回文件列表", stalled: errors.New("夸克重复返回同一页，请刷新目录")}
 	_, err = list(ctx, c, req, func(items []entry) (int, error) {
-		files = slices.Grow(files, len(items))
+		if includeFiles {
+			files = slices.Grow(files, len(items))
+		}
 		for _, e := range items {
-			f, err := e.file(dir)
+			p, err := e.filePath(dir)
 			if err != nil {
 				return 0, err
 			}
-			if ids[f.Path] == "" {
-				ids[f.Path] = e.FID
-				files = append(files, f)
+			if ids[p] == "" {
+				ids[p] = e.FID
+				if includeFiles {
+					files = append(files, e.fileAt(p))
+				}
 			}
 		}
-		return len(files), nil
+		return len(ids), nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if c.ids[dir] != parent {
+		return nil, errors.New("文件夹路径已变化，请刷新后重试")
+	}
+	// A refresh may have started while these pages were in transit.
+	if c.reading[dir] != read {
+		return files, nil
+	}
 	// Invalidate each cached path by its direct child under dir. A single
 	// pass handles removed folders and replacements with the same name.
 	prefix := strings.TrimSuffix(dir, "/") + "/"
@@ -494,7 +617,6 @@ func (c *Client) List(ctx context.Context, dir string, _ baidu.Order) ([]baidu.F
 		}
 	}
 	maps.Copy(c.ids, ids)
-	c.mu.Unlock()
 	return files, nil
 }
 
@@ -543,5 +665,19 @@ func (c *Client) Fetch(ctx context.Context, u string, off, n int64) (*http.Respo
 		return nil, err
 	}
 	remote.SetRange(req, off, n)
-	return do(c.content, req)
+	resp, err := do(c.content, req)
+	if err != nil || n <= 0 {
+		return resp, err
+	}
+	// Never write bytes from the start of the file into a later block
+	// if a CDN or a proxy ignores Range. A complete small file is fine.
+	if resp.StatusCode == http.StatusOK && off == 0 && resp.ContentLength == n {
+		return resp, nil
+	}
+	want := fmt.Sprintf("bytes %d-%d/", off, off+n-1)
+	if resp.StatusCode != http.StatusPartialContent || !strings.HasPrefix(resp.Header.Get("Content-Range"), want) {
+		resp.Body.Close()
+		return nil, errors.New("夸克返回的文件范围不符，请刷新后重试")
+	}
+	return resp, nil
 }

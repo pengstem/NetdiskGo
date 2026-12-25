@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -105,12 +106,13 @@ func (a *App) isQuark() bool { return a.sess != nil && a.sess.provider == quark.
 
 // session is the signed-in account.
 type session struct {
-	client   diskClient
-	baidu    *baidu.Client
-	provider string
-	user     *baidu.User
-	avatar   *ui.Bitmap
-	quota    baidu.Quota
+	client          diskClient
+	baidu           *baidu.Client
+	provider        string
+	user            *baidu.User
+	avatar          *ui.Bitmap
+	quota           baidu.Quota
+	lastMemberCheck time.Time
 }
 
 // keyService is the keyring service the session's key is kept under, the
@@ -282,7 +284,7 @@ func (a *App) signedIn(c diskClient, u *baidu.User, fresh bool) {
 			a.settings.save()
 		}
 		b, _ := c.(*baidu.Client)
-		a.sess = &session{client: c, baidu: b, provider: c.Credentials().Provider, user: u}
+		a.sess = &session{client: c, baidu: b, provider: c.Credentials().Provider, user: u, lastMemberCheck: time.Now()}
 		a.login.stopQR()
 		a.login = loginState{}
 		a.phase = phaseReady
@@ -322,9 +324,7 @@ func (a *App) persist(c diskClient) {
 
 // loadProfile fetches the avatar and the quota.
 func (a *App) loadProfile(c diskClient, u *baidu.User) {
-	if q, err := c.Quota(context.Background()); err == nil {
-		a.updateFor(c, func() { a.sess.quota = q })
-	}
+	a.loadQuota(c)
 	if u.Avatar == "" {
 		return
 	}
@@ -370,7 +370,8 @@ func (a *App) leaveAccount(forget bool) {
 	a.slow, a.tileNames = slowClick{}, nil
 	a.copyText, a.copyPNG = "", nil
 	a.renaming, a.creating, a.flights, a.dying = nil, nil, nil, nil
-	a.tuning, a.tuneErr, a.tuneStage = false, "", ""
+	a.cancelTune()
+	a.tuning, a.tuneOpen, a.tuneErr, a.tuneStage = false, false, "", ""
 	a.onSignedOut()
 	if !a.fake {
 		a.forgetThumbs() // another account may sign in
@@ -389,15 +390,12 @@ func (a *App) onSignedIn() {
 	a.clipCheck = true
 	a.startThumbs()
 	a.startTransfers()
-	a.useSettings()
 	if srv, err := stream.Start(a.sess.client, baidu.Expired); err == nil {
-		if a.isQuark() {
-			srv.Block = 256 << 10
-		}
 		a.stream = srv
 	} else {
 		log.Printf("stream: %v", err)
 	}
+	a.useSettings()
 	a.maybeTune()
 }
 

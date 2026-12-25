@@ -38,6 +38,9 @@ func (a *App) useSettings() {
 	if a.sess != nil && !a.isQuark() {
 		a.sess.baidu.SetHosts(cfg.Hosts)
 	}
+	if a.stream != nil && a.isQuark() {
+		a.stream.SetSlow(a.vip() <= 0)
+	}
 	remote.Parallel.Store(int32(min(max(cfg.Ahead, 2), 8)))
 	if mb := a.settings.PreviewMB; mb > 0 {
 		imageLimit = int64(mb) << 20
@@ -50,6 +53,7 @@ type tuneViewKey struct {
 	open, busy bool
 	stage, err string
 	record     *tuneRecord
+	vip        int
 	manual     bool
 	dir        string
 }
@@ -72,7 +76,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 			})
 			ui.DynamicOn(func() tuneViewKey {
 				a.revision.Get()
-				return tuneViewKey{a.tuneOpen, a.tuning, a.tuneStage, a.tuneErr, s.Tune, s.Manual, s.DownloadDir}
+				return tuneViewKey{a.tuneOpen, a.tuning, a.tuneStage, a.tuneErr, a.tuneRecord(), a.vip(), s.Manual, s.DownloadDir}
 			}, func(_ tuneViewKey) { a.tuneSection(t, p) })
 			a.shortcutSettings(t, p)
 			ui.DynamicOn(func() playerSettings { a.revision.Get(); return s.playerSettings }, func(playerSettings) {
@@ -171,10 +175,13 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 				switch {
 				case a.isQuark():
 					detail = "夸克网盘"
-					if u.VIP == 0 {
+					switch {
+					case u.VIP == 0:
 						detail += " · 普通用户"
-					} else if u.VIP < 0 {
+					case u.VIP < 0:
 						detail += " · 会员状态未知"
+					case !u.VIPUntil.IsZero():
+						detail += " · 会员至 " + u.VIPUntil.Format("2006年1月2日 15:04")
 					}
 				case u.VIP > 0 && !u.VIPUntil.IsZero():
 					detail = "会员至 " + u.VIPUntil.Format("2006年1月2日")

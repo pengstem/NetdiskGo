@@ -63,6 +63,7 @@ func TestAccountAndCookieRotation(t *testing.T) {
 func TestRangeConnections(t *testing.T) {
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Connection", r.RemoteAddr)
+		w.Header().Set("Content-Range", "bytes "+strings.TrimPrefix(r.Header.Get("Range"), "bytes=")+"/8")
 		w.WriteHeader(http.StatusPartialContent)
 		io.WriteString(w, "x")
 	}))
@@ -144,7 +145,9 @@ func TestNestedPreviewRefresh(t *testing.T) {
 			if r.Header.Get("Range") != "bytes=0-3" || r.Header.Get("Cookie") != "" {
 				t.Error("range or cookie isolation failed")
 			}
-			return reply(206, "demo")
+			resp, _ := reply(206, "demo")
+			resp.Header.Set("Content-Range", "bytes 0-3/4")
+			return resp, nil
 		}
 		t.Errorf("unexpected request %s", r.URL.Path)
 		return reply(404, "")
@@ -213,5 +216,35 @@ func TestPlaylistSelection(t *testing.T) {
 	})
 	if got, err := c.Video(t.Context(), "/video.mp4", ""); err != nil || got.URL != "https://play.quark.cn/high" {
 		t.Fatal(got, err)
+	}
+}
+
+func TestQuarkChecksRangeBeforeWriting(t *testing.T) {
+	c := Open(baidu.Credentials{})
+	for _, tc := range []struct {
+		status       int
+		contentRange string
+		offset       int64
+		ok           bool
+	}{
+		{200, "", 0, true},
+		{200, "", 4, false},
+		{206, "bytes 0-3/8", 4, false},
+		{206, "bytes 4-7/8", 4, true},
+		{206, "bytes 4-6/8", 4, false},
+	} {
+		c.content.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+			resp, _ := reply(tc.status, "demo")
+			resp.ContentLength = 4
+			resp.Header.Set("Content-Range", tc.contentRange)
+			return resp, nil
+		})
+		resp, err := c.Fetch(t.Context(), "https://cdn.quark.cn/file", tc.offset, 4)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		if (err == nil) != tc.ok {
+			t.Errorf("%+v: %v", tc, err)
+		}
 	}
 }

@@ -54,10 +54,9 @@ func (a *App) place(verb, dir string, names []string, selves []string, then func
 		// Check before settling conflicts: replacing an item moves it to
 		// the recycle bin, which cannot fix an over-quota account.
 		if checkCapacity {
-			quota, err := s.client.Quota(context.Background())
+			quota, err := a.loadQuota(s.client)
 			if err == nil && quota.Total > 0 {
 				a.updateFor(s.client, func() {
-					s.quota = quota
 					if quota.Used >= quota.Total {
 						msg := "夸克网盘空间不足，无法" + verb
 						if quota.Used > quota.Total {

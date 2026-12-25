@@ -1,9 +1,57 @@
 package app
 
 import (
+	"context"
+	"time"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/quark"
 )
+
+// Recheck benefits after time away, without polling in the background.
+func (a *App) refreshMembership() {
+	s := a.sess
+	if !a.isQuark() || time.Since(s.lastMemberCheck) < 2*time.Minute {
+		return
+	}
+	s.lastMemberCheck = time.Now()
+	go a.loadQuota(s.client)
+}
+
+// loadQuota runs off the UI thread. Quark reports membership on the same
+// request, including on capacity checks before uploads and copies.
+func (a *App) loadQuota(c diskClient) (baidu.Quota, error) {
+	ctx := context.Background()
+	if q, ok := c.(*quark.Client); ok {
+		m, err := q.Membership(ctx)
+		if err == nil {
+			a.updateFor(c, func() { a.applyMembership(m) })
+		}
+		return m.Quota, err
+	}
+	quota, err := c.Quota(ctx)
+	if err == nil {
+		a.updateFor(c, func() { a.sess.quota = quota })
+	}
+	return quota, err
+}
+
+func (a *App) applyMembership(m quark.Membership) {
+	s := a.sess
+	s.quota = m.Quota
+	if u := s.user; u != nil && (u.VIP != m.VIP || !u.VIPUntil.Equal(m.VIPUntil)) {
+		// Profile views compare user pointers. Keep previous snapshots intact.
+		next := *u
+		next.VIP, next.VIPUntil = m.VIP, m.VIPUntil
+		s.user = &next
+		if u.VIP != m.VIP {
+			a.useSettings()
+		}
+	}
+}
 
 // profile is the foot of the sidebar: who is signed in, their membership
 // and how full the netdisk is, opening a menu to sign out, and the gear
@@ -39,6 +87,13 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 			ui.Row().Style(style.Height(32), style.Padding(0, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 				accountIdentity(t, s.provider, s.user.Name, true)
 			})
+			if a.isQuark() && s.user.VIP > 0 {
+				detail := s.user.VIPLabel()
+				if !s.user.VIPUntil.IsZero() {
+					detail += " · " + s.user.VIPUntil.Format("2006-01-02 15:04") + " 到期"
+				}
+				figure(detail).Style(style.Padding(0, 8, 4, 8), style.FontSize(11), style.TextColor(p.VIP))
+			}
 			if q := s.quota; q.Total > 0 {
 				frac := float32(float64(q.Used) / float64(q.Total))
 				ui.Column().Style(style.Padding(6, 8, 8, 8)).Style(style.Gap(6)).Children(func() {

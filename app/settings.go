@@ -35,9 +35,10 @@ type settings struct {
 	Manual bool `json:"manual_transfer,omitempty"`
 	// Tune is the last measurement of download speeds, and the
 	// membership it was made with.
-	Tune            *tuneRecord       `json:"tune,omitempty"`
-	AutoTuneStarted bool              `json:"auto_tune_started,omitempty"`
-	TuneAttempts    map[int]time.Time `json:"tune_attempts,omitempty"`
+	Tune            *tuneRecord           `json:"tune,omitempty"`
+	QuarkTune       map[int64]*tuneRecord `json:"quark_tune,omitempty"`
+	AutoTuneStarted bool                  `json:"auto_tune_started,omitempty"`
+	TuneAttempts    map[int]time.Time     `json:"tune_attempts,omitempty"`
 	// SkipImport stops signing in with another client's account by
 	// itself, once the user signed out.
 	SkipImport bool `json:"skip_pcs_import,omitempty"`

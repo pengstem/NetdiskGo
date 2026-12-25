@@ -21,7 +21,7 @@ export const zh = {
   streaming: ['在线播放', '用喜欢的播放器看网盘视频', '直接从百度网盘或夸克网盘串流播放，无需等整部影片下载完成。播放器通过本机地址按需读取内容。',
     ['选择播放器', '安装 mpv 或 VLC。macOS 还可选 IINA，Windows 还可选 PotPlayer。进入「设置 → 预览」，选择播放器或指定它的路径。'],
     ['找到想看的片段', '在文件名上停留，点「预览视频画面」，左右移动鼠标浏览画面。双击视频播放，期间保持 NetdiskGo 运行。预览支持的格式取决于系统解码器。'],
-    ['画质、音轨与字幕', '夸克优先使用账号可用的 MP4 或 HLS 转码，没有可用转码时才尝试原文件。转码可能改变画质或音轨。回看 MKV 时若 PGS 字幕消失，可切换到 mpv。']],
+    ['画质、音轨与字幕', '夸克默认优先使用最高可用画质的 MP4 或 HLS。要保留原画质、字幕和音轨，可开启「设置 → 预览 → 优先播放夸克原文件」。回看 MKV 时若 PGS 字幕消失，可切换到 mpv。']],
   accounts: ['多账号', '一个窗口，管理多个网盘账号', '保存多个百度网盘、夸克网盘账号。每个账号有自己的文件和传输队列。',
     ['添加账号', '点左下角头像 →「添加账号」，选择网盘，用对应的手机 App 扫码。也可以粘贴对应站点的 Cookie。'],
     ['切换与续传', '头像菜单会列出最近使用的账号。「切换账号」可查看全部。切换时原账号的上传下载会停止，切回后可以继续。'],
@@ -59,7 +59,7 @@ export const en = {
   streaming: ['Video playback', 'Stream video in your favorite player', 'Watch videos from Baidu Netdisk and Quark Drive before the full file downloads. The player reads from a local address on demand.',
     ['Choose a player', 'Install mpv or VLC. You can also use IINA on macOS or PotPlayer on Windows. Select the player or set its path under 设置 → 预览.'],
     ['Find a scene', 'Hover over a filename, click 预览视频画面 and move sideways to skim frames. Preview formats depend on system codecs. Double-click to play and keep NetdiskGo running.'],
-    ['Quality, tracks and subtitles', 'Quark prefers available MP4 or HLS transcodes and tries the original when none are available. Transcodes may change quality or audio tracks. Try mpv if PGS subtitles disappear after seeking back in an MKV.']],
+    ['Quality, tracks and subtitles', 'Quark prefers the highest available MP4 or HLS quality. Enable 设置 → 预览 → 优先播放夸克原文件 to keep the original quality, audio tracks and subtitles. Try mpv if PGS subtitles disappear after seeking back in an MKV.']],
   accounts: ['Multiple accounts', 'All your accounts in one window', 'Save multiple Baidu Netdisk and Quark Drive accounts. Each has its own files and transfer queue.',
     ['Add an account', 'Click the profile picture at bottom left, then 添加账号. Choose the service and scan the code with its mobile app or paste cookies from the matching site.'],
     ['Switch and resume', 'Choose a recent account in the profile menu or open 切换账号 for all saved accounts. Switching stops active uploads and downloads. Switch back to resume.'],
@@ -87,15 +87,17 @@ en.macos.splice(5, 0, ['Install with Homebrew', 'Run <code>brew install --cask p
 zh.faq[3] = ['百度网盘和夸克网盘有哪些功能差异？', '两个网盘都支持多账号、文件搜索、分片上传、断点下载、预览、转存和回收站。以下为 NetdiskGo 客户端内的功能对比。', [
   ['功能','百度网盘','夸克网盘'],
   ['登录','扫码、Cookie 或导入已有登录','扫码或 Cookie'],
-  ['离线下载与自动测速','支持','暂不支持'],
-  ['视频播放','原文件串流','优先 MP4 或 HLS 转码，无转码时尝试原文件'],
+  ['离线下载','支持','暂不支持'],
+  ['测速','自动或手动测速','在「设置 → 传输」手动测下载速度'],
+  ['视频播放','原文件串流','默认优先 MP4 或 HLS，可选优先原文件'],
   ['跨盘复制','可复制到夸克网盘','可复制到百度网盘']
 ]]
 en.faq[3] = ['How do Baidu Netdisk and Quark Drive compare?', 'Both support multiple accounts, search, multipart uploads, resumable downloads, previews, saving shared files and restoring deleted items. Here is how they work in NetdiskGo.', [
   ['Feature','Baidu Netdisk','Quark Drive'],
   ['Sign-in','QR, cookies or session import','QR or cookies'],
-  ['Offline downloads and automatic speed tests','Supported','Unavailable'],
-  ['Video','Streams the original','Prefers MP4 or HLS transcodes, then tries the original'],
+  ['Offline downloads','Supported','Unavailable'],
+  ['Speed tests','Automatic or manual','Manual download test under 设置 → 传输'],
+  ['Video','Streams the original','MP4 or HLS by default, with an option to prefer the original'],
   ['Copy folders','To Quark Drive','To Baidu Netdisk']
 ]]
 
