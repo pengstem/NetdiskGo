@@ -20,7 +20,12 @@ func TestQuarkMembershipDisplay(t *testing.T) {
 	waitFor(t, tt, "云渡.txt")
 	tt.Advance(time.Second)
 	mustClick(t, tt, "账户")
-	waitFor(t, tt, "SVIP · 2030-02-03 08:05 到期")
+	waitFor(t, tt, "退出登录")
+	tt.Advance(time.Second)
+	save(t, tt, "quark-profile")
+	if tt.HasText("VIP") || tt.HasText("到期") || tt.HasText("2030") {
+		t.Fatalf("membership details in account menu: %q", tt.Texts())
+	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(time.Second)
 	a.openSettings()

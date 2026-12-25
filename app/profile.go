@@ -87,13 +87,6 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 			ui.Row().Style(style.Height(32), style.Padding(0, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 				accountIdentity(t, s.provider, s.user.Name, true)
 			})
-			if a.isQuark() && s.user.VIP > 0 {
-				detail := s.user.VIPLabel()
-				if !s.user.VIPUntil.IsZero() {
-					detail += " · " + s.user.VIPUntil.Format("2006-01-02 15:04") + " 到期"
-				}
-				figure(detail).Style(style.Padding(0, 8, 4, 8), style.FontSize(11), style.TextColor(p.VIP))
-			}
 			if q := s.quota; q.Total > 0 {
 				frac := float32(float64(q.Used) / float64(q.Total))
 				ui.Column().Style(style.Padding(6, 8, 8, 8)).Style(style.Gap(6)).Children(func() {

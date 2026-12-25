@@ -97,7 +97,7 @@ The interface is in Simplified Chinese. This guide includes the labels you'll se
 
 Choose Baidu Netdisk (百度网盘) or Quark Drive (夸克网盘). Scan the QR code with the matching mobile app or paste the site's cookies. You can also import a local Baidu session from the official Linux client or BaiduPCS-Go.
 
-Check your Quark membership expiry in the profile menu or under **设置 → 账户**. Times use your local time zone.
+Check your Quark membership expiry under **设置 → 账户**. Times use your local time zone.
 
 Each account has its own transfer queue. Click your profile picture in the lower left to add an account (**添加账号**) or switch to a recent one. Choose **切换账号** to list or remove saved logins. Switching accounts stops the previous account's uploads and downloads. You can resume them when you switch back.
 
