@@ -14,6 +14,7 @@ import (
 	"io"
 	"maps"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -39,6 +40,7 @@ type Client struct {
 	dirMu        sync.Mutex       // serialize folder creation across parallel uploads
 	shareIDs     map[int64]string // opaque IDs of this account’s outgoing shares
 	http         *http.Client
+	content      *http.Client
 	mu           sync.Mutex
 	cookies      map[string]string
 	cookieHeader string
@@ -50,16 +52,41 @@ type Client struct {
 }
 
 func Open(cr baidu.Credentials) *Client {
-	c := &Client{http: &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	redirect := func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 || req.URL.Scheme != "https" {
 			return http.ErrUseLastResponse
 		}
 		req.Header.Del("Cookie")
 		return nil
-	}}, cookies: map[string]string{}, ids: map[string]string{"/": "0"}}
+	}
+	c := &Client{
+		http:    &http.Client{CheckRedirect: redirect},
+		content: &http.Client{CheckRedirect: redirect, Transport: downloadTransport()},
+		cookies: map[string]string{},
+		ids:     map[string]string{"/": "0"},
+	}
 	items, _ := http.ParseCookie(cr.Cookies)
 	c.merge(items)
 	return c
+}
+
+// HTTP/2 can multiplex every range onto one TCP connection. Give concurrent
+// ranges separate connections and keep them for subsequent blocks. Workers
+// limit active requests per file. The pool limits only idle connections.
+func downloadTransport() *http.Transport {
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	return &http.Transport{
+		Protocols:             &protocols,
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 25 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   64,
+	}
 }
 
 func ParseCredentials(s string) (baidu.Credentials, error) {
@@ -137,8 +164,8 @@ func (c *Client) request(ctx context.Context, endpoint string, body io.Reader) (
 }
 
 // Keep service tickets and signed download URLs out of errors.
-func (c *Client) do(req *http.Request) (*http.Response, error) {
-	resp, err := c.http.Do(req)
+func do(client *http.Client, req *http.Request) (*http.Response, error) {
+	resp, err := client.Do(req)
 	if err != nil {
 		if req.Context().Err() != nil {
 			return nil, req.Context().Err()
@@ -194,7 +221,7 @@ func (c *Client) api(ctx context.Context, endpoint string, q url.Values, payload
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := c.do(req)
+	resp, err := do(c.http, req)
 	if baidu.Expired(err) {
 		return baidu.ErrNotLoggedIn
 	}
@@ -516,5 +543,5 @@ func (c *Client) Fetch(ctx context.Context, u string, off, n int64) (*http.Respo
 		return nil, err
 	}
 	remote.SetRange(req, off, n)
-	return c.do(req)
+	return do(c.content, req)
 }

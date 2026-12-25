@@ -109,7 +109,7 @@ func (c *Client) oss(ctx context.Context, s *uploadSession, part int, body io.Re
 	req.Header.Set("Authorization", auth.Data.Key)
 	req.Header.Set("Origin", pan)
 	req.Header.Set("Referer", pan+"/")
-	resp, err := c.do(req)
+	resp, err := do(c.http, req)
 	if err != nil {
 		return "", fmt.Errorf("夸克上传失败：%w", err)
 	}

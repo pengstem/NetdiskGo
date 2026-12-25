@@ -1,9 +1,11 @@
 package quark
 
 import (
+	"crypto/tls"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -58,6 +60,55 @@ func TestAccountAndCookieRotation(t *testing.T) {
 	}
 }
 
+func TestRangeConnections(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Connection", r.RemoteAddr)
+		w.WriteHeader(http.StatusPartialContent)
+		io.WriteString(w, "x")
+	}))
+	server.EnableHTTP2 = true
+	server.TLS = &tls.Config{NextProtos: []string{"h2", "http/1.1"}}
+	server.StartTLS()
+	defer server.Close()
+
+	c := Open(baidu.Credentials{})
+	defer c.content.CloseIdleConnections()
+	tr := c.content.Transport.(*http.Transport)
+	tr.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	if c.http.Transport != nil {
+		t.Fatal("API and uploads should still use the default transport")
+	}
+
+	// Leave bodies unread until every range has a connection. A second
+	// batch should reuse all four, even though Go only keeps two by default.
+	seen := map[string]bool{}
+	for batch := range 2 {
+		var responses []*http.Response
+		for i := range 4 {
+			r, err := c.Fetch(t.Context(), server.URL, int64(batch*4+i), 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Proto != "HTTP/1.1" {
+				r.Body.Close()
+				t.Fatalf("range used %s", r.Proto)
+			}
+			seen[r.Header.Get("X-Connection")] = true
+			responses = append(responses, r)
+		}
+		for _, r := range responses {
+			_, err := io.Copy(io.Discard, r.Body)
+			r.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(seen) != 4 {
+			t.Fatalf("after batch %d used %d connections, want 4", batch+1, len(seen))
+		}
+	}
+}
+
 func TestNestedPreviewRefresh(t *testing.T) {
 	c := Open(baidu.Credentials{Provider: Provider, Cookies: "__puus=test"})
 	c.ids["/文件"], c.ids["/文件/子目录/旧文件"] = "replaced", "stale"
@@ -98,6 +149,7 @@ func TestNestedPreviewRefresh(t *testing.T) {
 		t.Errorf("unexpected request %s", r.URL.Path)
 		return reply(404, "")
 	})
+	c.content.Transport = c.http.Transport
 	b, err := remote.ReadAll(t.Context(), c, baidu.Expired, "/文档/Test.txt", 4, 4, nil)
 	if err != nil || string(b) != "demo" || downloads != 2 {
 		t.Fatalf("preview: %v %q", err, b)
