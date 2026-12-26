@@ -72,13 +72,13 @@ func clipPNG(data []byte) ([]byte, error) {
 	if bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
 		return data, nil
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
+	var img image.Image
+	if svgCandidate(data) {
 		// Clipboard consumers need pixels. Render SVGs at their natural
 		// size, keeping transparency, while the viewer keeps the vector.
-		svg, svgErr := ui.ParseSVG(data)
-		if svgErr != nil {
-			return nil, err
+		svg, err := ui.ParseSVG(data)
+		if err != nil {
+			return nil, image.ErrFormat
 		}
 		w, h := ui.ImageSize(svg)
 		w, h = float32(math.Ceil(float64(w))), float32(math.Ceil(float64(h)))
@@ -89,6 +89,12 @@ func clipPNG(data []byte) ([]byte, error) {
 			return nil, remote.ErrTooLarge
 		}
 		img = svg.Image(int(w), int(h), nil)
+	} else {
+		var err error
+		img, _, err = image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
 	}
 	if o := exifOrientation(data); o > 1 {
 		img = orient(img, o)

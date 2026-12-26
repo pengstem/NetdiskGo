@@ -16,6 +16,14 @@ import (
 // Bound those before decoding: a small compressed file can fill memory.
 const gifMemoryLimit = 128 << 20
 
+// Ivy's dependencies register a raster SVG decoder with image.Decode.
+// Handle XML images first so the viewer keeps vectors and the clipboard
+// checks dimensions before allocating pixels.
+func svgCandidate(data []byte) bool {
+	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
+	return len(data) != 0 && data[0] == '<'
+}
+
 func decodePreviewImage(data []byte) (ui.ImageSource, ui.VideoDecoder, error) {
 	if bytes.HasPrefix(data, []byte("GIF87a")) || bytes.HasPrefix(data, []byte("GIF89a")) {
 		if err := checkGIFMemory(data); err != nil {
@@ -23,6 +31,16 @@ func decodePreviewImage(data []byte) (ui.ImageSource, ui.VideoDecoder, error) {
 		}
 		d, err := ui.NewGIFDecoder(data)
 		return nil, d, err
+	}
+	if svgCandidate(data) {
+		svg, err := ui.ParseSVG(data)
+		if err != nil {
+			return nil, nil, err
+		}
+		if w, h := ui.ImageSize(svg); !(w > 0 && h > 0) {
+			return nil, nil, image.ErrFormat
+		}
+		return svg, nil, nil
 	}
 	img, err := ui.DecodeImage(data)
 	return img, nil, err
