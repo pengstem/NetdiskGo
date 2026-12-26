@@ -30,14 +30,14 @@
 
 | 系统 | 芯片 | 直接下载 |
 | --- | --- | --- |
-| macOS | Apple 芯片（M 系列） | [DMG](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo-0.22.1-arm64.dmg) |
-| macOS | Intel | [DMG](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo-0.22.1-amd64.dmg) |
-| Windows | Intel / AMD (x64) | [安装版](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo-setup-0.22.1-amd64.exe) · [便携版 ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/NetdiskGo-0.22.1-windows-amd64.zip) |
-| Windows | ARM64（如骁龙） | [安装版](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo-setup-0.22.1-arm64.exe) · [便携版 ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/NetdiskGo-0.22.1-windows-arm64.zip) |
-| Debian / Ubuntu | Intel / AMD (x64) | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo_0.22.1_amd64.deb) |
-| Debian / Ubuntu | ARM64（如骁龙） | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo_0.22.1_arm64.deb) |
-| Linux | Intel / AMD (x64) | [AppImage](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo-0.22.1-linux-x86_64.AppImage) · [tar.gz](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo-0.22.1-linux-amd64.tar.gz) |
-| Linux | ARM64（如骁龙） | [AppImage](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo-0.22.1-linux-arm64.AppImage) · [tar.gz](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.1/netdiskgo-0.22.1-linux-arm64.tar.gz) |
+| macOS | Apple 芯片（M 系列） | [DMG](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo-0.22.2-arm64.dmg) |
+| macOS | Intel | [DMG](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo-0.22.2-amd64.dmg) |
+| Windows | Intel / AMD (x64) | [安装版](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo-setup-0.22.2-amd64.exe) · [便携版 ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/NetdiskGo-0.22.2-windows-amd64.zip) |
+| Windows | ARM64（如骁龙） | [安装版](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo-setup-0.22.2-arm64.exe) · [便携版 ZIP](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/NetdiskGo-0.22.2-windows-arm64.zip) |
+| Debian / Ubuntu | Intel / AMD (x64) | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo_0.22.2_amd64.deb) |
+| Debian / Ubuntu | ARM64（如骁龙） | [DEB](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo_0.22.2_arm64.deb) |
+| Linux | Intel / AMD (x64) | [AppImage](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo-0.22.2-linux-x86_64.AppImage) · [tar.gz](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo-0.22.2-linux-amd64.tar.gz) |
+| Linux | ARM64（如骁龙） | [AppImage](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo-0.22.2-linux-arm64.AppImage) · [tar.gz](https://github.com/pengstem/NetdiskGo/releases/download/v0.22.2/netdiskgo-0.22.2-linux-arm64.tar.gz) |
 
 不确定芯片型号？Mac 打开苹果菜单 →「关于本机」。Windows 打开「设置 → 系统 → 系统信息」查看「系统类型」。Linux 运行 `uname -m`，`x86_64` 选 Intel / AMD，`aarch64` 选 ARM64。
 
