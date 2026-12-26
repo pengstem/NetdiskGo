@@ -35,6 +35,11 @@ jobs:
           go-version-file: go.mod
       - name: Test package updates
         run: python3 -B -m unittest discover -s tools/channels
+      - name: Check the local BaiduPCS-Go module
+        working-directory: third_party/baidupcs
+        run: |
+          go vet ./...
+          go test ./...
       - name: Vet
         run: |
           go vet ./...

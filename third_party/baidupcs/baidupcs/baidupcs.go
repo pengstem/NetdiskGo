@@ -367,6 +367,7 @@ func (pcs *BaiduPCS) SetPCSAddr(addr string) {
 	}
 }
 
+// CopyPCS 复用登录会话，副本从空缓存开始，避免复制已使用的 sync.Map。
 func (pcs *BaiduPCS) CopyPCS() *BaiduPCS {
 	return &BaiduPCS{
 		appID:       pcs.appID,
@@ -380,7 +381,6 @@ func (pcs *BaiduPCS) CopyPCS() *BaiduPCS {
 		isSetPanUA:  pcs.isSetPanUA,
 		fixPCSAddr:  pcs.fixPCSAddr,
 		ph:          pcs.ph,
-		cacheOpMap:  pcs.cacheOpMap,
 	}
 }
 

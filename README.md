@@ -181,7 +181,7 @@ NetdiskGo 原名 BaiduNetGo。自 v0.17.0 起加入夸克网盘支持，升级�
 
 ## 开发与贡献
 
-NetdiskGo 用纯 Go 编写，界面由 [MyGo](https://github.com/egoist/mygo) 原生 UI 在 GPU 上绘制，不依赖 Electron 或 WebView，百度网盘访问使用 [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go)，夸克接口参考了 [GoQuark](https://github.com/ButterFuture/GoQuark)。安装 Go 1.27.4 或更新版本后，在仓库根目录运行以下命令。
+NetdiskGo 用纯 Go 编写，界面由 [MyGo](https://github.com/egoist/mygo) 原生 UI 在 GPU 上绘制，不依赖 Electron 或 WebView，百度网盘访问使用 [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go)，夸克接口参考了 [GoQuark](https://github.com/ButterFuture/GoQuark)。安装 Go 1.27.5 或更新版本后，在仓库根目录运行以下命令。
 
 ```bash
 BAIDUNETGO_FAKE=1 go run .  # 使用内置模拟网盘，无需账号

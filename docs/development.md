@@ -11,7 +11,7 @@ GOFLAGS=-tags=mygo_nowebview,netdiskgo_release go tool mygo build  # 正式构�
 go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证书签名，钥匙串的“始终允许”不会每次重新询问
 ```
 
-依赖：Go 1.27.4+、MyGo v1.0.0-beta.16；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
+依赖：Go 1.27.5+、MyGo v1.0.0-beta.16；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
 
 ### 构建选项
 

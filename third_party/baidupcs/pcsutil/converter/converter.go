@@ -2,12 +2,11 @@
 package converter
 
 import (
-	"github.com/mattn/go-runewidth"
-	"reflect"
 	"strconv"
 	"strings"
 	"unicode"
-	"unsafe"
+
+	"github.com/mattn/go-runewidth"
 )
 
 const (
@@ -15,24 +14,20 @@ const (
 	InvalidChars = `\/:*?"<>|`
 )
 
-// ToString unsafe 转换, 将 []byte 转换为 string
+// ToString 将字节切片转换为字符串。
 func ToString(p []byte) string {
-	return *(*string)(unsafe.Pointer(&p))
+	return string(p)
 }
 
-// ToBytes unsafe 转换, 将 string 转换为 []byte
+// ToBytes 返回可独立修改的字节切片。
 func ToBytes(str string) []byte {
-	strHeader := (*reflect.StringHeader)(unsafe.Pointer(&str))
-	return *(*[]byte)(unsafe.Pointer(&reflect.SliceHeader{
-		Data: strHeader.Data,
-		Len:  strHeader.Len,
-		Cap:  strHeader.Len,
-	}))
+	return []byte(str)
 }
 
-// ToBytesUnsafe unsafe 转换, 请确保转换后的 []byte 不涉及 cap() 操作, 将 string 转换为 []byte
+// ToBytesUnsafe 保留原有接口，返回可独立修改的字节切片。
+// Deprecated: 请使用 ToBytes。
 func ToBytesUnsafe(str string) []byte {
-	return *(*[]byte)(unsafe.Pointer(&str))
+	return ToBytes(str)
 }
 
 // IntToBool int 类型转换为 bool
@@ -120,7 +115,8 @@ func ShortDisplay(s string, num int) string {
 func TrimPathInvalidChars(fpath string) string {
 	buf := make([]byte, 0, len(fpath))
 
-	for _, c := range ToBytesUnsafe(fpath) {
+	for i := 0; i < len(fpath); i++ {
+		c := fpath[i]
 		if strings.ContainsRune(InvalidChars, rune(c)) {
 			continue
 		}
