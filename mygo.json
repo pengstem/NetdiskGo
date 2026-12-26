@@ -9,8 +9,5 @@
   },
   "linux": {
     "formats": ["deb", "rpm", "pkgbuild", "appimage"]
-  },
-  "macos": {
-    "entitlements": "entitlements.plist"
   }
 }

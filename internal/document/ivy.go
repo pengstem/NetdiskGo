@@ -1,6 +1,4 @@
-//go:build office
-
-package pdf
+package document
 
 import (
 	"bytes"
@@ -34,9 +32,6 @@ func SupportsOffice(name string) bool {
 	return ok
 }
 
-// No WASM module to initialize.
-func Warm() {}
-
 type Doc struct {
 	mu    sync.Mutex
 	ctx   context.Context
@@ -58,9 +53,9 @@ func previewError(err error) error {
 	}
 }
 
-// OpenFile reads only from data. The preview's context cancels pending page
+// Open reads only from data. The preview's context cancels pending page
 // renders on close. Layout and each individual render have separate budgets.
-func OpenFile(ctx context.Context, name string, data []byte) (*Doc, error) {
+func Open(ctx context.Context, name string, data []byte) (*Doc, error) {
 	ext := strings.ToLower(path.Ext(name))
 	format, ok := officeFormats[ext]
 	if ext == ".pdf" {

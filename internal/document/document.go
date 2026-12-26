@@ -1,14 +1,7 @@
-// Package pdf provides a shared, in-memory page viewer for PDF and optional Office formats.
-package pdf
+// Package document renders PDF and Office pages in memory with Ivy.
+package document
 
-import (
-	"context"
-	"image"
-)
-
-func Open(ctx context.Context, data []byte) (*Doc, error) {
-	return OpenFile(ctx, "document.pdf", data)
-}
+import "image"
 
 // Page is the size of a page in points.
 type Page struct{ Width, Height float64 }

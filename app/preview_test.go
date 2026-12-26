@@ -124,6 +124,22 @@ func TestPreviewMarkdown(t *testing.T) {
 	save(t, tt, "preview-md")
 }
 
+func TestPreviewSpreadsheet(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "预算.xlsx")
+	a.open(fileNamed(t, a, "/文档", "预算.xlsx"))
+	waitUntil(t, tt, "spreadsheet page", func() bool {
+		if a.pv.err != "" {
+			t.Fatal(a.pv.err)
+		}
+		return len(a.pv.pages) > 0 && a.pv.pages[0].bmp != nil
+	})
+	if !a.pv.zoomable() || len(a.pv.doc.Pages) != 1 {
+		t.Fatal("expected one zoomable sheet")
+	}
+}
+
 func TestPreviewPDFZoom(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	tt.SetScale(2)
@@ -132,7 +148,6 @@ func TestPreviewPDFZoom(t *testing.T) {
 	a.open(fileNamed(t, a, "/文档", "年度报告.pdf"))
 	settle := func(what string, done func() bool) {
 		t.Helper()
-		// A cold PDFium WebAssembly compile can take over 30s under -race.
 		deadline := time.Now().Add(time.Minute)
 		for !done() {
 			if a.pv.err != "" || time.Now().After(deadline) {

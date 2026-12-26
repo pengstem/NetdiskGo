@@ -25,8 +25,8 @@ import (
 	"github.com/egoist/mygo/audio"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/document"
 	"github.com/pengstem/NetdiskGo/internal/fakepan"
-	"github.com/pengstem/NetdiskGo/internal/pdf"
 	"github.com/pengstem/NetdiskGo/internal/player"
 	"github.com/pengstem/NetdiskGo/internal/remote"
 	"github.com/pengstem/NetdiskGo/internal/stream"
@@ -332,7 +332,7 @@ func (r *run) previews(files []local) {
 		if err != nil {
 			return "", err
 		}
-		doc, err := pdf.Open(r.ctx, data)
+		doc, err := document.Open(r.ctx, "文档.pdf", data)
 		if err != nil {
 			return "", err
 		}

@@ -7,8 +7,7 @@ BAIDUNETGO_FAKE=1 MYGO_AUTOMATION=/tmp/baidunetgo.sock go run -tags e2e .   # �
 go test ./...
 go test -tags videocard ./app -run TestVideoCard -count=1 -v  # 需要系统 H.264 解码器
 go vet ./... && gofmt -l .
-GOFLAGS=-tags=mygo_nowebview,netdiskgo_release go tool mygo build         # 默认精简版
-GOFLAGS=-tags=mygo_nowebview,netdiskgo_release,office go tool mygo build  # 可选完整预览版
+GOFLAGS=-tags=mygo_nowebview,netdiskgo_release go tool mygo build  # 正式构建
 go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证书签名，钥匙串的“始终允许”不会每次重新询问
 ```
 
@@ -17,8 +16,7 @@ go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证�
 ### 构建选项
 
 - `netdiskgo_release` 从客户端移除模拟网盘、截图、自检和窗口自动化入口。常规开发构建保留这些工具。发布工作流按 Linux、Windows 和 macOS 分三组，分别缓存 Go 模块与编译产物。
-- 默认用 PDFium WebAssembly 预览 PDF。加上 `office` 标签后，[Ivy](https://github.com/xo/ivy/tree/v0.6.18) 接管 PDF 和 Office 预览。可用 `go run -tags office .` 在开发时体验。
-- 两版的 PDF 下载上限均为 200 MiB。完整版另支持 32 MiB 以内的 DOC、DOCX、XLS、XLSX、PPT、PPTX。预览在内存里分页渲染，支持滚动和缩放。字体、图表和复杂排版可能与原应用有差异。遇到加密、超限或无法打开的文档时可下载到本地。
+- [Ivy](https://github.com/xo/ivy/tree/v0.6.18) 默认支持预览 200 MiB 以内的 PDF 和 32 MiB 以内的 DOC、DOCX、XLS、XLSX、PPT、PPTX。预览在内存里分页渲染，支持滚动和缩放。字体、图表和复杂排版可能与原应用有差异。遇到加密、超限或无法打开的文档时可下载到本地。
 - [精简的 BaiduPCS-Go 源码](../third_party/baidupcs/README.md) 随仓库维护。更新上游时需要同步检查本地修改。
 
 ### 调试用的环境变量
@@ -91,7 +89,7 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 | `internal/migrate`、`internal/pcsimport` | 沿用百度网盘 Linux 客户端、BaiduPCS-Go 的登录 |
 | `internal/remote` | 基于 HTTP Range 的内存读取，预览与边播 |
 | `internal/stream` | 给外部播放器用的本地回环服务，把请求拆成有界的分块 |
-| `internal/pdf` | 默认使用 PDFium，可选 Ivy 预览 PDF 和 Office 文档 |
+| `internal/document` | 使用 Ivy 预览 PDF 和 Office 文档 |
 | `internal/player` | 查找并启动外部播放器 |
 | `internal/transfer` | 下载 / 上传队列 |
 | `internal/tune` | 测速与传输参数调优 |

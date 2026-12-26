@@ -133,7 +133,7 @@ Under **分享**, you can also copy access codes or revoke your own links. On ma
 
 ## File previews and video playback
 
-Double-click an image, document or source file to preview it. You can also listen to audio files. Zoom in on PDFs or search text with `Ctrl+F` or `⌘F`. In a wide window, use the Markdown outline to jump to headings or drag the code minimap to scroll.
+Double-click an image, document or source file to preview it. You can also listen to audio files. Scroll and zoom through PDFs (up to 200 MiB) and Word, Excel or PowerPoint files (DOC, DOCX, XLS, XLSX, PPT and PPTX up to 32 MiB). Search text with `Ctrl+F` or `⌘F`. In a wide window, use the Markdown outline to jump to headings or drag the code minimap to scroll.
 
 In a code preview, click to the left of a line number to add or remove a bookmark. Use **行书签** in the toolbar to jump to a marked line. Bookmarks clear when you close the preview.
 

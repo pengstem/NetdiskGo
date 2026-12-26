@@ -7,7 +7,7 @@ import "strings"
 var clientPaths = []string{
 	":(glob)*.go", ":(glob)app/**/*.go", ":(glob)internal/**/*.go",
 	"app/icons/*.svg", "third_party/baidupcs/", "resources/", "tools/legacy/",
-	"go.mod", "go.sum", "mygo.json", "entitlements.plist",
+	"go.mod", "go.sum", "mygo.json",
 	":(glob,exclude)**/*_test.go", ":(glob,exclude)**/testdata/**",
 	":(glob,exclude)**/*.md",
 }

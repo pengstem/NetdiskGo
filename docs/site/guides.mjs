@@ -34,7 +34,7 @@ export const zh = {
     ['两个网盘支持的功能一样吗？', '百度与夸克都支持搜索、上传下载、分享转存、回收站和预览。离线下载与自动测速目前仅适用于百度。夸克支持秒传，同一次登录可复用已上传的分片。'],
     ['可以突破网盘限速吗？', '多线程下载和自动测速可帮助选择合适的传输参数。实际速度取决于账号权益、网盘服务和网络环境，无法保证突破限速。'],
     ['如何转存别人发来的链接？', '切换到对应网盘，打开「分享 → 转存链接」，或在文件页粘贴分享文本。选择要保存的项目和目录，再点「保存所选」或「全部保存」。'],
-    ['怎样预览文档？', '双击 PDF 可查看和缩放页面。文本支持 Ctrl+F 或 ⌘F 查找。窗口足够宽时，点 Markdown 目录跳转章节，或拖动代码缩略图滚动。']]
+    ['怎样预览文档？', '双击 PDF、Word、Excel 或 PowerPoint 文件可翻页和缩放。支持 200 MiB 以内的 PDF 和 32 MiB 以内的 DOC、DOCX、XLS、XLSX、PPT、PPTX。文本支持 Ctrl+F 或 ⌘F 查找。窗口足够宽时，点 Markdown 目录跳转章节，或拖动代码缩略图滚动。']]
 }
 
 export const en = {
@@ -72,7 +72,7 @@ export const en = {
     ['Do both services have the same features?', 'Both support search, uploads, downloads, sharing, previews and restoring deleted files. Offline downloads and automatic speed tests are specific to Baidu. Quark supports instant uploads and reusing uploaded parts within a session.'],
     ['Does it bypass speed limits?', 'Multiple connections and speed tests help tune transfers. Your plan, connection and service still determine actual speed.'],
     ['How do I save a shared file?', 'Switch to the matching account. Open 分享 → 转存链接 or paste the link in the file browser. Choose the files and destination, then click 保存所选 or 全部保存.'],
-    ['How do I read documents?', 'Double-click a PDF to view and zoom. Search text with Ctrl+F or ⌘F. In a wide window, use the Markdown outline or code minimap to navigate.']]
+    ['How do I read documents?', 'Double-click a PDF (up to 200 MiB) or a Word, Excel or PowerPoint file (DOC, DOCX, XLS, XLSX, PPT or PPTX up to 32 MiB) to scroll and zoom. Search text with Ctrl+F or ⌘F. In a wide window, use the Markdown outline or code minimap to navigate.']]
 }
 
 const bench = '<a href="https://github.com/pengstem/NetdiskGo/tree/main/docs/relay-bench">go run ./docs/relay-bench</a>'

@@ -1,4 +1,4 @@
-package pdf
+package document
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestRender(t *testing.T) {
-	d, err := Open(context.Background(), fakepan.SamplePDF(3))
+	d, err := Open(context.Background(), "sample.pdf", fakepan.SamplePDF(3))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestRender(t *testing.T) {
 }
 
 func TestRenderPart(t *testing.T) {
-	d, err := Open(context.Background(), fakepan.SamplePDF(1))
+	d, err := Open(context.Background(), "sample.pdf", fakepan.SamplePDF(1))
 	if err != nil {
 		t.Fatal(err)
 	}

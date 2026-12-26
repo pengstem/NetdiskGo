@@ -129,14 +129,15 @@ func TestSpeedCard(t *testing.T) {
 }
 
 func TestPreviewDownload(t *testing.T) {
-	a, tt, _ := signedIn(t)
+	a, tt, srv := signedIn(t)
+	srv.Add(fakepan.Node{Path: "/文档/资料.zip", Size: 84_000})
 	a.settings.DownloadDir = t.TempDir()
 	a.router.Push(filesRoute("/文档"))
-	waitFor(t, tt, "预算.xlsx")
+	waitFor(t, tt, "资料.zip")
 	tt.Advance(time.Second)
-	r, ok := tt.Find("预算.xlsx")
+	r, ok := tt.Find("资料.zip")
 	if !ok {
-		t.Fatal("missing spreadsheet")
+		t.Fatal("missing archive")
 	}
 	pt := ui.Point{X: r.X + 5, Y: r.Y + 5}
 	tt.ClickAt(pt)
@@ -151,7 +152,7 @@ func TestPreviewDownload(t *testing.T) {
 	if a.pv != nil || a.router.Path() != "/transfers" || a.transfers.tab != 1 {
 		t.Fatalf("after download: preview=%t route=%s tab=%d texts=%q", a.pv != nil, a.router.Path(), a.transfers.tab, tt.Texts())
 	}
-	waitFor(t, tt, "预算.xlsx")
+	waitFor(t, tt, "资料.zip")
 	if _, ok := tt.Find("在文件夹中显示"); !ok {
 		t.Fatalf("missing downloaded file actions: %q", tt.Texts())
 	}
@@ -160,11 +161,12 @@ func TestPreviewDownload(t *testing.T) {
 func TestPreviewDownloadWhileQueued(t *testing.T) {
 	for _, action := range []string{"wait", "leave", "switch tabs"} {
 		t.Run(action, func(t *testing.T) {
-			a, tt, _ := signedIn(t)
+			a, tt, srv := signedIn(t)
+			srv.Add(fakepan.Node{Path: "/文档/资料.zip", Size: 84_000})
 			a.settings.DownloadDir = t.TempDir()
 			a.router.Push(filesRoute("/文档"))
-			waitFor(t, tt, "预算.xlsx")
-			f := fileNamed(t, a, "/文档", "预算.xlsx")
+			waitFor(t, tt, "资料.zip")
+			f := fileNamed(t, a, "/文档", "资料.zip")
 			a.download([]baidu.File{f})
 			waitUntil(t, tt, "previous download", func() bool {
 				return len(a.transfers.tasks) == 1 && a.transfers.tasks[0].State == transfer.Done
@@ -177,7 +179,7 @@ func TestPreviewDownloadWhileQueued(t *testing.T) {
 			mustClick(t, tt, "下载到本地")
 			waitFor(t, tt, "进行中 1")
 			tt.Advance(time.Second)
-			if a.pv != nil || a.transfers.tab != 0 || !tt.HasText("预算.xlsx") || tt.HasText("清除已完成") {
+			if a.pv != nil || a.transfers.tab != 0 || !tt.HasText("资料.zip") || tt.HasText("清除已完成") {
 				t.Fatalf("queued task not visible: %q", tt.Texts())
 			}
 			switch action {

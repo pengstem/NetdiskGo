@@ -21,7 +21,7 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
-	"github.com/pengstem/NetdiskGo/internal/pdf"
+	"github.com/pengstem/NetdiskGo/internal/document"
 	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
@@ -67,7 +67,7 @@ type previewState struct {
 	hideOutline bool
 	source      bool // show a Markdown file's source
 
-	doc       *pdf.Doc
+	doc       *document.Doc
 	pages     []pdfPage
 	pdfBase   float32 // how wide the pages fit the window
 	pdfScroll *ui.ScrollState
@@ -165,13 +165,12 @@ func (a *App) loadPreview(pv *previewState) {
 	case kindText, kindCode, kindMarkdown:
 		limit = textLimit
 	case kindSheet, kindDoc:
-		if !pdf.SupportsOffice(pv.file.Name) {
+		if !document.SupportsOffice(pv.file.Name) {
 			return
 		}
 		limit = officeLimit
 	case kindPDF:
 		limit = pdfLimit
-		pdf.Warm()
 	case kindAudio:
 		a.startAudio(ctx, pv)
 		return
@@ -222,7 +221,7 @@ func (a *App) loadPreview(pv *previewState) {
 				}
 			})
 		case kindPDF, kindSheet, kindDoc:
-			doc, err := pdf.OpenFile(ctx, pv.file.Name, data)
+			doc, err := document.Open(ctx, pv.file.Name, data)
 			if ctx.Err() != nil {
 				if doc != nil {
 					doc.Close()
@@ -339,7 +338,7 @@ func (a *App) previewOverlay(t *ui.Theme, p *palette) {
 			root.Children(func() {
 				ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(previewScrim(t)), style.Opacity(func() float32 { return 1 - min(float32(math.Abs(float64(pv.drag.Get().Y)))/420, 0.7) })).OnClick(a.closePreview)
 				ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
-					// Keep the panel mounted while data streams, progress changes and PDF pages render.
+					// Keep the panel mounted while data streams, progress changes and document pages render.
 					ui.DynamicOn(func() bool { a.revision.Get(); return pv.loading }, func(bool) {
 						a.previewBar(t, p, pv)
 						ui.Box().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 24, 24, 24)).Children(func() {
@@ -533,7 +532,7 @@ func (a *App) downloadPreview(pv *previewState) {
 	a.downloadFile(pv.file, reveal)
 }
 
-// zoomable reports whether the preview zooms: a picture, or a PDF.
+// zoomable reports whether the preview zooms: a picture or a paginated document.
 func (pv *previewState) zoomable() bool {
 	return pv.kind == kindImage && pv.hasImage() || pv.doc != nil
 }
@@ -872,7 +871,7 @@ func (pv *previewState) find() {
 	}
 }
 
-// The pages of a PDF, as the viewer lays them out.
+// The pages of a document, as the viewer lays them out.
 const (
 	pdfTop    = 4
 	pdfGap    = 18
@@ -886,7 +885,7 @@ const (
 	pdfAround = 0.25
 )
 
-// pdfPage is what is drawn of a page of the PDF.
+// pdfPage is what is drawn of a page of the document.
 type pdfPage struct {
 	bmp     *ui.Bitmap
 	width   int // how many pixels wide bmp draws the page
@@ -894,20 +893,20 @@ type pdfPage struct {
 	failed  bool
 
 	part            *ui.Bitmap
-	partOf          pdf.Part // where part is on the page
-	partWidth       int      // how many pixels wide part draws the whole page
+	partOf          document.Part // where part is on the page
+	partWidth       int           // how many pixels wide part draws the whole page
 	drawingPart     bool
 	failedPartWidth int
 }
 
-// pdfLayout is where the pages of a PDF go, each w wide, centered in
+// pdfLayout is where the pages of a document go, each w wide, centered in
 // content contentW wide.
 type pdfLayout struct {
 	w, contentW, contentH float32
 	tops, heights         []float32
 }
 
-func layoutPDF(pages []pdf.Page, base, zoom, viewW float32) pdfLayout {
+func layoutPDF(pages []document.Page, base, zoom, viewW float32) pdfLayout {
 	l := pdfLayout{w: base * zoom}
 	l.contentW = max(viewW, l.w+2*pdfSide)
 	y := float32(pdfTop)
@@ -959,7 +958,7 @@ func (pv *previewState) zoomPDF(f, x, y float32) {
 	s.ScrollTo(clamp(now.left()+fx*now.w-x, 0, max(0, now.contentW-pv.view.W)), clamp(now.tops[i]+fy*now.heights[i]-y, 0, max(0, now.contentH-pv.view.H)))
 }
 
-// zoomStep zooms by f, as the buttons, the keys and the menu do: a PDF
+// zoomStep zooms by f, as the buttons, the keys and the menu do: a document
 // about the middle of the view.
 func (pv *previewState) zoomStep(f float32) {
 	pv.follow = false
@@ -980,7 +979,7 @@ func (pv *previewState) pdfShown() int {
 	return i
 }
 
-// pdfViewer shows the pages of a PDF, drawing those in view, zoomed with a
+// pdfViewer shows the pages of a document, drawing those in view, zoomed with a
 // pinch, Cmd and the wheel, the buttons and the keys.
 func (a *App) pdfViewer(t *ui.Theme, p *palette, pv *previewState) {
 	c := ui.Current()
@@ -1044,7 +1043,7 @@ func (a *App) pdfPage(pv *previewState, l *pdfLayout, i int) {
 		s := pv.pdfScroll
 		x0, x1 := (s.X()-l.left())/l.w, (s.X()+pv.view.W-l.left())/l.w
 		y0, y1 := (s.Y()-top)/h, (s.Y()+pv.view.H-top)/h
-		in := pdf.Part{X: float64(max(x0, 0)), Y: float64(max(y0, 0))}
+		in := document.Part{X: float64(max(x0, 0)), Y: float64(max(y0, 0))}
 		in.W, in.H = float64(min(x1, 1))-in.X, float64(min(y1, 1))-in.Y
 		if in.W > 0 && in.H > 0 && (pp.part == nil || pp.partWidth != want || !covers(pp.partOf, in)) {
 			ax, ay := pdfAround*pv.view.W/l.w, pdfAround*pv.view.H/h
@@ -1072,15 +1071,15 @@ func (a *App) pdfPage(pv *previewState, l *pdfLayout, i int) {
 // pixelPart returns the part of a page from (x0, y0) to (x1, y1), in
 // fractions of it, out to the whole pixels of the page drawn w by h, so
 // that it lines up with them.
-func pixelPart(x0, y0, x1, y1 float32, w, h int) pdf.Part {
+func pixelPart(x0, y0, x1, y1 float32, w, h int) document.Part {
 	fw, fh := float64(w), float64(h)
 	l, t := math.Floor(float64(x0)*fw), math.Floor(float64(y0)*fh)
 	r, b := math.Ceil(float64(x1)*fw), math.Ceil(float64(y1)*fh)
-	return pdf.Part{X: l / fw, Y: t / fh, W: (r - l) / fw, H: (b - t) / fh}
+	return document.Part{X: l / fw, Y: t / fh, W: (r - l) / fw, H: (b - t) / fh}
 }
 
 // covers reports whether part a holds all of part b.
-func covers(a, b pdf.Part) bool {
+func covers(a, b document.Part) bool {
 	const e = 1e-6
 	return a.X <= b.X+e && a.Y <= b.Y+e && a.X+a.W >= b.X+b.W-e && a.Y+a.H >= b.Y+b.H-e
 }
@@ -1112,7 +1111,7 @@ func (a *App) drawPage(pv *previewState, i, width int) {
 
 // drawPart draws part of page i, at the scale that draws it width pixels
 // wide, on a goroutine.
-func (a *App) drawPart(pv *previewState, i int, part pdf.Part, width int) {
+func (a *App) drawPart(pv *previewState, i int, part document.Part, width int) {
 	pv.pages[i].drawingPart = true
 	doc := pv.doc
 	go func() {
