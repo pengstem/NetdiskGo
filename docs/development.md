@@ -60,7 +60,7 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 - 直接推送到 `main` 时，纯 Markdown、`docs/` 和 `.claude/` 改动跳过 CI。测试、开发工具和工作流改动会运行 CI。向 `main` 提交的 PR 只运行 CI。
 - [发版规则](../tools/release/paths.go)包含客户端 Go 源码、图标、资源、依赖和打包配置，排除测试和测试数据。混合推送按实际文件差异判断。新增客户端构建输入时请同步更新规则。
 - 最后一个提交带 `[skip release]` 时只跳过本次自动发布。必要时可通过 Actions 的 CI and Release 在 `main` 上手动发布。
-- 发版会往 `main` 推一个 `Release vX.Y.Z` 提交，本地推送前先 `git pull --rebase`。
+- 发版会往 `main` 推一个 `Release vX.Y.Z` 提交。每次开始工作前（包括只读检查）先运行 `git pull --rebase`。提交后、推送前再运行一次，确认 `main` 没有落后于 `origin/main`。
 
 ### 版本号规则
 

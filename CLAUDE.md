@@ -2,6 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## 开始工作前和推送前都要同步
+
+- 每次开始工作前，先运行 `git pull --rebase`，再分析或修改项目。只读任务（包括检查依赖、排查问题和代码审查）也要执行。`git status` 只反映本地记录，不能替代拉取。
+- 提交后、推送前，再运行一次 `git pull --rebase`，用 `git status -sb` 确认当前分支为 `main` 且没有落后于 `origin/main`。若拉到了新提交，复核相关改动并重跑受影响的检查后再推送。
+- 如果拉取失败，保留本地改动并说明原因。同步成功前不要推送，也不要将本地状态当作远端最新状态。
+
 ## What this is
 
 BaiduNetGo is a Baidu Netdisk desktop client in pure Go (no cgo). The UI uses MyGo's native `ui` package (`github.com/egoist/mygo/ui`, immediate mode, drawn on the GPU, no webview). Netdisk access uses BaiduPCS-Go's importable packages (`baidupcs`, `requester`, `pcsutil`) as a library. UI strings are Chinese, and `main.go` forces the zh-Hans locale for MyGo's own controls.
@@ -24,13 +30,13 @@ BAIDUNETGO_FAKE=1 MYGO_AUTOMATION=/tmp/baidunetgo.sock go run -tags e2e .   # dr
 go run ./tools/appicon                # render app/icons/netdiskgo.svg to resources/icon.png with resvg
 ```
 
-**Releases.** Only client changes on `main` release (`.github/workflows/release.yml`): tests, then `go run ./tools/release` picks the version automatically and writes its `CHANGELOG.md` section (the `## Unreleased` notes if any, else the commits grouped 新增/修复/改进), then the workflow pushes a `Release vX.Y.Z [skip ci]` commit and tag to main, builds Linux/Windows on Ubuntu and `darwin/universal` on macOS, uploads to the release and publishes it. CI also runs for tests, tooling and workflow changes. Keep the shared push and release-note path list in `tools/release/paths.go` current when adding client inputs. Publishing runs in `.github/workflows/publish.yml`. Run `git pull --rebase` before pushing. MyGo's native updater reads the public GitHub release. Keep the signing key in the Actions secret `MYGO_UPDATER_PRIVATE_KEY` and publish the signed archives, deltas and platform manifests together. Installed clients trust the public key in `mygo.json`.
+**Releases.** Only client changes on `main` release (`.github/workflows/release.yml`): tests, then `go run ./tools/release` picks the version automatically and writes its `CHANGELOG.md` section (the `## Unreleased` notes if any, else the commits grouped 新增/修复/改进), then the workflow pushes a `Release vX.Y.Z [skip ci]` commit and tag to main, builds Linux/Windows on Ubuntu and `darwin/universal` on macOS, uploads to the release and publishes it. CI also runs for tests, tooling and workflow changes. Keep the shared push and release-note path list in `tools/release/paths.go` current when adding client inputs. Publishing runs in `.github/workflows/publish.yml`. MyGo's native updater reads the public GitHub release. Keep the signing key in the Actions secret `MYGO_UPDATER_PRIVATE_KEY` and publish the signed archives, deltas and platform manifests together. Installed clients trust the public key in `mygo.json`.
 
 **版本号按用户可见的变化决定。** 遵循 [版本号规则](docs/development.md#版本号规则)。修复、界面调整、性能优化和已有功能的小改动默认升补丁位，不加标记。只有新增独立可用的功能才在提交标题末尾加 `#minor`。破坏兼容性或计划发布 1.0 时先由维护者明确决定，获准后才用 `#major`。纯文档提交不加标记。不要手改 `mygo.json` 的版本、手动打发布标签或在提交正文举例写升版标记。
 
 **更新说明使用简体中文。** `CHANGELOG.md` 的 `## Unreleased`、GitHub Release 正文和应用内显示的更新说明统一用简体中文。每次面向用户的改动都在 `## Unreleased` 对应的「新增／修复／改进」下写中文条目，避免自动发版直接收录英文提交标题。项目名、命令和 API 名可以保留原文；不用改写既有版本记录。
 
-**Commit and release as you go, without being asked.** Once a task is done and checked (`go test ./...`, `go vet ./...`, `gofmt -l .`), commit it to main yourself, one commit per task in this repo's style (one sentence saying what changed and why), then `git pull --rebase` and push. Never leave finished work uncommitted.
+**Commit and release as you go, without being asked.** Once a task is done and checked (`go test ./...`, `go vet ./...`, `gofmt -l .`), commit it to main yourself, one commit per task in this repo's style (one sentence saying what changed and why), then follow the pre-push checks above and push. Never leave finished work uncommitted.
 
 Dev-only environment variables (see `capture.go`, `app/app.go`, `app/session.go`):
 - `BAIDUNETGO_FAKE=1`: sign in to `internal/fakepan` instead of Baidu.
