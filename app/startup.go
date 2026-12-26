@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"log"
-	"os"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
@@ -13,7 +12,7 @@ import (
 func (a *App) restoreLastDir() {
 	saved := a.settings.LastDir
 	if !a.settings.RestoreLastDir || saved == nil || saved.UK == 0 || saved.UK != a.sess.user.UK ||
-		a.fake || os.Getenv("BAIDUNETGO_ROUTE") != "" {
+		a.fake || devEnv("BAIDUNETGO_ROUTE") != "" {
 		return
 	}
 	if route := filesRoute(saved.Path); route != "/files" {
@@ -44,7 +43,7 @@ func (a *App) finishDirRestore(err error) {
 // before leaving the browser.
 func (a *App) saveLastDir() {
 	if !a.settings.RestoreLastDir || a.sess.user == nil || a.sess.user.UK == 0 ||
-		a.fake || os.Getenv("BAIDUNETGO_ROUTE") != "" || os.Getenv("BAIDUNETGO_CAPTURE") != "" {
+		a.fake || devEnv("BAIDUNETGO_ROUTE") != "" || devEnv("BAIDUNETGO_CAPTURE") != "" {
 		return
 	}
 	dir := cmp.Or(a.currentDir(), a.lastDir)

@@ -1,3 +1,5 @@
+//go:build !netdiskgo_release
+
 package main
 
 import (

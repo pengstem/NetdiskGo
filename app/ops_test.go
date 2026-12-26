@@ -255,13 +255,13 @@ func TestDeleteUndoAndRecycle(t *testing.T) {
 		t.Fatal("delete asks first")
 	}
 	waitFor(t, tt, "撤销")
-	if srv.Exists("/安装包.dmg") || a.dying[f.FsID] == nil {
-		t.Fatal("expected deletion while the row is still dissolving")
+	if srv.Exists("/安装包.dmg") {
+		t.Fatal("expected deletion before undo")
 	}
 	mustClick(t, tt, "撤销")
-	settleFor(tt, 2*dissolveFor)
-	if !srv.Exists("/安装包.dmg") || !listed(a, "/", f.Name) || len(a.dying) != 0 {
-		t.Fatal("undo did not restore the file and stop its animation")
+	settle(tt)
+	if !srv.Exists("/安装包.dmg") || !listed(a, "/", f.Name) {
+		t.Fatal("undo did not restore the file")
 	}
 
 	// Delete again and restore from the recycle bin page.

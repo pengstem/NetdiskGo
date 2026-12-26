@@ -111,7 +111,6 @@ func (a *App) stopTransfers() {
 	}
 	a.transfers = transfersState{}
 	a.refreshTrayMenu()
-	a.gathers = nil
 	a.showTransfers(nil)
 }
 
@@ -198,14 +197,11 @@ func (a *App) upload(locals []string, dir string) {
 			}
 			return
 		}
-		// What they replace goes to the recycle bin first, dissolving.
+		// What they replace goes to the recycle bin first.
 		a.run(func(ctx context.Context, c diskClient) error { return c.Delete(ctx, paths(pl.replaced)) }, []string{dir}, "", func() {
 			a.recycleDirty = true
 			a.queueUploads(going, dir, renamed)
 		})
-		if l := a.listings[dir]; l != nil {
-			a.dissolve(l, baidu.FileIDs(pl.replaced))
-		}
 	})
 }
 

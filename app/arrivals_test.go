@@ -15,26 +15,16 @@ func listed(a *App, dir, name string) bool {
 	return slices.ContainsFunc(a.listings[dir].files, func(f baidu.File) bool { return f.Name == name })
 }
 
-func TestDeleteDissolves(t *testing.T) {
+func TestDeleteRefreshesListing(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	f := fileNamed(t, a, "/", "安装包.dmg")
 	other := fileNamed(t, a, "/", "README.md")
 	a.remove("/", []baidu.File{f, other})
-	tt.Advance(100 * time.Millisecond)
-	// It stays while it dissolves, through the reload too, and is not
-	// chosen or opened meanwhile.
-	settleFor(tt, 300*time.Millisecond)
-	if !listed(a, "/", f.Name) || !listed(a, "/", other.Name) || len(a.dying) != 2 {
-		t.Fatal("left before dissolving")
-	}
-	a.listings["/"].sel.Add(f.FsID)
-	tt.Advance(50 * time.Millisecond)
-	if a.listings["/"].sel.Has(f.FsID) {
-		t.Error("a dissolving file stays chosen")
-	}
-	settleFor(tt, dissolveFor)
-	if listed(a, "/", f.Name) || listed(a, "/", other.Name) || len(a.dying) != 0 || srv.Exists(f.Path) || srv.Exists(other.Path) {
-		t.Fatal("not gone after dissolving")
+	waitUntil(t, tt, "deleted files", func() bool {
+		return !listed(a, "/", f.Name) && !listed(a, "/", other.Name)
+	})
+	if srv.Exists(f.Path) || srv.Exists(other.Path) {
+		t.Fatal("deleted files still present")
 	}
 }
 
@@ -59,15 +49,15 @@ func TestUploadShowsWhileItGoes(t *testing.T) {
 		t.Errorf("folder upload shows as %+v", ghost)
 	}
 	settleFor(tt, time.Second)
-	save(t, tt, "uploads-gathering")
+	save(t, tt, "uploads-progress")
 
-	// A failed upload dissolves; one taken off the queue too.
+	// A failed or cancelled upload leaves no placeholder.
 	a.transfers.tasks = a.transfers.tasks[:1]
 	a.transfers.tasks[0].State = transfer.Failed
 	a.transfers.gen++
 	a.refresh()
-	settleFor(tt, dissolveFor+200*time.Millisecond)
-	if listed(a, "/", "旅行.mov") || listed(a, "/", "相册") || len(a.gathers) != 0 {
+	settleFor(tt, 200*time.Millisecond)
+	if listed(a, "/", "旅行.mov") || listed(a, "/", "相册") || len(a.listings["/"].uploadRows) != 0 {
 		t.Fatalf("failed uploads still shown: %v", names(a.listings["/"].files))
 	}
 }

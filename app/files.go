@@ -20,15 +20,16 @@ import (
 // the router's history keeps its own, so a page sliding away keeps showing
 // its files, and going back shows them at once.
 type listing struct {
-	dir     string
-	files   []baidu.File
-	sorted  baidu.Order
-	dirty   bool // publish a new item snapshot after structural changes
-	loaded  bool
-	loading bool
-	err     string
-	shown   time.Time // when the files first showed, to stagger them in
-	read    time.Time // when the netdisk was last asked for them
+	dir           string
+	files         []baidu.File
+	sorted        baidu.Order
+	dirty         bool // publish a new item snapshot after structural changes
+	loaded        bool
+	loading       bool
+	reloadPending bool
+	err           string
+	shown         time.Time // when the files first showed, to stagger them in
+	read          time.Time // when the netdisk was last asked for them
 
 	list     *ui.ListElement[baidu.File, int64]
 	scroll   *ui.ScrollState
@@ -47,7 +48,8 @@ type listing struct {
 	draftAt ui.Rect // where the folder being named showed
 	landing string  // the path of the folder made, chosen once it lands
 
-	loads       int      // counts the reads that came back
+	loads       int // counts the reads that came back
+	uploadRows  map[string]*uploadRow
 	ghosts      []string // the uploads it shows that it does not list yet
 	uploadsSeen [2]int   // the transfers' gen and loads it last followed the uploads at
 }
@@ -146,6 +148,11 @@ func (a *App) load(l *listing) {
 		files, err := s.client.List(context.Background(), l.dir, order)
 		a.updateFor(s.client, func() {
 			l.loading = false
+			if l.reloadPending {
+				l.reloadPending = false
+				a.load(l)
+				return
+			}
 			if a.restoringDir == l.dir {
 				a.finishDirRestore(err)
 			}
@@ -157,7 +164,7 @@ func (a *App) load(l *listing) {
 				}
 				return
 			}
-			l.files, l.loaded = a.keepDying(l.dir, files), true
+			l.files, l.loaded = files, true
 			l.sorted, l.ghosts = baidu.Order{}, nil
 			l.loads++
 			if l.shown.IsZero() {
@@ -170,6 +177,11 @@ func (a *App) load(l *listing) {
 // reload reads the directory again, as after changing it.
 func (a *App) reload(dir string) {
 	if l := a.listings[dir]; l != nil {
+		// An in-flight listing may predate a deletion, restore or upload.
+		if l.loading {
+			l.reloadPending = true
+			return
+		}
 		a.load(l)
 	}
 }
@@ -222,7 +234,7 @@ var nameCollator = collate.New(language.SimplifiedChinese, collate.IgnoreCase, c
 
 // open opens a file: a folder goes into it, a file previews.
 func (a *App) open(f baidu.File) {
-	if f.FsID < 0 || a.dying[f.FsID] != nil {
+	if f.FsID < 0 {
 		return // coming or going
 	}
 	if f.IsDir {

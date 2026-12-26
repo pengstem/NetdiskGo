@@ -27,9 +27,10 @@ import (
 
 // Preview limits: files larger than these are not loaded into memory.
 var (
-	imageLimit int64 = 50 << 20
-	textLimit  int64 = 8 << 20
-	pdfLimit   int64 = 200 << 20
+	imageLimit  int64 = 50 << 20
+	textLimit   int64 = 8 << 20
+	pdfLimit    int64 = 200 << 20
+	officeLimit int64 = 32 << 20
 )
 
 // thumbMatch ties a file's thumbnail to its picture in the preview, which
@@ -163,6 +164,11 @@ func (a *App) loadPreview(pv *previewState) {
 		limit = imageLimit
 	case kindText, kindCode, kindMarkdown:
 		limit = textLimit
+	case kindSheet, kindDoc:
+		if !pdf.SupportsOffice(pv.file.Name) {
+			return
+		}
+		limit = officeLimit
 	case kindPDF:
 		limit = pdfLimit
 		pdf.Warm()
@@ -215,8 +221,8 @@ func (a *App) loadPreview(pv *previewState) {
 					pv.video.SetLoop(true)
 				}
 			})
-		case kindPDF:
-			doc, err := pdf.Open(ctx, data)
+		case kindPDF, kindSheet, kindDoc:
+			doc, err := pdf.OpenFile(ctx, pv.file.Name, data)
 			if ctx.Err() != nil {
 				if doc != nil {
 					doc.Close()
@@ -587,7 +593,7 @@ func (a *App) previewBody(t *ui.Theme, p *palette, pv *previewState) {
 		a.imageViewer(t, p, pv)
 	case pv.loading:
 		a.previewLoading(t, p, pv)
-	case pv.kind == kindPDF && pv.doc != nil:
+	case pv.doc != nil:
 		a.pdfViewer(t, p, pv)
 	case pv.kind == kindAudio && pv.player != nil:
 		a.audioPlayer(t, p, pv)
@@ -885,11 +891,13 @@ type pdfPage struct {
 	bmp     *ui.Bitmap
 	width   int // how many pixels wide bmp draws the page
 	drawing bool
+	failed  bool
 
-	part        *ui.Bitmap
-	partOf      pdf.Part // where part is on the page
-	partWidth   int      // how many pixels wide part draws the whole page
-	drawingPart bool
+	part            *ui.Bitmap
+	partOf          pdf.Part // where part is on the page
+	partWidth       int      // how many pixels wide part draws the whole page
+	drawingPart     bool
+	failedPartWidth int
 }
 
 // pdfLayout is where the pages of a PDF go, each w wide, centered in
@@ -1023,7 +1031,7 @@ func (a *App) pdfPage(pv *previewState, l *pdfLayout, i int) {
 	top, h := l.tops[i], l.heights[i]
 	want := max(1, int(l.w*pv.scale))
 	whole := int(math.Sqrt(pdfPixels * pg.Width / pg.Height))
-	if fw := min(want, whole); !pp.drawing && (pp.bmp == nil || pp.width < fw*9/10 || pp.width > fw*2) {
+	if fw := min(want, whole); !pp.failed && !pp.drawing && (pp.bmp == nil || pp.width < fw*9/10 || pp.width > fw*2) {
 		a.drawPage(pv, i, fw)
 	}
 	if pp.partWidth != want {
@@ -1031,7 +1039,7 @@ func (a *App) pdfPage(pv *previewState, l *pdfLayout, i int) {
 	}
 	if want <= whole*21/20 {
 		pp.part = nil
-	} else if !pp.drawingPart {
+	} else if !pp.drawingPart && pp.failedPartWidth != want {
 		// The part of the page in view, in fractions of it.
 		s := pv.pdfScroll
 		x0, x1 := (s.X()-l.left())/l.w, (s.X()+pv.view.W-l.left())/l.w
@@ -1045,6 +1053,10 @@ func (a *App) pdfPage(pv *previewState, l *pdfLayout, i int) {
 	}
 	page := ui.Box().Style(style.Position(style.Absolute), style.Top(top), style.Left(l.left()), style.Width(l.w), style.Height(h), style.Radius(4), style.Background(style.Hex("#ffffff")), style.Align(style.Center), style.Justify(style.Center), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 40, Spread: -12, Color: style.RGBA(0, 0, 0, 0.5)}))
 	page.Children(func() {
+		if pp.failed && pp.bmp == nil {
+			ui.Text("此页无法渲染").Style(style.TextColor(style.Hex("#555555")))
+			return
+		}
 		if pp.bmp == nil {
 			ui.Spinner().Label("渲染中")
 			return
@@ -1089,6 +1101,7 @@ func (a *App) drawPage(pv *previewState, i, width int) {
 			}
 			pp := &pv.pages[i]
 			pp.drawing = false
+			pp.failed = err != nil
 			pv.invalidate()
 			if bmp != nil {
 				pp.bmp, pp.width = bmp, width
@@ -1114,6 +1127,9 @@ func (a *App) drawPart(pv *previewState, i int, part pdf.Part, width int) {
 			}
 			pp := &pv.pages[i]
 			pp.drawingPart = false
+			if err != nil {
+				pp.failedPartWidth = width
+			}
 			pv.invalidate()
 			if bmp != nil {
 				pp.part, pp.partOf, pp.partWidth = bmp, part, width

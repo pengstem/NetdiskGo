@@ -111,10 +111,8 @@ func countLabel(files []baidu.File) string {
 	return itoa(len(files)) + " 项"
 }
 
-// remove moves files to the recycle bin at once, as Finder does, with no
-// question first: they dissolve where they are, and a toast offers to
-// undo it. It works apart from the dialogs (a.run), which another dialog
-// opened meanwhile could be closed by.
+// remove moves files to the recycle bin and offers undo in a toast.
+// Keep it separate from a.run so it cannot close a newer dialog.
 func (a *App) remove(dir string, files []baidu.File) {
 	s := a.sess
 	if s == nil || len(files) == 0 {
@@ -122,8 +120,6 @@ func (a *App) remove(dir string, files []baidu.File) {
 	}
 	ids := baidu.FileIDs(files)
 	if l := a.listings[dir]; l != nil {
-		// They dissolve at once, then leave; the reload confirms it.
-		a.dissolve(l, ids)
 		l.sel.Clear()
 	}
 	go func() {
@@ -131,7 +127,6 @@ func (a *App) remove(dir string, files []baidu.File) {
 		a.updateFor(s.client, func() {
 			a.reload(dir)
 			if err != nil {
-				a.spare(ids)
 				a.toast(err.Error(), "error")
 				return
 			}
@@ -141,7 +136,6 @@ func (a *App) remove(dir string, files []baidu.File) {
 					if a.sess != s {
 						return
 					}
-					a.spare(ids)
 					a.run(func(ctx context.Context, c diskClient) error { return c.Restore(ctx, ids) }, []string{dir}, "已还原", nil)
 				},
 			})

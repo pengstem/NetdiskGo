@@ -72,18 +72,16 @@ jobs:
   build:
     needs: version
     if: needs.version.outputs.skip != 'true'
-    name: ${{ matrix.os }} / ${{ matrix.arch }}
-    runs-on: ${{ matrix.os == 'darwin' && 'macos-latest' || 'ubuntu-latest' }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [linux, windows, darwin]
-        arch: [amd64, arm64]
         include:
-          - { os: darwin, arch: universal }
-    env:
-      PLATFORM: ${{ matrix.os }}/${{ matrix.arch }}
-      TARGET: ${{ matrix.os }}-${{ matrix.arch }}
+          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
+          - { name: Windows, os: ubuntu-latest, platform: "windows/amd64,windows/arm64" }
+          # Signing and the disk image need macOS.
+          - { name: macOS, os: macos-latest, platform: "darwin/universal,darwin/arm64,darwin/amd64" }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,16 +98,14 @@ jobs:
           path: |
             ${{ steps.toolchain.outputs.GOMODCACHE }}
             ${{ steps.toolchain.outputs.GOCACHE }}
-          key: release-${{ env.TARGET }}-${{ runner.arch }}-${{ steps.toolchain.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: release-${{ matrix.name }}-${{ runner.arch }}-${{ steps.toolchain.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: |
-            release-${{ env.TARGET }}-${{ runner.arch }}-${{ steps.toolchain.outputs.go-version }}-
-      - name: Pack PDFium
-        run: python3 internal/pdf/pack.py
+            release-${{ matrix.name }}-${{ runner.arch }}-${{ steps.toolchain.outputs.go-version }}-
       - name: Install NSIS, for the Windows installers
-        if: matrix.os == 'windows'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis
+        if: matrix.name == 'Windows'
+        run: sudo apt-get update && sudo apt-get install -y nsis
       - name: Import the macOS release identity into a temporary keychain
-        if: matrix.os == 'darwin'
+        if: matrix.name == 'macOS'
         env:
           MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
@@ -129,73 +125,70 @@ jobs:
       # MyGo restarts the original executable path. Include both names before
       # MyGo generates the installed file list, signed archives and deltas.
       - name: Prepare legacy launchers
-        if: matrix.os != 'darwin'
+        if: matrix.name != 'macOS'
+        env:
+          PLATFORMS: ${{ matrix.platform }}
         run: |
-          dir="resources/$TARGET"
-          mkdir -p "$dir"
-          case "$PLATFORM" in
-            linux/*)
-              cp resources/icon.png "$dir/baidunetgo.png"
-              # RPM and PKGBUILD remain available to local builds only.
-              jq '.linux.formats = ["deb", "appimage"]' mygo.json > "$RUNNER_TEMP/mygo.json"
-              cp "$RUNNER_TEMP/mygo.json" mygo.json
-              ;;
-            windows/*)
-              GOOS=windows GOARCH="${PLATFORM#*/}" CGO_ENABLED=0 go build \
-                -trimpath -ldflags="-s -w -H=windowsgui" -o "$dir/BaiduNetGo.exe" ./tools/legacy
-              ;;
-          esac
+          for platform in ${PLATFORMS//,/ }; do
+            dir="resources/${platform/\//-}"
+            mkdir -p "$dir"
+            case "$platform" in
+              linux/*) cp resources/icon.png "$dir/baidunetgo.png" ;;
+              windows/*)
+                GOOS=windows GOARCH="${platform#*/}" CGO_ENABLED=0 go build \
+                  -trimpath -ldflags="-s -w -H=windowsgui" -o "$dir/BaiduNetGo.exe" ./tools/legacy
+                ;;
+            esac
+          done
       - name: Build
         env:
-          GOFLAGS: -tags=mygo_nowebview,packed_pdfium
+          GOFLAGS: -tags=mygo_nowebview,netdiskgo_release
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          PLATFORMS: ${{ matrix.platform }}
         run: |
           : "${MYGO_UPDATER_PRIVATE_KEY:?Missing update signing key}"
           if [[ "$RUNNER_OS" == macOS ]]; then
             # Pin the leaf certificate so changing or losing it cannot silently reset Keychain access.
             identity=B5583994E70631E172FAB342B2AF9BD0167DBF28
-            args=(-platform "$PLATFORM" -sign "$identity")
-            # Existing universal installations need signed updates, but no DMG.
-            if [[ "$PLATFORM" == darwin/universal ]]; then args+=(-skip-dmg); fi
-            go tool mygo build "${args[@]}"
-            app="build/$TARGET/NetdiskGo.app"
-            codesign --verify --strict --all-architectures \
-              -R="identifier \"com.pengstem.baidunetgo\" and certificate leaf = H\"$identity\"" "$app"
-            bin="$app/Contents/MacOS/NetdiskGo"
-            case "$PLATFORM" in
-              darwin/arm64) test "$(lipo -archs "$bin")" = arm64 ;;
-              darwin/amd64) test "$(lipo -archs "$bin")" = x86_64 ;;
-              darwin/universal) lipo "$bin" -verify_arch arm64 x86_64 ;;
-            esac
+            go tool mygo build -platform "$PLATFORMS" -sign "$identity"
+            for arch in universal arm64 amd64; do
+              codesign --verify --strict --all-architectures \
+                -R="identifier \"com.pengstem.baidunetgo\" and certificate leaf = H\"$identity\"" \
+                "build/darwin-$arch/NetdiskGo.app"
+            done
+            # Keep signed updates for existing universal installs, but only ship thin DMGs.
+            test "$(lipo -archs build/darwin-arm64/NetdiskGo.app/Contents/MacOS/NetdiskGo)" = arm64
+            test "$(lipo -archs build/darwin-amd64/NetdiskGo.app/Contents/MacOS/NetdiskGo)" = x86_64
           else
-            go tool mygo build -platform "$PLATFORM"
+            go tool mygo build -platform "$PLATFORMS"
           fi
-          test -s "build/$TARGET/update-$TARGET.json"
-      - name: Check launchers and AppImage metadata
-        if: matrix.os != 'darwin'
-        run: |
-          case "$PLATFORM" in
-            linux/*) entries=(baidunetgo netdiskgo baidunetgo.png) ;;
-            windows/*) entries=(BaiduNetGo.exe NetdiskGo.exe) ;;
-          esac
-          check=$(mktemp -d)
-          tar -xzf "build/$TARGET/"*.tar.gz -C "$check" "${entries[@]}"
-          for entry in "${entries[@]}"; do
-            test -s "$check/$entry"
+          for platform in ${PLATFORMS//,/ }; do
+            target="${platform/\//-}"
+            test -s "build/$target/update-$target.json"
+            case "$platform" in
+              linux/*) entries=(baidunetgo netdiskgo baidunetgo.png) ;;
+              windows/*) entries=(BaiduNetGo.exe NetdiskGo.exe) ;;
+              *) continue ;;
+            esac
+            check=$(mktemp -d)
+            tar -xzf "build/$target/"*.tar.gz -C "$check" "${entries[@]}"
+            for entry in "${entries[@]}"; do
+              test -s "$check/$entry"
+            done
+            if [[ "$platform" == linux/* ]]; then
+              test -x "$check/baidunetgo"
+              test -x "$check/netdiskgo"
+              image=(build/"$target"/*.AppImage)
+              test "${#image[@]}" -eq 1
+              test -x "${image[0]}"
+              jq -e --arg file "/$(basename "${image[0]}")" --argjson size "$(wc -c < "${image[0]}")" '
+                .appImage | (.url | endswith($file)) and .size == $size and
+                (.signature | length > 0) and (.signature2 | length > 0)
+              ' "build/$target/update-$target.json"
+            fi
           done
-          if [[ "$PLATFORM" == linux/* ]]; then
-            test -x "$check/baidunetgo"
-            test -x "$check/netdiskgo"
-            image=(build/"$TARGET"/*.AppImage)
-            test "${#image[@]}" -eq 1
-            test -x "${image[0]}"
-            jq -e --arg file "/$(basename "${image[0]}")" --argjson size "$(wc -c < "${image[0]}")" '
-              .appImage | (.url | endswith($file)) and .size == $size and
-              (.signature | length > 0) and (.signature2 | length > 0)
-            ' "build/$TARGET/update-$TARGET.json"
-          fi
       - name: Remove the temporary keychain
-        if: always() && matrix.os == 'darwin'
+        if: always() && matrix.name == 'macOS'
         run: |
           keychain="$RUNNER_TEMP/baidunetgo.keychain-db"
           if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi

@@ -130,7 +130,8 @@ func (fl *flight) progress(now time.Time) float32 {
 	if abs32(fl.from.X-fl.to.X) < 2 && abs32(fl.from.Y-fl.to.Y) < 2 {
 		return 1 // there already, as a folder made where it was named
 	}
-	return easeStandard(since(now, fl.at.Add(motionLand.Delay), motionLand.Duration))
+	elapsed := now.Sub(fl.at.Add(motionLand.Delay))
+	return easeStandard(float32(min(max(float64(elapsed)/float64(motionLand.Duration), 0), 1)))
 }
 
 func (a *App) flying(l *listing) bool {
@@ -143,29 +144,21 @@ func (a *App) flying(l *listing) bool {
 }
 
 // Keep the row mounted while the card flies to its measured position.
-func (a *App) bindFileMotion(e ui.Element, l *listing, f *baidu.File, t *ui.Theme, grid bool) {
+func (a *App) bindFileMotion(e ui.Element, l *listing, f *baidu.File) {
 	c := ui.Current()
 	active := false
 	ui.Watch(a.revision.Get, func(_, _ uint64) {
 		fl := a.flights[flightKey(l, f)]
-		if fl == nil && a.dying[f.FsID] == nil && a.gathers[f.Path] == nil && !active {
+		if fl == nil && !active {
 			return
 		}
-		now := c.Now()
+		active = fl != nil
 		e.Style(s.Opacity(1))
-		if active {
-			e.Effect(nil)
-		}
-		passing, gone := a.passing(e, f, t, now)
-		active = passing || fl != nil
-		if !grid {
-			e.Style(s.Height(rowHeight * (1 - gone)))
-		}
 		if fl != nil {
 			if b := e.Bounds(); b.W > 0 {
 				fl.to = b
 			}
-			if fl.progress(now) < 1 {
+			if fl.progress(c.Now()) < 1 {
 				e.Style(s.Opacity(0))
 			}
 		}

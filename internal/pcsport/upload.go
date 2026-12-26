@@ -31,7 +31,6 @@ import (
 	"github.com/qjfoidnh/BaiduPCS-Go/requester"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/multipartreader"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/rio"
-	"github.com/qjfoidnh/BaiduPCS-Go/requester/uploader"
 
 	"github.com/pengstem/NetdiskGo/internal/remote"
 )
@@ -135,13 +134,13 @@ func upload(ctx context.Context, nd disk, f io.ReaderAt, size, mtime int64, para
 
 var errUploadGone = errors.New("上传会话已失效")
 
-// MultiError marks a refused request but does not unwrap its cause.
-// Only a missing upload warrants discarding acknowledged parts.
+// A refused part must not be retried. Keep the PCS cause available to
+// uploadGone so expired sessions can still start over.
+type refusedPart struct{ error }
+
+func (r *refusedPart) Unwrap() error { return r.error }
+
 func uploadGone(err error) bool {
-	var me *uploader.MultiError
-	if errors.As(err, &me) {
-		err = me.Err
-	}
 	if errors.Is(err, errUploadGone) {
 		return true
 	}
@@ -250,8 +249,8 @@ func sendPart(ctx context.Context, nd disk, f io.ReaderAt, id string, seq int, o
 			return "", ctx.Err()
 		}
 		lastErr = err
-		var me *uploader.MultiError
-		if (errors.As(err, &me) && me.Terminated) || uploadGone(err) {
+		var refused *refusedPart
+		if errors.As(err, &refused) || uploadGone(err) {
 			return "", err
 		}
 	}
@@ -313,7 +312,7 @@ func (d *pcsDisk) join(id string, size int64, parts []string, policy string) err
 }
 
 func (d *pcsDisk) part(ctx context.Context, id string, seq int, off int64, r rio.ReaderLen64) (string, error) {
-	var hardErr *uploader.MultiError
+	var refused int
 	sum, perr := d.pcs.UploadTmpFile(id, d.target, seq, off, func(u string, _ http.CookieJar) (*http.Response, error) {
 		mr := multipartreader.NewMultipartReader()
 		mr.AddFormFile("uploadedfile", "", r)
@@ -331,7 +330,7 @@ func (d *pcsDisk) part(ctx context.Context, id string, seq int, off int64, r rio
 		if resp != nil {
 			switch resp.StatusCode {
 			case 400, 401, 403, 413:
-				hardErr = &uploader.MultiError{Terminated: true}
+				refused = resp.StatusCode
 			}
 		}
 		return resp, err
@@ -341,9 +340,11 @@ func (d *pcsDisk) part(ctx context.Context, id string, seq int, off int64, r rio
 	if perr != nil && perr.GetRemoteErrCode() == 31066 {
 		return "", errUploadGone
 	}
-	if hardErr != nil {
-		hardErr.Err = perr
-		return sum, hardErr
+	if refused != 0 {
+		if perr != nil {
+			return sum, &refusedPart{perr}
+		}
+		return sum, &refusedPart{errors.New(http.StatusText(refused))}
 	}
 	return sum, perr
 }

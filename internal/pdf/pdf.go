@@ -1,6 +1,5 @@
-// Package pdf renders PDF pages to pictures in memory with PDFium, compiled
-// to WebAssembly and run by wazero, so it needs no cgo and no library of
-// the system on any platform.
+//go:build !office
+
 package pdf
 
 import (
@@ -28,13 +27,10 @@ func Warm() { go instancePool() }
 
 func instancePool() (pdfium.Pool, error) {
 	poolOnce.Do(func() {
-		pool, poolErr = initPDFium(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 2})
+		pool, poolErr = webassembly.Init(webassembly.Config{MinIdle: 0, MaxIdle: 1, MaxTotal: 2})
 	})
 	return pool, poolErr
 }
-
-// Page is the size of a page in points.
-type Page struct{ Width, Height float64 }
 
 // Doc is an open PDF. Its methods are safe from any goroutine; they take
 // turns with PDFium.
@@ -46,9 +42,11 @@ type Doc struct {
 	Pages []Page
 }
 
-// Open reads a PDF from memory. The bytes must not change while it is
+func SupportsOffice(string) bool { return false }
+
+// OpenFile reads a PDF from memory. The bytes must not change while it is
 // open.
-func Open(ctx context.Context, data []byte) (*Doc, error) {
+func OpenFile(ctx context.Context, _ string, data []byte) (*Doc, error) {
 	p, err := instancePool()
 	if err != nil {
 		return nil, err
@@ -82,18 +80,6 @@ func Open(ctx context.Context, data []byte) (*Doc, error) {
 
 func (d *Doc) page(i int) requests.Page {
 	return requests.Page{ByIndex: &requests.PageByIndex{Document: d.doc, Index: i}}
-}
-
-// Part is a part of a page, in fractions of its width and height from
-// its top left.
-type Part struct{ X, Y, W, H float64 }
-
-// Whole is the whole page.
-var Whole = Part{W: 1, H: 1}
-
-// Render draws page i (from 0) width pixels wide.
-func (d *Doc) Render(i, width int) (*image.RGBA, error) {
-	return d.RenderPart(i, Whole, width)
 }
 
 // RenderPart draws part of page i (from 0) at the scale that draws the

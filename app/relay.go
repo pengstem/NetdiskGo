@@ -13,8 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
-	"github.com/pengstem/NetdiskGo/internal/fakepan"
-	"github.com/pengstem/NetdiskGo/internal/quark"
 	"github.com/pengstem/NetdiskGo/internal/remote"
 )
 
@@ -35,7 +33,7 @@ type relayState struct {
 	selected *ui.Set[string]
 	ctx      context.Context
 	close    context.CancelFunc
-	demo     *fakepan.Server
+	demo     demoServer
 	cancel   context.CancelFunc
 	queue    []*relayTask
 	history  []*relayTask
@@ -58,12 +56,7 @@ func (a *App) newRelay() *relayState {
 	r.src = &relayDisk{uk: s.user.UK, provider: s.provider, name: s.user.Name, client: s.client, dir: dir, verified: true}
 	r.disks = []*relayDisk{r.src}
 	if a.fake {
-		r.demo = fakepan.New()
-		provider := quark.Provider
-		if s.provider == provider {
-			provider = ""
-		}
-		r.disks = append(r.disks, &relayDisk{uk: 43, provider: provider, name: "演示账号二", dir: "/", client: baidu.OpenAt(baidu.Credentials{BDUSS: "fake", UID: 2}, r.demo.URL), verified: true})
+		r.addDemoDisk()
 	} else {
 		for _, acc := range a.accountList() {
 			if acc.UK == 0 || acc.UK == s.user.UK {

@@ -7,20 +7,21 @@ BAIDUNETGO_FAKE=1 MYGO_AUTOMATION=/tmp/baidunetgo.sock go run -tags e2e .   # �
 go test ./...
 go test -tags videocard ./app -run TestVideoCard -count=1 -v  # 需要系统 H.264 解码器
 go vet ./... && gofmt -l .
-GOFLAGS=-tags=mygo_nowebview go tool mygo build   # 纯原生界面打包，Windows 无需 WebView2
+GOFLAGS=-tags=mygo_nowebview,netdiskgo_release go tool mygo build         # 默认精简版
+GOFLAGS=-tags=mygo_nowebview,netdiskgo_release,office go tool mygo build  # 可选完整预览版
 go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证书签名，钥匙串的“始终允许”不会每次重新询问
 ```
 
-依赖：Go 1.27.3+、MyGo v1.0.0-beta.16；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
+依赖：Go 1.27.4+、MyGo v1.0.0-beta.16；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
 
-正常开发直接使用 go-pdfium 自带的 PDFium。发布版把同一个模块压缩后嵌入程序，首次预览 PDF 时在内存中解压一次。要在本地复现发布版的体积，先用带有 `lzma` 模块的 Python 3 生成压缩文件，再启用 `packed_pdfium`。升级 go-pdfium 后要重新生成。
+### 构建选项
 
-```bash
-python3 internal/pdf/pack.py
-GOFLAGS=-tags=mygo_nowebview,packed_pdfium go tool mygo build
-```
+- `netdiskgo_release` 从客户端移除模拟网盘、截图、自检和窗口自动化入口。常规开发构建保留这些工具。发布工作流按 Linux、Windows 和 macOS 分三组，分别缓存 Go 模块与编译产物。
+- 默认用 PDFium WebAssembly 预览 PDF。加上 `office` 标签后，[Ivy](https://github.com/xo/ivy/tree/v0.6.18) 接管 PDF 和 Office 预览。可用 `go run -tags office .` 在开发时体验。
+- 两版的 PDF 下载上限均为 200 MiB。完整版另支持 32 MiB 以内的 DOC、DOCX、XLS、XLSX、PPT、PPTX。预览在内存里分页渲染，支持滚动和缩放。字体、图表和复杂排版可能与原应用有差异。遇到加密、超限或无法打开的文档时可下载到本地。
+- [精简的 BaiduPCS-Go 源码](../third_party/baidupcs/README.md) 随仓库维护。更新上游时需要同步检查本地修改。
 
-调试用的环境变量：
+### 调试用的环境变量
 
 | 变量 | 作用 |
 |---|---|
@@ -52,18 +53,14 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 
 ### 发布
 
-推送客户端变更到 `main` 会触发[自动发版](../.github/workflows/release.yml)。CI 用压缩版 PDFium 运行测试，通过后计算版本号，写入[更新日志](../CHANGELOG.md)并打标签。各平台和架构并行打包，分别缓存 Go 依赖和编译结果。所有任务成功后才发布 Release。
-
-- Linux 发布 amd64 和 arm64 的 DEB、tar.gz 和 AppImage。本地仍可生成 RPM 和 PKGBUILD。
-- Windows 发布 amd64 和 arm64 的安装包和便携版 ZIP。
-- macOS 分别发布 Intel 和 Apple 芯片的 DMG，同时为已安装通用版的用户保留签名更新包。
+推送客户端变更到 `main` 会触发自动发版（`.github/workflows/release.yml`）：跑测试 → 按版本号规则计算新版本 → 把更新说明写进 [CHANGELOG.md](../CHANGELOG.md) 并提交、打 tag → 在 GitHub 上打包 Linux（amd64 / arm64 的 .deb、tar.gz 和 AppImage）、Windows（amd64 / arm64 安装包与免安装 zip）、macOS（Apple 芯片和 Intel 分开的 .dmg，另保留通用版更新通道）→ 发布 Release。
 
 - GitHub Actions 通过仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名更新包，随安装包发布各平台的更新清单、完整包和可用的增量包。客户端用 `mygo.json` 中的公钥验签。请妥善备份私钥，换密钥后旧客户端将无法安装更新。
 - macOS 正式版用固定的自签名证书签名。自签名不提供 Apple 公证。
 - Actions 从 `MACOS_SIGNING_P12`（Base64 编码的 PKCS#12 文件）和 `MACOS_SIGNING_PASSWORD` 导入证书到临时钥匙串，打包后校验应用标识和证书指纹。请备份原证书、私钥和密码，重建同名证书也会改变应用身份。
 - 更新说明：`CHANGELOG.md` 的 `## Unreleased` 下写了内容就用它，否则按提交记录自动分成「新增 / 修复 / 改进」。
 - 直接推送到 `main` 时，纯 Markdown、`docs/` 和 `.claude/` 改动跳过 CI。测试、开发工具和工作流改动会运行 CI。向 `main` 提交的 PR 只运行 CI。
-- [发版规则](../tools/release/paths.go)包含客户端 Go 源码、图标、着色器、资源、依赖和打包配置，排除测试和测试数据。混合推送按实际文件差异判断。新增客户端构建输入时请同步更新规则。
+- [发版规则](../tools/release/paths.go)包含客户端 Go 源码、图标、资源、依赖和打包配置，排除测试和测试数据。混合推送按实际文件差异判断。新增客户端构建输入时请同步更新规则。
 - 最后一个提交带 `[skip release]` 时只跳过本次自动发布。必要时可通过 Actions 的 CI and Release 在 `main` 上手动发布。
 - 发版会往 `main` 推一个 `Release vX.Y.Z` 提交，本地推送前先 `git pull --rebase`。
 
@@ -88,13 +85,13 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 
 | 路径 | 内容 |
 |---|---|
-| `app/` | 原生界面：登录、浏览、预览、对话框、传输、分享、设置、动效与着色器 |
+| `app/` | 原生界面：登录、浏览、预览、对话框、传输、分享、设置、动效 |
 | `internal/baidu` | 网盘客户端：登录（含二维码）、列表、直链、文件操作、分享、离线 |
 | `internal/auth` | 加密保存登录状态，macOS 使用同目录的 session.key（0600），其他平台优先使用系统钥匙串 |
 | `internal/migrate`、`internal/pcsimport` | 沿用百度网盘 Linux 客户端、BaiduPCS-Go 的登录 |
 | `internal/remote` | 基于 HTTP Range 的内存读取，预览与边播 |
 | `internal/stream` | 给外部播放器用的本地回环服务，把请求拆成有界的分块 |
-| `internal/pdf` | PDFium（WebAssembly）渲染 |
+| `internal/pdf` | 默认使用 PDFium，可选 Ivy 预览 PDF 和 Office 文档 |
 | `internal/player` | 查找并启动外部播放器 |
 | `internal/transfer` | 下载 / 上传队列 |
 | `internal/tune` | 测速与传输参数调优 |

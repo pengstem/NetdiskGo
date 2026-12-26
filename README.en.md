@@ -178,7 +178,7 @@ BaiduNetGo became NetdiskGo when Quark Drive support arrived in v0.17.0. Upgrade
 
 ## Development and contributions
 
-NetdiskGo is written in pure Go. It uses [MyGo](https://github.com/egoist/mygo) to draw its native UI on the GPU and [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go) for Baidu access. The Quark integration draws on [GoQuark](https://github.com/ButterFuture/GoQuark). Install Go 1.27.3 or later and run these commands from the repository root.
+NetdiskGo is written in pure Go. It uses [MyGo](https://github.com/egoist/mygo) to draw its native UI on the GPU and [BaiduPCS-Go](https://github.com/qjfoidnh/BaiduPCS-Go) for Baidu access. The Quark integration draws on [GoQuark](https://github.com/ButterFuture/GoQuark). Install Go 1.27.4 or later and run these commands from the repository root.
 
 ```bash
 BAIDUNETGO_FAKE=1 go run .  # Run with the demo drive, no account required

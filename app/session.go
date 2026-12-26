@@ -16,7 +16,6 @@ import (
 
 	"github.com/pengstem/NetdiskGo/internal/auth"
 	"github.com/pengstem/NetdiskGo/internal/baidu"
-	"github.com/pengstem/NetdiskGo/internal/fakepan"
 	"github.com/pengstem/NetdiskGo/internal/migrate"
 	"github.com/pengstem/NetdiskGo/internal/quark"
 	"github.com/pengstem/NetdiskGo/internal/remote"
@@ -156,10 +155,7 @@ func OpenStore() *auth.Store {
 // boot signs in with the saved session, else with an account another
 // client on this computer is signed in with, else asks to sign in.
 func (a *App) boot() {
-	if os.Getenv("BAIDUNETGO_FAKE") != "" {
-		srv := fakepan.New()
-		a.fake = true
-		go a.signInWith(baidu.OpenAt(baidu.Credentials{BDUSS: "fake", UID: 1}, srv.URL), false)
+	if a.bootDemo() {
 		return
 	}
 	if a.store == nil {
@@ -369,7 +365,7 @@ func (a *App) leaveAccount(forget bool) {
 	a.dlg, a.link, a.shareForm = dialog{}, linkState{}, shareForm{}
 	a.slow, a.tileNames = slowClick{}, nil
 	a.copyText, a.copyPNG = "", nil
-	a.renaming, a.creating, a.flights, a.dying = nil, nil, nil, nil
+	a.renaming, a.creating, a.flights = nil, nil, nil
 	a.cancelTune()
 	a.tuning, a.tuneOpen, a.tuneErr, a.tuneStage = false, false, "", ""
 	a.onSignedOut()

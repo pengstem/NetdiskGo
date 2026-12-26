@@ -4,7 +4,6 @@
 package app
 
 import (
-	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -52,10 +51,7 @@ type App struct {
 	tileNames   map[string]string // names laid out for grid tiles (tileName)
 	gridSize    [2]float32        // the grid's tiles' width and its height, as last laid out
 	thumbs      *thumbs
-	dying       map[int64]*dying   // files deleted, dissolving (arrivals.go)
-	gathers     map[string]*gather // uploads, by the entry of their folder they make
-	passed      time.Time          // when passTime last moved them on
-	gpu         bool               // the window draws on a GPU, so shaders draw at speed
+	gpu         bool // GPU-accelerated thumbnail drawing
 
 	lastDir      string // last directory shown, even after leaving the browser
 	restoringDir string // startup directory awaiting its first listing
@@ -109,12 +105,12 @@ type App struct {
 // New makes the app's state; Attach gives it its window.
 func New() *App {
 	start := "/files"
-	if r := os.Getenv("BAIDUNETGO_ROUTE"); r != "" {
+	if r := devEnv("BAIDUNETGO_ROUTE"); r != "" {
 		start = r // for looking at a page from scripts
 	}
 	r := ui.NewRouter(start)
 	r.Animation = &motionPanel
-	return &App{folded: ui.NewSignal(false), router: r, revision: ui.NewSignal(uint64(0)), order: baidu.Order{By: "name"}, gridView: os.Getenv("BAIDUNETGO_GRID") != ""}
+	return &App{folded: ui.NewSignal(false), router: r, revision: ui.NewSignal(uint64(0)), order: baidu.Order{By: "name"}, gridView: devEnv("BAIDUNETGO_GRID") != ""}
 }
 
 // Attach gives the app the window that shows it.

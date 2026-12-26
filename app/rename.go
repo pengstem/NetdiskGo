@@ -52,7 +52,7 @@ const badNameChars = `/\:*?"<>|`
 // rename starts editing the name of f, in l, in place.
 func (a *App) rename(l *listing, f baidu.File) {
 	i := l.index(f.FsID)
-	if i < 0 || f.FsID < 0 || a.dying[f.FsID] != nil {
+	if i < 0 || f.FsID < 0 {
 		return
 	}
 	a.renaming = &renaming{dir: l.dir, id: f.FsID, draft: f.Name, fresh: true}

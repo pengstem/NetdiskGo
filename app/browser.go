@@ -46,16 +46,15 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 		if a.currentDir() != dir {
 			return false
 		}
-		a.passTime(f.Now)
 		a.refresh()
-		return a.moving() || a.flying(l)
+		return a.flying(l)
 	})
 
 	page := ui.Column().Key("files:" + dir).Style(style.Grow(1))
 	a.dropTarget(page, l, dir)
 	ui.Watch(a.revision.Get, func(_, _ uint64) {
 		now := c.Now()
-		a.arrivals(l, now)
+		a.arrivals(l)
 		if l.loaded && l.sorted != a.order {
 			l.dirty = true
 			sortFiles(l.files, a.order)
@@ -65,7 +64,7 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 		a.placeDraft(l)
 		a.followFlights(l, now)
 		a.chooseLanded(l, now)
-		if a.currentDir() == dir && (a.moving() || a.flying(l)) {
+		if a.currentDir() == dir && a.flying(l) {
 			loop.Start()
 		}
 		// The list owns immutable snapshots. Keep rows by FsID across reorders.
@@ -88,7 +87,7 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 	ui.WatchFunc(func() []int64 { a.revision.Get(); return l.sel.Keys() }, func(keys, _ []int64) {
 		l.sole = 0
 		for _, id := range keys {
-			if id < 0 || a.dying[id] != nil {
+			if id < 0 {
 				l.sel.Delete(id)
 			} else if len(keys) == 1 {
 				l.sole = id
@@ -233,7 +232,7 @@ func (a *App) fileList(t *ui.Theme, p *palette, l *listing) {
 		r := ui.Row().Style(style.Height(rowHeight), style.Padding(0, 10), style.Gap(8), style.Align(style.Center), style.Radius(6), style.TextColor(t.Text))
 		draft := f.FsID == draftID
 		entering(r, l, ui.Untrack(row.Index), now, rowStagger)
-		a.bindFileMotion(r, l, f, t, false)
+		a.bindFileMotion(r, l, f)
 		if f.IsDir && !draft && f.FsID > 0 {
 			a.dropTarget(r, l, f.Path)
 		}
@@ -278,7 +277,7 @@ func (a *App) fileList(t *ui.Theme, p *palette, l *listing) {
 			ui.Text(func() string {
 				if f.FsID < 0 {
 					a.revision.Get()
-					if g := a.gathers[f.Path]; g != nil {
+					if g := l.uploadRows[f.Name]; g != nil {
 						return uploadLabel(g)
 					}
 				}
@@ -433,7 +432,7 @@ func (a *App) fileGrid(t *ui.Theme, p *palette, l *listing) {
 			return style.Hover(style.Background(t.Background.Mix(t.Text, 0.05)))
 		}), ui.Animate(&ui.Transition{Colors: true, Animation: motionHover}))
 		entering(tile, l, i, ui.Current().Now(), tileStagger)
-		a.bindFileMotion(tile, l, f, t, true)
+		a.bindFileMotion(tile, l, f)
 		tile.Children(func() {
 			ui.Box().Style(style.Width(124), style.Height(112), style.Radius(8), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip)).Children(func() {
 				k := kindOf(f)

@@ -1,3 +1,5 @@
+//go:build !netdiskgo_release
+
 package main
 
 import (
@@ -29,4 +31,8 @@ func captureOnStart(win *mygo.Window) {
 		}
 		mygo.App.Quit()
 	})
+}
+
+func standaloneDev() bool {
+	return os.Getenv("BAIDUNETGO_FAKE") != "" || os.Getenv("BAIDUNETGO_CAPTURE") != ""
 }

@@ -16,7 +16,6 @@ import (
 
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/pcserror"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/rio"
-	"github.com/qjfoidnh/BaiduPCS-Go/requester/uploader"
 )
 
 // fakeDisk takes parts in memory. It stops taking them after stopAfter
@@ -51,7 +50,7 @@ func (d *fakeDisk) part(ctx context.Context, id string, seq int, off int64, r ri
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.gone[id] {
-		return "", &uploader.MultiError{Terminated: true, Err: &pcserror.PCSErrInfo{ErrCode: 1, ErrMsg: "no such upload"}}
+		return "", &refusedPart{&pcserror.PCSErrInfo{ErrCode: 1, ErrMsg: "no such upload"}}
 	}
 	if d.stopAfter > 0 && len(d.sent) >= d.stopAfter {
 		d.cancel()
@@ -168,7 +167,7 @@ func TestUploadRetryKeepsParts(t *testing.T) {
 	for name, d := range map[string]*fakeDisk{
 		"precreate": {preErr: io.ErrUnexpectedEOF},
 		"part":      {partErr: io.ErrUnexpectedEOF},
-		"refused":   {partErr: &uploader.MultiError{Terminated: true, Err: errors.New("HTTP 403")}},
+		"refused":   {partErr: &refusedPart{errors.New("HTTP 403")}},
 		"create":    {createErr: io.ErrUnexpectedEOF},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -40,7 +40,7 @@ func main() {
 	// same files. A later launch brings the first forward instead. Runs
 	// against the pretend netdisk, or capturing for scripts, may go
 	// beside it.
-	alone := os.Getenv("BAIDUNETGO_FAKE") != "" || os.Getenv("BAIDUNETGO_CAPTURE") != ""
+	alone := standaloneDev()
 	if !alone && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
