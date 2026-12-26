@@ -21,7 +21,7 @@ GOFLAGS=-tags=mygo_nowebview go tool mygo build   # native UI package; no WebVie
 GOFLAGS=-tags=mygo_nowebview go tool mygo build -sign "BaiduNetGo Dev"   # signed with a fixed self-signed cert so the keychain's "Always Allow" survives rebuilds
 CGO_ENABLED=0 GOOS=windows go build -o /dev/null .   # cross-compile check
 BAIDUNETGO_FAKE=1 MYGO_AUTOMATION=/tmp/baidunetgo.sock go run -tags e2e .   # drive the fake-netdisk window
-go run ./tools/appicon                # redraw the app icon, resources/icon.png, which mygo build packages
+go run ./tools/appicon                # render app/icons/netdiskgo.svg to resources/icon.png with resvg
 ```
 
 **Releases.** Only client changes on `main` release (`.github/workflows/release.yml`): tests, then `go run ./tools/release` picks the version automatically and writes its `CHANGELOG.md` section (the `## Unreleased` notes if any, else the commits grouped 新增/修复/改进), then the workflow pushes a `Release vX.Y.Z [skip ci]` commit and tag to main, builds Linux/Windows on Ubuntu and `darwin/universal` on macOS, uploads to the release and publishes it. CI also runs for tests, tooling and workflow changes. Keep the shared push and release-note path list in `tools/release/paths.go` current when adding client inputs. Publishing runs in `.github/workflows/publish.yml`. Run `git pull --rebase` before pushing. MyGo's native updater reads the public GitHub release. Keep the signing key in the Actions secret `MYGO_UPDATER_PRIVATE_KEY` and publish the signed archives, deltas and platform manifests together. Installed clients trust the public key in `mygo.json`.

@@ -6,14 +6,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Icons are Lucide's (ISC), embedded and parsed on first use.
+// Fold-N4 and the Lucide icons (ISC) are embedded and parsed on first use.
 //
 //go:embed icons/*.svg
 var iconFS embed.FS
 
 var icons = map[string]*ui.SVG{}
 
-// icon returns the Lucide icon of that name. It runs on the UI thread only.
+// icon returns the named SVG. It runs on the UI thread only.
 func icon(name string) *ui.SVG {
 	if s, ok := icons[name]; ok {
 		return s

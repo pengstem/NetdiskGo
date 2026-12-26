@@ -7,6 +7,7 @@ import {buildImages} from './images.mjs'
 import {base, readState, pageState, publishFiles} from './discovery.mjs'
 
 const repo = 'https://github.com/pengstem/NetdiskGo'
+const appIcon = 'assets/icon.webp?v=2'
 const release = JSON.parse(readFileSync(process.argv[2], 'utf8'))
 const out = process.argv[3]
 const tag = release.tag_name
@@ -61,7 +62,7 @@ for (const english of [false,true]) {
   const intro = t('百度网盘与夸克网盘的开源桌面客户端','An open-source desktop client for Baidu Netdisk and Quark Drive')
   const get = t('下载','Download')
   const hero = t('两个网盘，<span>一个窗口。</span>','Two drives. <span>One window.</span>')
-  const brand = `<a class="brand" href="${home}"><img src="/NetdiskGo/assets/icon.webp" width="36" height="36" alt="">NetdiskGo</a>`
+  const brand = `<a class="brand" href="${home}"><img src="/NetdiskGo/${appIcon}" width="36" height="36" alt="">NetdiskGo</a>`
   const choices = k=>`<div class="system" id="download-${k}"><div>${link(k)}${icon('arrow')}</div><div>${systems[k].map(([label,pattern,arch])=>{
     const file = asset(pattern)
     return `<a data-arch="${arch||''}" href="${file.browser_download_url}">${icon('download')}${label} <span>${(file.size/1048576).toFixed(1)} MiB</span></a>`
@@ -129,7 +130,7 @@ for (const english of [false,true]) {
       description:desc,applicationCategory:'UtilitiesApplication',operatingSystem:'macOS, Windows, Linux',
       sameAs:repo,releaseNotes:repo+'/releases/tag/'+tag,isAccessibleForFree:true,
       inLanguage:'zh-CN',featureList:cards.map(([id])=>guides[id][0]),screenshot:base+'assets/grid.webp',
-      softwareVersion:version,datePublished:published,downloadUrl:url+'#download',license:repo+'/blob/main/LICENSE',image:base+'assets/icon.webp',
+      softwareVersion:version,datePublished:published,downloadUrl:url+'#download',license:repo+'/blob/main/LICENSE',image:base+appIcon,
       offers:{'@type':'Offer',price:'0',priceCurrency:'USD'}}
     const html = `<!doctype html>
 <html lang="${t('zh-CN','en')}"><head>
@@ -141,8 +142,10 @@ ${url===base?`<meta name="google-site-verification" content="1r82rYYzqSRqAHJr1qJ
 <link rel="alternate" hreflang="zh-CN" href="${base+slug}"><link rel="alternate" hreflang="en" href="${base}en/${slug}">
 <meta property="og:type" content="website"><meta property="og:url" content="${url}">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}">
-<meta property="og:image" content="${base}assets/social.jpg"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/NetdiskGo/assets/icon.webp"><link rel="stylesheet" href="/NetdiskGo/assets/main.css?v=4">
+<meta property="og:image" content="${base}assets/social.jpg?v=2"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/NetdiskGo/${appIcon}">
+<link rel="apple-touch-icon" href="/NetdiskGo/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/NetdiskGo/assets/main.css?v=4">
 <script type="application/ld+json">${JSON.stringify(info)}</script>
 ${k?'':'<script defer src="/NetdiskGo/assets/main.js?v=2"></script>'}</head>
 <body><header><nav class="wrap">${brand}

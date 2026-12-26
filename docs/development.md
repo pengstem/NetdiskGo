@@ -97,7 +97,7 @@ echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock
 | `internal/fakepan` | 测试与演示用的假网盘服务 |
 | `internal/selftest` | 真实账号自检 |
 | `tools/release` | 发版：算版本号、写更新日志 |
-| `tools/appicon` | 绘制应用图标 `resources/icon.png` |
+| `tools/appicon` | 用 resvg 将 `app/icons/netdiskgo.svg` 导出为 `resources/icon.png`，macOS 菜单栏使用同目录的 `netdiskgo-template.svg` |
 | `docs/course` | 软件工程课程材料：需求、设计、项目管理、AI 开发心得、汇报讲稿 |
 
 ## 致谢

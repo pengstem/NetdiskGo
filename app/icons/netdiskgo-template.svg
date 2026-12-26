@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="64 64 384 384">
+<path id="Left" d="M96 146L192 118V357Q192 370 180 376L112 414Q96 423 96 405Z" fill="currentColor" />
+<path id="Right" d="M96 146L192 118V357Q192 370 180 376L112 414Q96 423 96 405Z" fill="currentColor" transform="rotate(180 256 256)"/>
+<path id="Ribbon" d="M96 146L171 99Q191 86.5 206 105L416 366L341 413Q321 425.5 306 407Z" fill="currentColor" />
+</svg>

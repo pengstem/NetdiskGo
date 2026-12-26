@@ -8,6 +8,7 @@ export function buildImages(dir) {
     execFileSync(convert,[src,'-resize',width+'x>','-strip',...options,dir+'/'+name+'.webp'])
   }
   encode('resources/icon.png','icon',128)
+  execFileSync(convert,['resources/icon.png','-resize','180x180','-strip',dir+'/apple-touch-icon.png'])
   encode('docs/site/lake.webp','lake',1586,80)
   encode('docs/site/lake.webp','lake-small',800,76)
   encode('docs/site/photos.webp','photos',1024,86)

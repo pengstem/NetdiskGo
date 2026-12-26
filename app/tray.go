@@ -113,13 +113,18 @@ func (a *App) updateTray() {
 	if a.tray.icon != nil {
 		return
 	}
+	name := "netdiskgo"
+	template := runtime.GOOS == "darwin"
+	if template {
+		name = "netdiskgo-template"
+	}
 	var b bytes.Buffer
-	if err := png.Encode(&b, icon("cloud-download").Image(36, 36, color.Black)); err != nil {
+	if err := png.Encode(&b, icon(name).Image(36, 36, color.Black)); err != nil {
 		a.trayUnavailable()
 		return
 	}
 	tray, err := mygo.NewTray(mygo.TrayOptions{
-		ID: "main", Icon: b.Bytes(), IconIsTemplate: true, ToolTip: "NetdiskGo",
+		ID: "main", Icon: b.Bytes(), IconIsTemplate: template, ToolTip: "NetdiskGo",
 		Menu: a.trayMenu(),
 	})
 	if err != nil {

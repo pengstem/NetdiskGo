@@ -119,7 +119,7 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Column().Key("login").Style(s.Width(324), s.Gap(12), s.Align(s.Center)).Style(popIn).Children(func() {
 				ui.Column().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					logoMark(t, p, 44)
+					ui.Image(icon("netdiskgo")).Fit(ui.Contain).Style(s.Width(44), s.Height(44))
 					title := "NetdiskGo"
 					if l.tab == 2 {
 						title = "切换账号"
@@ -299,30 +299,6 @@ func (a *App) migrateNow(accs []migrate.Account) {
 	if !a.migrate(accs, "") {
 		a.signInFailed(errors.New("其他客户端的登录已失效"), true)
 	}
-}
-
-// logoMark is the app's mark, as an app icon: four blocks on a tile of
-// the accent color, the last one still coming, as the downloads fetch
-// theirs.
-func logoMark(t *ui.Theme, p *palette, size float32) ui.Element {
-	cell := size * 0.22
-	gap := size * 0.08
-	top, bottom := s.Hex("#3d9bff"), s.Hex("#0062e0")
-	return ui.Box().Style(s.Width(size), s.Height(size)).Draw(func(pt *ui.Painter, r ui.Rect) {
-		pt.Shadow(r, size*0.24, 0, size*0.04, size*0.12, 0, p.Shadow)
-		pt.FillGradient(r, ui.LinearGradient{From: top, To: bottom, Angle: 180}, size*0.24)
-		x0 := r.X + (r.W-2*cell-gap)/2
-		y0 := r.Y + (r.H-2*cell-gap)/2
-		for i := range 4 {
-			color := s.Hex("#ffffff")
-			if i == 3 {
-				color = color.Alpha(0.5)
-			}
-			x := x0 + float32(i%2)*(cell+gap)
-			y := y0 + float32(i/2)*(cell+gap)
-			pt.Fill(ui.Rect{X: x, Y: y, W: cell, H: cell}, color, size*0.04)
-		}
-	})
 }
 
 func accountLabel(acc savedAccount) string { return providerName(acc.Provider) + " · " + acc.Name }
