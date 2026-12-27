@@ -25,6 +25,8 @@ const (
 	dlgAutoSelf
 	dlgRelay
 	dlgRelayDest
+	dlgAgentClients
+	dlgAgentHistory
 )
 
 // dialog is the dialog over the window, if any.
@@ -184,6 +186,8 @@ func (a *App) dialogs(t *ui.Theme, p *palette) {
 			a.autoSelfDialog(t, p)
 		case dlgRelay, dlgRelayDest:
 			a.relayDialog(t, p)
+		case dlgAgentClients, dlgAgentHistory:
+			a.agentDialog(t, p)
 		case dlgConflict:
 			a.conflictDialog(t, p)
 		}

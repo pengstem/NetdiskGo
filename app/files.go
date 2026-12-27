@@ -110,7 +110,7 @@ func (a *App) listingFor(dir string) *listing {
 // front, unless it was just read, and lets the others be read again as
 // they show.
 func (a *App) refocused() {
-	if a.router.Path() == "/settings" {
+	if a.dlg.open && a.dlg.kind == dlgAgentClients {
 		a.scanAgents()
 	}
 	a.refreshMembership()

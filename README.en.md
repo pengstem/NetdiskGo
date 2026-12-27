@@ -156,7 +156,7 @@ Hovering, batch downloads and folder downloads do not trigger a send. Paid accou
 
 ## AI agents and MCP
 
-In Settings → AI Agents, turn on MCP and accept the warning. Install the integration for Codex, Claude Code, Cursor, VS Code or Claude Desktop, then restart the client. Other clients can use the copied stdio or loopback Streamable HTTP configuration.
+In Settings → AI Agents, turn on MCP and accept the warning. Choose Configure Clients next to the switch, click Add for Codex, Claude Code, Cursor, VS Code or Claude Desktop, then restart the client. Open Other Clients to copy a manual configuration.
 
 **MCP is off by default.** Enabling it gives programs running as your OS user full access to the active drive, including local uploads, sharing and permanent deletion without further prompts from NetdiskGo. Your AI client may send content to a remote model. Connect only trusted clients. Switching accounts disconnects existing sessions. See the [MCP guide in Chinese](docs/mcp.md) for the tool list and limits.
 

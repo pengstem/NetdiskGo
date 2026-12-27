@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -16,13 +15,13 @@ type agentActivity struct {
 }
 
 type agentState struct {
-	service          *mcp.Service
-	dir              *atomic.Value
-	asking, expanded bool
-	activity         []agentActivity
-	setups           []agentSetup
-	busy             string
-	revision         uint64
+	service  *mcp.Service
+	dir      *atomic.Value
+	asking   bool
+	activity []agentActivity
+	setups   []agentSetup
+	busy     string
+	revision uint64
 }
 
 // ServeMCP runs before the single-instance lock and never opens a session
@@ -95,7 +94,6 @@ func (a *App) startAgents() {
 			return
 		}
 	}
-	a.scanAgents()
 }
 
 func (a *App) agentEvent(e mcp.Event) {
@@ -150,7 +148,10 @@ func (a *App) setAgentAccess(on bool, ask func(mygo.MessageOptions) (mygo.Messag
 		return
 	}
 	if !on {
+		// Keep recent operations until the account changes or the app exits.
+		activity := a.agents.activity
 		a.stopAgents()
+		a.agents.activity = activity
 		a.settings.MCP = false
 		a.settings.MCPProvider = ""
 		a.applySettings()
@@ -199,11 +200,11 @@ func (a *App) agentStatus() string {
 		return "等待确认授权"
 	}
 	if a.agents.service == nil {
-		return "允许本机 AI 智能体访问和管理网盘文件"
+		return "允许本机 AI 客户端管理网盘文件"
 	}
 	clients := a.agents.service.Clients()
 	if len(clients) == 0 {
-		return "运行中 · 暂无连接"
+		return "暂无客户端连接"
 	}
-	return "运行中 · " + itoa(len(clients)) + " 个连接 · " + strings.Join(clients, "、")
+	return "当前有 " + itoa(len(clients)) + " 个连接"
 }

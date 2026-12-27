@@ -113,10 +113,12 @@ func TestAgentSettings(t *testing.T) {
 	if a.agents.service != nil || loadSettings().MCP || ServeMCP() == nil {
 		t.Fatal("service enabled by default")
 	}
+	tt.Resize(1180, 1600)
 	a.router.Push("/settings")
 	waitFor(t, tt, "MCP 服务")
 	tt.Advance(time.Second)
-	if tt.HasText("复制配置") {
+	waitFor(t, tt, "操作历史")
+	if tt.HasText("配置客户端") || tt.HasText("复制配置") {
 		t.Fatal("showing disabled controls")
 	}
 	a.fake = false
@@ -143,15 +145,52 @@ func TestAgentSettings(t *testing.T) {
 		t.Fatal("no service")
 	}
 	t.Cleanup(a.stopAgents)
-	waitFor(t, tt, "复制配置")
+	waitFor(t, tt, "配置客户端")
+	if tt.HasText("Claude Desktop") || tt.HasText("复制配置") || len(a.agents.setups) != 0 {
+		t.Fatal("client setup should wait for the dialog")
+	}
+	mustClick(t, tt, "配置客户端")
 	waitFor(t, tt, "Claude Desktop")
+	if tt.HasText("复制配置") {
+		t.Fatal("manual configuration shown by default")
+	}
+	tt.Advance(time.Second)
+	mustClick(t, tt, "其他客户端")
+	labels := menuLabels(tt)
+	for _, label := range []string{"复制配置", "复制命令", "复制 HTTP 配置"} {
+		if !slices.Contains(labels, label) {
+			t.Fatalf("missing %s in %v", label, labels)
+		}
+	}
+	if err := chooseMenu(tt, "复制命令"); err != nil {
+		t.Fatal(err)
+	}
+	mustClick(t, tt, "完成")
+	tt.Advance(time.Second)
 	a.agentEvent(mcp.Event{Client: "client", Tool: "list_files", Label: "浏览目录"})
 	a.refresh()
-	waitFor(t, tt, "最近活动")
+	waitFor(t, tt, "浏览目录 · "+a.agents.activity[0].at.Format("15:04"))
+	if tt.HasText("client") || tt.HasText("Claude Desktop") {
+		t.Fatal("settings leaked client details")
+	}
+	tt.Advance(300 * time.Millisecond)
+	mustClick(t, tt, "查看操作历史")
+	waitFor(t, tt, "client")
+	a.agentEvent(mcp.Event{Client: "client", Tool: "list_files", Label: "浏览目录", Failed: true})
+	a.refresh()
+	waitFor(t, tt, "浏览目录 · 失败")
+	mustClick(t, tt, "完成")
+	tt.Advance(time.Second)
 	a.requestAgents(false)
 	tt.Advance(time.Second)
-	if a.agents.service != nil || tt.HasText("复制配置") || loadSettings().MCP {
+	if a.agents.service != nil || tt.HasText("配置客户端") || loadSettings().MCP {
 		t.Fatal("failed to disable MCP")
+	}
+	mustClick(t, tt, "查看操作历史")
+	waitFor(t, tt, "浏览目录 · 失败")
+	a.stopAgents()
+	if len(a.agents.activity) != 0 {
+		t.Fatal("history carried across sessions")
 	}
 }
 
