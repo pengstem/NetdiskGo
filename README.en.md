@@ -106,7 +106,9 @@ Each account has its own transfer queue. Click your profile picture in the lower
 
 Drag files or folders into **我的文件** to upload them, or click **上传** in the upper right. Select items to download, share, move, copy, rename, inspect or delete them. Restore deleted files from **回收站**.
 
-The file browser supports keyboard shortcuts, light and dark modes, and list and grid views. When searching a folder, you can expand the search to the entire drive. Only Baidu Netdisk supports offline download tasks and automatic speed tests at sign-in.
+The file browser supports keyboard shortcuts, light and dark modes, and list and grid views. When searching a folder, you can expand the search to the entire drive. Only Baidu Netdisk supports automatic speed tests at sign-in.
+
+On either drive, open **离线下载 → 新建任务**, paste a magnet link or a direct HTTP, HTTPS or FTP URL, and choose a destination folder. On Quark, click **解析链接** to select files. Files with the same name are selected together. The drive runs the task in the cloud, subject to resource availability and your account quota. Canceling a Quark task also removes its record.
 
 On Quark, choose **设置 → 传输 → 测速** to measure download speed. The test reads up to 512 MiB from files of at least 24 MiB. It never saves the files or sends them to your chat. You can cancel at any time. With **自动优化传输** enabled, NetdiskGo uses the results for the current account and plan to choose connection counts, block size and simultaneous downloads. Manual mode keeps your connection and file counts.
 

@@ -13,6 +13,7 @@ import (
 type accountList[T any] struct {
 	items           []T
 	loaded, loading bool
+	reloadPending   bool
 	err             string
 	version         uint64
 	busy            map[int64]bool
@@ -21,6 +22,7 @@ type accountList[T any] struct {
 
 func (l *accountList[T]) load(a *App, fetch func(context.Context) ([]T, error), beforeReplace func([]T)) {
 	if l.loading {
+		l.reloadPending = true
 		return
 	}
 	l.loading, l.err = true, ""
@@ -29,6 +31,11 @@ func (l *accountList[T]) load(a *App, fetch func(context.Context) ([]T, error), 
 		items, err := fetch(context.Background())
 		a.updateFor(c, func() {
 			l.loading = false
+			if l.reloadPending {
+				l.reloadPending = false
+				l.load(a, fetch, beforeReplace)
+				return
+			}
 			if version != l.version {
 				return // a successful removal supersedes an in-flight refresh
 			}

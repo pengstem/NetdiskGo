@@ -33,11 +33,15 @@
 | 传输 | `upload`、`download`、`list_transfers`、`manage_transfer` |
 | 分享与转存 | `create_share`、`list_shares`、`cancel_share`、`open_share`、`save_share` |
 | 回收站 | `list_recycle`、`restore_files`、`purge_files`、`empty_recycle` |
-| 百度离线下载 | `add_offline`、`list_offline`、`manage_offline` |
+| 离线下载 | `add_offline`、`list_offline`、`manage_offline` |
+| 夸克离线文件预览 | `inspect_offline` |
 
 - UTF-8 文本每次最多读取 64 KiB，按字节偏移续读。写入默认新建，覆盖指定 `mode=overwrite`，追加指定 `mode=append`。单次写入最多 4 MiB，追加会读回原文再上传，原文件上限 16 MiB。夸克替换文件时先上传临时文件，再把旧版移至回收站，最后将新版改为原名。若中途断开，请检查原目录和回收站。
 - PDF 最大 128 MiB，Office 文档最大 32 MiB。文本模式按 PDF 页、PPTX 幻灯片、XLSX 工作表或 DOCX 正文读取，每次最多 64 KiB。表格返回单元格内容，复杂排版请用 `image=true` 查看实际页面。扫描件和旧版 DOC、XLS、PPT 返回页面图像。识别图中文字需要支持图片的模型。
 - 图片支持 PNG、JPEG、GIF、WebP，最大 32 MiB、约 3355 万像素。输出最长边不超过 1800 像素。
 - 上传指定本机绝对路径和网盘目标目录，上传范围不能包含 NetdiskGo 账号数据目录。下载到设置中的下载位置，遇到同名文件自动改名。文件夹按文件加入队列，空目录不单独传输。返回任务 ID 表示已排队，完成状态请查 `list_transfers`。
 - 分享链接必须与当前网盘匹配。转存时可以指定分享内的目录和该层的文件 ID。省略 ID 会保存该层所有项目。
+- 离线下载由网盘执行。向 `add_offline` 传入磁力链接或 HTTP、HTTPS、FTP 直链 `url` 和网盘目录 `dir`。夸克会返回任务 `id`。用 `list_offline` 查询进度 `percent`（0 到 100）和状态，`dir` 为空表示暂未取得保存位置。
+- 夸克支持先用 `inspect_offline` 解析 `url`，不创建任务。将返回的完整文件名放进 `add_offline` 的 `names` 数组即可下载所选文件。省略 `names` 会下载全部文件。同名文件合并为一项，`count` 表示文件数，`size` 为合计字节数。
+- 向 `manage_offline` 传入任务 `id` 和 `action`。百度用 `cancel` 停止、`delete` 删除记录。**夸克的两个操作都会停止任务并移除记录**，已保存到网盘的文件会保留。
 - 删除先进入回收站。永久删除和清空回收站无法恢复。写操作若遇到连接中断，请先核实结果再重试。

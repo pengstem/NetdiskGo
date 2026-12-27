@@ -37,7 +37,9 @@ const (
 )
 
 type Client struct {
-	dirMu         sync.Mutex       // serialize folder creation across parallel uploads
+	dirMu         sync.Mutex // serialize folder creation across parallel uploads
+	offlineMu     sync.Mutex // serialize task snapshots and mutations
+	offlineTasks  map[int64]offlineRef
 	shareIDs      map[int64]string // opaque IDs of this account’s outgoing shares
 	http          *http.Client
 	content       *http.Client

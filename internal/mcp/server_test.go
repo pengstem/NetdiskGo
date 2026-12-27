@@ -214,7 +214,7 @@ func TestStdio(t *testing.T) {
 	cmd.Env = append(os.Environ(), "NETDISKGO_TEST_STDIO="+s.Dir)
 	c := client(t, &sdk.CommandTransport{Command: cmd})
 	tools, err := c.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 26 {
+	if err != nil || len(tools.Tools) != 30 {
 		t.Fatal(tools, err)
 	}
 	r := call(t, c, "list_files", object{"dir": "/文档"})
@@ -271,7 +271,7 @@ func TestSessionReplacement(t *testing.T) {
 	}
 	c := client(t, transport(conn))
 	list, err := c.ListTools(t.Context(), nil)
-	if err != nil || len(list.Tools) != 26 {
+	if err != nil || len(list.Tools) != 30 {
 		t.Fatal("unexpected Quark tool catalog", err)
 	}
 	if call(t, c, "get_account", object{})["name"] != "another" {

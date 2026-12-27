@@ -113,9 +113,17 @@ func (a *App) agentEvent(e mcp.Event) {
 			a.loadShares()
 		}
 	case "add_offline", "manage_offline":
-		a.offline.loaded = false
 		if a.router.Path() == "/offline" {
 			a.loadOffline()
+		} else {
+			a.offline.loaded = false
+			a.offline.version++
+		}
+		if e.Tool == "add_offline" && !e.Failed {
+			for _, l := range a.listings {
+				l.read = time.Time{}
+			}
+			a.reload(a.currentDir())
 		}
 	case "delete_files", "restore_files", "purge_files", "empty_recycle", "write_text":
 		a.recycleDirty = true

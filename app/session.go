@@ -65,6 +65,7 @@ const (
 
 // diskClient is the common file browser and transfer surface.
 type diskClient interface {
+	baidu.OfflineClient
 	transfer.Netdisk
 	Receive(context.Context, string, remote.Relay) error
 	CreateShare(context.Context, []string, string, int) (string, error)

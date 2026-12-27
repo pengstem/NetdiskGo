@@ -17,11 +17,13 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/quark"
 	"github.com/pengstem/NetdiskGo/internal/remote"
 	"github.com/pengstem/NetdiskGo/internal/transfer"
 )
 
 type Drive interface {
+	baidu.OfflineClient
 	transfer.Netdisk
 	Search(context.Context, string, string) ([]baidu.File, bool, error)
 	Quota(context.Context) (baidu.Quota, error)
@@ -185,9 +187,7 @@ func (s *Service) catalog() *sdk.Server {
 	s.transfers(srv)
 	s.shares(srv)
 	s.recycle(srv)
-	if _, ok := s.Drive.(*baidu.Client); ok || s.bridge != nil && s.Provider == "百度网盘" {
-		s.offline(srv)
-	}
+	s.offline(srv)
 	return srv
 }
 
@@ -199,6 +199,9 @@ func (p problem) Error() string { return string(p) }
 func safeError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if e, ok := err.(quark.OfflineError); ok {
+		return problem(e)
 	}
 	if p, ok := err.(problem); ok {
 		return p

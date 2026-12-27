@@ -368,6 +368,14 @@ func (c *Client) SaveShare(ctx context.Context, link, pwd, dir string) (int, err
 	return len(s.Files), nil
 }
 
+// OfflineClient runs cloud-side downloads in the signed-in account.
+type OfflineClient interface {
+	AddOffline(context.Context, string, string) error
+	Offlines(context.Context) ([]Offline, error)
+	CancelOffline(context.Context, int64) error
+	DeleteOffline(context.Context, int64) error
+}
+
 // Offline is a task downloading a URL into the netdisk.
 type Offline struct {
 	ID       int64
@@ -376,8 +384,22 @@ type Offline struct {
 	SavePath string
 	Size     int64
 	Done     int64
+	Permille int // Quark reports progress even when size is unknown
 	Status   int // 0 done, 1 running, 2..7 failed, see StatusText
 	Created  int64
+}
+
+func (o Offline) Percent() float64 {
+	if o.Status == 0 {
+		return 100
+	}
+	if o.Permille > 0 {
+		return float64(o.Permille) / 10
+	}
+	if o.Size <= 0 {
+		return 0
+	}
+	return min(100, max(0, float64(o.Done)*100/float64(o.Size)))
 }
 
 // StatusText says what an offline task's status means.

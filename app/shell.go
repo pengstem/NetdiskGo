@@ -192,14 +192,6 @@ func navY(i int) float32 {
 // glides to the one chosen.
 func (a *App) nav(t *ui.Theme, p *palette) {
 	items := navItems
-	if a.isQuark() {
-		items = nil
-		for _, it := range navItems {
-			if it.path != "/offline" {
-				items = append(items, it)
-			}
-		}
-	}
 	chosen := func() int {
 		for i, it := range items {
 			if a.section() == it.path {
