@@ -20,6 +20,7 @@
 - [Sharing links and saving files](#sharing-links-and-saving-files)
 - [File previews and video playback](#file-previews-and-video-playback)
 - [Quark automatic transfers](#quark-automatic-transfers)
+- [AI agents and MCP](#ai-agents-and-mcp)
 - [FAQ](#faq)
 - [Development and contributions](#development-and-contributions)
 - [License](#license)
@@ -150,6 +151,12 @@ Quark users on a free plan can opt into **自动快传** when downloading a sing
 **The feature sends the file to your Quark “Send to myself” chat (发给自己). Other devices signed in to the same account can see the record.** Resuming a download in the same session won’t send the file again.
 
 Hovering, batch downloads and folder downloads do not trigger a send. Paid accounts and accounts with unknown membership status use the standard channel.
+
+## AI agents and MCP
+
+In Settings → AI Agents, turn on MCP and accept the warning. Install the integration for Codex, Claude Code, Cursor, VS Code or Claude Desktop, then restart the client. Other clients can use the copied stdio or loopback Streamable HTTP configuration.
+
+**MCP is off by default.** Enabling it gives programs running as your OS user full access to the active drive, including local uploads, sharing and permanent deletion without further prompts from NetdiskGo. Your AI client may send content to a remote model. Connect only trusted clients. Switching accounts disconnects existing sessions. See the [MCP guide in Chinese](docs/mcp.md) for the tool list and limits.
 
 ## FAQ
 

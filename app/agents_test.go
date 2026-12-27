@@ -1,0 +1,154 @@
+package app
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/pengstem/NetdiskGo/internal/mcp"
+)
+
+func TestAgentConfig(t *testing.T) {
+	for _, tc := range []struct{ name, key, input string }{
+		{"Claude Code", "mcpServers", `{"theme":"dark","mcpServers":{"other":{"command":"other"}}}`},
+		{"Claude Desktop", "mcpServers", `{"preferences":{},"other":42}`},
+		{"VS Code", "servers", "{\n// preserve\n\"servers\":{\"other\":{},},\n}"},
+		{"Cursor", "mcpServers", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := filepath.Join(t.TempDir(), "mcp.json")
+			if tc.input != "" {
+				if err := os.WriteFile(f, []byte(tc.input), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ag := agentSetup{name: tc.name, key: tc.key, file: f}
+			for _, remove := range []bool{false, true} {
+				status := ag.inspect()
+				if status.installed != remove || status.conflict || status.stale {
+					t.Fatal(status)
+				}
+				if err := status.configure(); err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.name == "VS Code" {
+					if !bytes.Contains(data, []byte("// preserve")) {
+						t.Fatal("lost comment")
+					}
+				} else if !json.Valid(data) {
+					t.Fatal("invalid JSON")
+				}
+				if tc.input != "" && !bytes.Contains(data, []byte("other")) {
+					t.Fatal("lost another setting")
+				}
+			}
+			if ag.inspect().installed {
+				t.Fatal("not removed")
+			}
+		})
+	}
+}
+
+func TestAgentConfigConflict(t *testing.T) {
+	for _, data := range []string{`{"mcpServers":{"netdiskgo":{"url":"https://example.org"}}}`, `{bad`} {
+		f := filepath.Join(t.TempDir(), "mcp.json")
+		if err := os.WriteFile(f, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		ag := (agentSetup{file: f, key: "mcpServers"}).inspect()
+		if !ag.conflict || ag.configure() == nil {
+			t.Fatal(ag)
+		}
+		if b, _ := os.ReadFile(f); string(b) != data {
+			t.Fatal("rewrote config")
+		}
+	}
+}
+func TestAgentCodexConfig(t *testing.T) {
+	if _, err := exec.LookPath("codex"); err != nil {
+		t.Skip("requires Codex CLI")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", home)
+	ag := agentTargets()[0]
+	if err := os.WriteFile(ag.file, []byte("[mcp_servers.other]\ncommand = 'other'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, remove := range []bool{false, true} {
+		state := ag.inspect()
+		if state.installed != remove || state.conflict || state.stale {
+			t.Fatal(state)
+		}
+		if err := state.configure(); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(ag.file)
+		if !bytes.Contains(b, []byte("mcp_servers.other")) {
+			t.Fatal("removed unrelated service")
+		}
+	}
+	if ag.inspect().installed {
+		t.Fatal("not removed")
+	}
+}
+
+func TestAgentSettings(t *testing.T) {
+	dir := t.TempDir()
+	old, _ := mygo.App.Path(mygo.PathUserData)
+	mygo.App.SetPath(mygo.PathUserData, dir)
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, old) })
+	a, tt, _ := signedIn(t)
+	if a.agents.service != nil || loadSettings().MCP || ServeMCP() == nil {
+		t.Fatal("service enabled by default")
+	}
+	a.router.Push("/settings")
+	waitFor(t, tt, "MCP 服务")
+	tt.Advance(time.Second)
+	if tt.HasText("复制配置") {
+		t.Fatal("showing disabled controls")
+	}
+	a.fake = false
+	ask := func(button int) {
+		t.Helper()
+		a.setAgentAccess(true, func(opts mygo.MessageOptions) (mygo.MessageResult, error) {
+			if opts.Type != mygo.MessageWarning || opts.DefaultButton != 1 || opts.CancelButton != 1 {
+				t.Error("expected warning with safe default")
+			}
+			return mygo.MessageResult{Button: button}, nil
+		})
+		waitUntil(t, tt, "MCP authorization", func() bool { return !a.agents.asking })
+	}
+	ask(1)
+	if a.agents.service != nil || loadSettings().MCP {
+		t.Fatal("cancelling enabled MCP")
+	}
+	ask(0)
+	if !loadSettings().MCP {
+		t.Fatal("confirmation was not saved")
+	}
+	a.fake = true
+	if a.agents.service == nil {
+		t.Fatal("no service")
+	}
+	t.Cleanup(a.stopAgents)
+	waitFor(t, tt, "复制配置")
+	waitFor(t, tt, "Claude Desktop")
+	a.agentEvent(mcp.Event{Client: "client", Tool: "list_files", Label: "浏览目录"})
+	a.refresh()
+	waitFor(t, tt, "最近活动")
+	a.requestAgents(false)
+	tt.Advance(time.Second)
+	if a.agents.service != nil || tt.HasText("复制配置") || loadSettings().MCP {
+		t.Fatal("failed to disable MCP")
+	}
+}

@@ -341,6 +341,11 @@ func transferPath(dir string, uk int64) string {
 }
 
 func (a *App) leaveAccount(forget bool) {
+	a.stopAgents()
+	if forget {
+		a.settings.MCP = false
+		a.settings.MCPProvider = ""
+	}
 	provider := a.sess.provider
 	defer a.refresh()
 	a.settings.SearchHistory, a.settings.SearchUK = nil, 0
@@ -386,6 +391,7 @@ func (a *App) onSignedIn() {
 	a.clipCheck = true
 	a.startThumbs()
 	a.startTransfers()
+	a.startAgents()
 	if open := a.sys.pendingNotification; open != nil {
 		a.sys.pendingNotification = nil
 		open()

@@ -15,6 +15,8 @@ import (
 // settings are the user's choices, kept as JSON in the app's data
 // directory.
 type settings struct {
+	MCP           bool           `json:"mcp,omitempty"`
+	MCPProvider   string         `json:"mcp_provider,omitempty"`
 	AutoSelf      map[int64]bool `json:"quark_auto_self,omitempty"`
 	SearchUK      int64          `json:"search_uk,omitempty"`
 	SearchHistory []string       `json:"search_history,omitempty"`
@@ -76,7 +78,9 @@ func loadSettings() settings {
 	var s settings
 	if p := settingsPath(); p != "" {
 		if data, err := os.ReadFile(p); err == nil {
-			json.Unmarshal(data, &s)
+			if json.Unmarshal(data, &s) != nil {
+				s.MCP = false
+			}
 			// Older versions used one switch for both preferences.
 			s.ShowTray = s.ShowTray || s.CloseToTray
 		}

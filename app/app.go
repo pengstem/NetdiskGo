@@ -45,6 +45,7 @@ type App struct {
 	listingTick uint64
 	order       baidu.Order
 	gridView    bool
+	agents      agentState
 	tray        trayState
 	askingQuit  bool              // the question whether to quit is showing
 	quitOK      atomic.Bool       // the user said to quit while transfers go on
@@ -182,6 +183,7 @@ func (a *App) copyPicture(png []byte, msg string) { a.copyPNG, a.copied = png, m
 
 // Shutdown saves what must outlast the app, as it quits.
 func (a *App) Shutdown() {
+	a.stopAgents()
 	a.cancelTune()
 	a.stopRelay()
 	a.removeTray()

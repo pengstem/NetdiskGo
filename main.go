@@ -30,6 +30,12 @@ func main() {
 			mygo.App.SetPath(mygo.PathUserData, legacy)
 		}
 	}
+	if len(os.Args) == 2 && os.Args[1] == "mcp" {
+		if err := app.ServeMCP(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if selfTest() {
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal(err)

@@ -30,6 +30,9 @@ func (a *App) applySettings() {
 
 // useSettings lets what runs follow the settings.
 func (a *App) useSettings() {
+	if a.agents.dir != nil {
+		a.agents.dir.Store(a.settings.downloadDir())
+	}
 	cfg := a.transferConfig()
 	if a.xfer != nil {
 		a.xfer.Configure(cfg.Threads, cfg.Parallel, cfg.Upload, cfg.Block)
@@ -90,6 +93,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 					a.playerRows(t, p)
 				})
 			})
+			a.agentSettings(t, p)
 			section(t, p, "关于", func() {
 				settingRow(t, p, "NetdiskGo", "", version()+" · 百度网盘与夸克网盘客户端", func() {
 					if a.CheckForUpdates != nil {

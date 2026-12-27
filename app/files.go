@@ -110,6 +110,9 @@ func (a *App) listingFor(dir string) *listing {
 // front, unless it was just read, and lets the others be read again as
 // they show.
 func (a *App) refocused() {
+	if a.router.Path() == "/settings" {
+		a.scanAgents()
+	}
 	a.refreshMembership()
 	a.clipCheck = true
 	cur := a.currentDir()
