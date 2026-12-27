@@ -23,7 +23,7 @@ func (a *App) agentSettings(t *ui.Theme, p *palette) {
 		}, func(v view) {
 			settingRow(t, p, "MCP 服务", "", a.agentStatus(), func() {
 				if v.srv != nil {
-					pill(t, p, "", "配置客户端", false).OnClick(func() {
+					iconButton(t, p, "settings", "配置客户端").OnClick(func() {
 						a.scanAgents()
 						a.ask(dlgAgentClients, "", nil)
 					})
