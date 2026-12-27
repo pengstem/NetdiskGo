@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/url"
 	"path"
 	"slices"
 	"sort"
@@ -63,6 +64,7 @@ type previewState struct {
 	buf         *editor.Buffer
 	ed          editor.State
 	markdown    string
+	linkCancel  context.CancelFunc
 	hasOutline  *ui.Signal[bool]
 	hideOutline bool
 	source      bool // show a Markdown file's source
@@ -83,6 +85,9 @@ type previewState struct {
 func (pv *previewState) close() {
 	if pv.cancel != nil {
 		pv.cancel()
+	}
+	if pv.linkCancel != nil {
+		pv.linkCancel()
 	}
 	if pv.player != nil {
 		pv.player.Close()
@@ -800,7 +805,7 @@ func (a *App) textViewer(t *ui.Theme, p *palette, pv *previewState) {
 					return []string{query.Get()}
 				}, Current: match.Get}
 				ui.FindBar(pv.finding, query, found.Count, match)
-				pv.markdownViewer(t, p, found)
+				a.markdownViewer(t, p, pv, found)
 				return
 			}
 			ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
@@ -822,12 +827,12 @@ func (pv *previewState) outlineAvailable(c *ui.Context) bool {
 	return !pv.source && pv.hasOutline.Get() && c.Size().Get().Width >= 860
 }
 
-func (pv *previewState) markdownViewer(t *ui.Theme, p *palette, found *ui.TextHighlight) {
+func (a *App) markdownViewer(t *ui.Theme, p *palette, pv *previewState, found *ui.TextHighlight) {
 	c := ui.Current()
 	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		var md *markdown.ViewElement
 		ui.ScrollView().Key("md").Style(style.Grow(1), style.MinWidth(0), style.Padding(28, 40, 40, 40)).Children(func() {
-			md = mdView(pv.markdown)
+			md = a.mdView(pv)
 			md.Element.HighlightText(found)
 		})
 		// Read the rendered document once so duplicate headings keep the renderer's anchors.
@@ -851,16 +856,55 @@ func (pv *previewState) markdownViewer(t *ui.Theme, p *palette, found *ui.TextHi
 	})
 }
 
-func mdView(src string) *markdown.ViewElement {
+func (a *App) mdView(pv *previewState) *markdown.ViewElement {
 	c := ui.Current()
 	opts := new(markdown.Options)
 	opts.EnableFrontmatter()
 	opts.Theme = markdown.DefaultTheme(ui.Untrack(c.Theme))
 	opts.WrapCode = true
-	// Let Markdown resolve document anchors and filter external URLs.
+	opts.OnLink = func(dest string) bool {
+		u, err := url.Parse(dest)
+		if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" || path.IsAbs(u.Path) || strings.Contains(u.Path, `\`) {
+			return false // Keep Markdown's anchor handling and external URL filter.
+		}
+		a.openMarkdownLink(pv, path.Join(path.Dir(pv.file.Path), u.Path))
+		return true
+	}
 	opts.Theme.LinkUnderline = true
 	opts.Theme.InlineCodePadding = 0.18
-	return markdown.View(src, opts)
+	return markdown.View(pv.markdown, opts)
+}
+
+// Keep the document open until the current account confirms the file exists.
+func (a *App) openMarkdownLink(pv *previewState, target string) {
+	s := a.sess
+	if s == nil || a.pv != pv {
+		return
+	}
+	if pv.linkCancel != nil {
+		pv.linkCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	pv.linkCancel = cancel
+	go func() {
+		files, err := s.client.List(ctx, path.Dir(target), baidu.Order{})
+		i := slices.IndexFunc(files, func(f baidu.File) bool { return !f.IsDir && f.Path == target })
+		a.updateFor(s.client, func() {
+			defer cancel()
+			if a.pv != pv || ctx.Err() != nil {
+				return // Closed or superseded by another click.
+			}
+			pv.linkCancel = nil
+			switch {
+			case err != nil && !baidu.IsNotFound(err):
+				a.toast(err.Error(), "error")
+			case i < 0:
+				a.toast("找不到网盘文件："+target, "error")
+			default:
+				a.openPreview(files[i])
+			}
+		})
+	}()
 }
 
 func (pv *previewState) find() {

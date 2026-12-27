@@ -2,7 +2,6 @@ package app
 
 import (
 	"cmp"
-	"errors"
 	"log"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
@@ -26,8 +25,7 @@ func (a *App) restoreLastDir() {
 func (a *App) finishDirRestore(err error) {
 	dir := a.restoringDir
 	a.restoringDir = ""
-	var apiErr *baidu.APIError
-	if !errors.As(err, &apiErr) || (apiErr.Errno != -9 && apiErr.Errno != 31066) {
+	if !baidu.IsNotFound(err) {
 		return
 	}
 	if a.lastDir == dir {

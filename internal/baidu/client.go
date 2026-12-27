@@ -239,6 +239,12 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("%s失败：%s (%d)", e.Op, cmp.Or(e.Msg, errnoMessages[e.Errno], "未知错误"), e.Errno)
 }
 
+// IsNotFound reports whether the requested netdisk file or directory is missing.
+func IsNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && (apiErr.Errno == -9 || apiErr.Errno == 31066)
+}
+
 var errnoMessages = map[int]string{
 	-6: "登录已失效", -4: "登录已失效", 111: "登录已失效",
 	-7: "文件名不合法", -8: "已存在同名文件", -9: "文件不存在", 31066: "文件不存在",

@@ -502,19 +502,74 @@ func TestPreviewNavigation(t *testing.T) {
 	}
 }
 
+func clickMarkdownLink(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatal(label, tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: r.X + 6, Y: r.Y + r.H/2})
+	tt.Advance(time.Second)
+}
+
+func TestMarkdownRelativeLinks(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	srv.Add(fakepan.Node{Path: "/文档/README.md", Data: []byte(`[安装说明](指南/安装.md)
+
+[缺失文件](指南/没有%20此文件.md)
+
+[缺失目录](旧版/安装.md)
+
+[项目网站](https://example.com/docs)
+
+[本机文件](file:///tmp/demo)`)})
+	srv.Add(fakepan.Node{Path: "/文档/指南/安装.md", Data: []byte("[下一步](<./配置 说明.md>)")})
+	srv.Add(fakepan.Node{Path: "/文档/指南/配置 说明.md", Data: []byte("[查看清单](../安装%20清单.txt)")})
+	srv.Add(fakepan.Node{Path: "/文档/安装 清单.txt", Data: []byte("检查安装结果")})
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "读我.txt") // The root also contains a README.md.
+	a.open(fileNamed(t, a, "/文档", "README.md"))
+	waitFor(t, tt, "安装说明")
+	tt.Advance(time.Second)
+	readme := a.pv
+	clickMarkdownLink(t, tt, "项目网站")
+	clickMarkdownLink(t, tt, "本机文件")
+	clickMarkdownLink(t, tt, "缺失文件")
+	waitFor(t, tt, "找不到网盘文件：/文档/指南/没有 此文件.md")
+	clickMarkdownLink(t, tt, "缺失目录")
+	waitFor(t, tt, "找不到网盘文件：/文档/旧版/安装.md")
+	if a.pv != readme || !tt.HasText("安装说明") {
+		t.Fatal("missing target replaced the current document")
+	}
+
+	clickMarkdownLink(t, tt, "安装说明")
+	waitFor(t, tt, "下一步")
+	if a.pv.file.Path != "/文档/指南/安装.md" {
+		t.Fatal(a.pv.file.Path)
+	}
+	tt.Advance(time.Second)
+	clickMarkdownLink(t, tt, "下一步")
+	waitFor(t, tt, "查看清单")
+	tt.Advance(time.Second)
+	clickMarkdownLink(t, tt, "查看清单")
+	waitPreview(t, a, tt, func() bool { return a.pv.kind == kindText && a.pv.buf != nil })
+	if a.pv.file.Path != "/文档/安装 清单.txt" || a.pv.buf.Line(0) != "检查安装结果" {
+		t.Fatalf("unexpected linked file: %q", a.pv.file.Path)
+	}
+	if urls := tt.OpenedURLs(); len(urls) != 1 || urls[0] != "https://example.com/docs" {
+		t.Fatalf("opened %q", urls)
+	}
+}
+
 func TestMarkdownLinks(t *testing.T) {
 	src := "[网站](https://example.com)\n\n[本地文件](file:///tmp/demo)\n\n[跳转](#target)\n\n" + strings.Repeat("正文\n\n", 40) + "# Target\n"
+	a, pv := new(App), &previewState{markdown: src}
 	tt := ui.NewTester(func() {
-		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { mdView(src) })
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.mdView(pv) })
 	}, 400, 200)
 	defer tt.Close()
 	for _, label := range []string{"网站", "本地文件", "跳转"} {
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatal(label, tt.Texts())
-		}
-		tt.ClickAt(ui.Point{X: r.X + 6, Y: r.Y + r.H/2})
-		tt.Advance(time.Second)
+		clickMarkdownLink(t, tt, label)
 	}
 	if urls := tt.OpenedURLs(); len(urls) != 1 || urls[0] != "https://example.com" {
 		t.Fatalf("opened %q", urls)
