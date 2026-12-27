@@ -701,64 +701,75 @@ func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
 // folds the folders above into "…" from the top down, as Finder's path
 // bar does, so the folder's own name goes last: "…" opens a menu of those
 // it folded, and only a name too long for the room alone shortens.
-func (a *App) breadcrumbs(t *ui.Theme, p *palette, dir string) {
+func (a *App) breadcrumbs(t *ui.Theme, p *palette) {
+	// Keep the measured row across folders so the next path can use its
+	// actual room on the first frame, even if the width never changes.
+	row := ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(1), style.Align(style.Center), style.Overflow(style.ClipX))
+	size := row.Size()
+	row.Children(func() {
+		ui.DynamicOn(a.currentDir, func(dir string) {
+			if dir != "" {
+				a.crumbItems(t, p, dir, size)
+			}
+		})
+	})
+}
+
+func (a *App) crumbItems(t *ui.Theme, p *palette, dir string, size ui.Reader[ui.Size]) {
 	parts := []string{"/"}
 	if dir != "/" {
 		parts = append(parts, strings.Split(strings.TrimPrefix(dir, "/"), "/")...)
 	}
 	labels := slices.Clone(parts)
 	labels[0] = "我的文件"
-	row := ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(1), style.Align(style.Center), style.Overflow(style.ClipX))
 	widths := crumbWidths(labels)
 	target := func(i int) string { return "/" + path.Join(parts[1:i+1]...) }
-	size := row.Size()
 	ui.Watch(size.Get, func(v, _ ui.Size) {
-		room := v.Width
-		if room <= 0 && !a.compact && ui.Untrack(a.currentDir) == dir && a.toolsWidth[0] > 0 {
-			a.folded.Set(true)
+		// Size is zero before layout. A laid-out row can still have no
+		// width left for the path, in which case the tools must fold.
+		if v == (ui.Size{}) || ui.Untrack(a.currentDir) != dir {
 			return
 		}
-		if next := a.foldTools(crumbsWidth(widths), room); next != a.compact && ui.Untrack(a.currentDir) == dir {
+		next := v.Width <= 0 || a.foldTools(crumbsWidth(widths), v.Width)
+		if next != a.compact {
 			a.compact = next
 			a.folded.Set(next)
 		}
 	})
-	row.Children(func() {
-		type fit struct {
-			from int
-			root bool
+	type fit struct {
+		from int
+		root bool
+	}
+	ui.DynamicOn(func() fit { from, root := fitCrumbs(widths, size.Get().Width); return fit{from, root} }, func(v fit) {
+		from, root := v.from, v.root
+		chevron := func() {
+			ui.Icon(icon("chevron-right")).Style(style.FontSize(12), style.TextColor(p.Faint))
 		}
-		ui.DynamicOn(func() fit { from, root := fitCrumbs(widths, size.Get().Width); return fit{from, root} }, func(v fit) {
-			from, root := v.from, v.root
-			chevron := func() {
-				ui.Icon(icon("chevron-right")).Style(style.FontSize(12), style.TextColor(p.Faint))
+		for i := range parts {
+			if i < from && !(i == 0 && root) {
+				continue
 			}
-			for i := range parts {
-				if i < from && !(i == 0 && root) {
-					continue
-				}
-				if i > 0 && (i != from || root) {
-					chevron()
-				}
-				if i == from && from > 0 {
-					a.foldedCrumbs(t, labels, from, root, target)
-					chevron()
-				}
-				label := labels[i]
-				last := i == len(parts)-1
-				// The tip tells the whole path, as the name may be cut short.
-				tip := strings.Join(labels[:i+1], " / ")
-				crumb := ui.ButtonBase().Key(i).Label(label).Tooltip(tip).Style(style.Padding(0, 3, 0, 3), style.Radius(4), style.NoShrink(true), style.FontSize(14)).
-					Style(rowEnter)
-				if last {
-					crumb.Style(style.FontWeight(700), style.Shrink(1), style.MinWidth(0))
-				} else {
-					crumb.Style(style.HitSlop(5, 3), style.FontWeight(500), style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text)))
-					crumb.OnClick(func() { a.router.Push(filesRoute(target(i))) })
-				}
-				crumb.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
+			if i > 0 && (i != from || root) {
+				chevron()
 			}
-		})
+			if i == from && from > 0 {
+				a.foldedCrumbs(t, labels, from, root, target)
+				chevron()
+			}
+			label := labels[i]
+			last := i == len(parts)-1
+			// The tip tells the whole path, as the name may be cut short.
+			tip := strings.Join(labels[:i+1], " / ")
+			crumb := ui.ButtonBase().Key(i).Label(label).Tooltip(tip).Style(style.Padding(0, 3, 0, 3), style.Radius(4), style.NoShrink(true), style.FontSize(14)).
+				Style(rowEnter)
+			if last {
+				crumb.Style(style.FontWeight(700), style.Shrink(1), style.MinWidth(0))
+			} else {
+				crumb.Style(style.HitSlop(5, 3), style.FontWeight(500), style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text)))
+				crumb.OnClick(func() { a.router.Push(filesRoute(target(i))) })
+			}
+			crumb.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
+		}
 	})
 }
 
@@ -870,7 +881,7 @@ func fitCrumbs(widths []float32, room float32) (from int, root bool) {
 }
 
 // filesToolbar is the title bar's controls while browsing.
-func (a *App) filesToolbar(t *ui.Theme, p *palette, dir string) {
+func (a *App) filesToolbar(t *ui.Theme, p *palette) {
 	ui.Row().Style(style.Gap(0)).Children(func() {
 		iconButton(t, p, "chevron-left", "后退").Disabled(func() bool { return !a.router.CanGoBack() }).OnClick(func() {
 			a.router.Back()
@@ -879,7 +890,7 @@ func (a *App) filesToolbar(t *ui.Theme, p *palette, dir string) {
 			a.router.Forward()
 		})
 	})
-	a.breadcrumbs(t, p, dir)
+	a.breadcrumbs(t, p)
 	a.searchField(t, p)
 	ui.Show(func() bool { a.revision.Get(); return a.gridView }, func() { a.sortMenu(t, p) })
 	// Those that fold, together so that their width, open and folded,
@@ -899,9 +910,12 @@ func (a *App) filesToolbar(t *ui.Theme, p *palette, dir string) {
 		})
 		tools.Children(func() {
 			ui.DynamicOn(func() bool { a.revision.Get(); return a.gridView }, func(bool) { a.viewSwitch(t, p) })
-			a.refreshButton(t, p, func() bool { l := a.listings[dir]; return l != nil && l.loading }, func() { a.reload(dir) })
+			a.refreshButton(t, p, func() bool {
+				l := a.listings[a.currentDir()]
+				return l != nil && l.loading
+			}, func() { a.reload(a.currentDir()) })
 			up := pillOf(t, p, "upload", "上传", true, a.compact)
-			up.OnClick(func() { a.pickUpload(dir, up.Bounds()) })
+			up.OnClick(func() { a.pickUpload(a.currentDir(), up.Bounds()) })
 		})
 	})
 }

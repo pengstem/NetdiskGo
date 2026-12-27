@@ -23,6 +23,41 @@ func TestFindReplacesPreviousQuery(t *testing.T) {
 	}
 }
 
+func TestFolderNavigationKeepsToolbar(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	tt.Advance(time.Second)
+	var tools []ui.AccessInfo
+	for _, label := range []string{"搜索网盘", "视图", "刷新", "上传"} {
+		tool, ok := tt.AccessNamed(label)
+		if !ok {
+			t.Fatalf("missing %s", label)
+		}
+		tools = append(tools, tool)
+	}
+	check := func() {
+		t.Helper()
+		for range 15 {
+			tt.Frame()
+			for _, tool := range tools {
+				got, ok := tt.AccessNamed(tool.Name)
+				if !ok || got.ID != tool.ID || got.Bounds != tool.Bounds {
+					t.Fatalf("%s changed on navigation to %s: %d %v -> %d %v", tool.Name, a.currentDir(), tool.ID, tool.Bounds, got.ID, got.Bounds)
+				}
+			}
+		}
+	}
+	a.router.Push(filesRoute("/照片"))
+	check()
+	waitFor(t, tt, "IMG_2310.jpg")
+	photos := a.listings["/照片"]
+	loads := photos.loads
+	mustClick(t, tt, "刷新")
+	waitUntil(t, tt, "refresh current folder", func() bool { return photos.loads > loads })
+	tt.Advance(time.Second)
+	a.router.Back()
+	check()
+}
+
 // TestSortMenu sorts the grid from the title bar's menu.
 func TestSortMenu(t *testing.T) {
 	a, tt, _ := signedIn(t)

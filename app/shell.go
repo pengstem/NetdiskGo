@@ -311,17 +311,19 @@ func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 	}
 	row.Children(func() {
 		ui.DynamicOn(func() toolbarKey {
-			w := size.Get().Width
-			return toolbarKey{a.router.Location(), a.currentDir() == "" && w > 0 && w < compactBar}
-		}, func(k toolbarKey) {
-			a.compact = k.compact
-			if ui.Untrack(a.currentDir) != "" {
-				a.compact = a.folded.Peek()
+			// Folder navigation changes the crumbs, not the toolbar.
+			if a.currentDir() != "" {
+				return toolbarKey{route: "/files"}
 			}
-			if dir := ui.Untrack(a.currentDir); dir != "" {
-				a.filesToolbar(t, p, dir)
+			w := size.Get().Width
+			return toolbarKey{a.router.Location(), w > 0 && w < compactBar}
+		}, func(k toolbarKey) {
+			if k.route == "/files" {
+				a.compact = a.folded.Peek()
+				a.filesToolbar(t, p)
 				return
 			}
+			a.compact = k.compact
 			if ui.Untrack(a.router.Path) == "/search" {
 				iconButton(t, p, "chevron-left", "后退").Disabled(func() bool { return !a.router.CanGoBack() }).OnClick(func() {
 					a.router.Back()
