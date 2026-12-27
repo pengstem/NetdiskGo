@@ -246,7 +246,7 @@ func (a *App) fileActions(l *listing) {
 	c := ui.Current()
 	ui.Show(func() bool {
 		a.revision.Get()
-		return !a.dlg.open && a.pv == nil && a.renaming == nil && a.creating == nil && a.currentDir() == l.dir
+		return a.sms == nil && !a.dlg.open && a.pv == nil && a.renaming == nil && a.creating == nil && a.currentDir() == l.dir
 	}, func() {
 		if l.dir != "/" {
 			up := func() { a.router.Push(filesRoute(path.Dir(l.dir))) }

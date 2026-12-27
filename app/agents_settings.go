@@ -38,6 +38,9 @@ func (a *App) agentSettings(t *ui.Theme, p *palette) {
 					label, detail = "不可用", "已有同名服务或配置无法读取"
 				case ag.installed:
 					label, detail = "移除", "已安装"
+					if ag.needsRepair {
+						detail = "可补全启动环境或工具超时设置"
+					}
 					if ag.stale {
 						detail = "应用路径已变化，请移除后重新安装"
 					}
@@ -46,6 +49,13 @@ func (a *App) agentSettings(t *ui.Theme, p *palette) {
 					label = "处理中…"
 				}
 				settingRow(t, p, ag.name, "", detail, func() {
+					if ag.needsRepair {
+						pill(t, p, "", "修复", false).Label("修复 Codex 配置").Disabled(g.busy != "").OnClick(func() {
+							fix := ag
+							fix.repair = true
+							a.configureAgent(fix)
+						})
+					}
 					pill(t, p, "", label, false).Label(ag.name + " " + label).Disabled(g.busy != "" || ag.conflict).OnClick(func() { a.configureAgent(ag) })
 				})
 			}

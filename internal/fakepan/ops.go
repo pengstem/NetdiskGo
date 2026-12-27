@@ -18,6 +18,7 @@ type recycled struct {
 }
 
 func (s *Server) opsRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/authwidget", s.authWidget)
 	mux.HandleFunc("/api/create", s.create)
 	mux.HandleFunc("/api/filemanager", s.filemanager)
 	mux.HandleFunc("/api/recycle/list", s.recycleList)
@@ -212,6 +213,10 @@ func (s *Server) recycleRestore(w http.ResponseWriter, r *http.Request) {
 func (s *Server) recyclePurge(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.smsRequired {
+		writeJSON(w, map[string]any{"errno": 132, "authwidget": map[string]string{"safetpl": "pan", "saferand": "test", "safesign": "fake-secret"}})
+		return
+	}
 	for _, id := range s.fidlist(r) {
 		delete(s.trash, id)
 	}
@@ -230,4 +235,38 @@ func (s *Server) Exists(p string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.nodes[path.Clean(p)] != nil
+}
+
+// RequireSMS challenges permanent deletion until the test code is accepted.
+func (s *Server) RequireSMS() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.smsRequired, s.smsSent = true, false
+}
+
+func (s *Server) authWidget(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.smsRequired || r.Method != "POST" || r.PostFormValue("safetpl") != "pan" || r.PostFormValue("saferand") != "test" || r.PostFormValue("safesign") != "fake-secret" {
+		writeJSON(w, map[string]int{"errno": 2})
+		return
+	}
+	switch r.URL.Query().Get("method") {
+	case "get":
+		writeJSON(w, map[string]any{"errno": 0, "data": map[string]any{"support_type": []string{"sms"}, "sms": "138********", "sms_needbind": 0}})
+		return
+	case "send":
+		if !s.smsSent && r.PostFormValue("type") == "sms" {
+			s.smsSent = true
+			writeJSON(w, map[string]int{"errno": 0})
+			return
+		}
+	case "check":
+		if s.smsSent && r.PostFormValue("vcode") == "123456" {
+			s.smsRequired = false
+			writeJSON(w, map[string]int{"errno": 0})
+			return
+		}
+	}
+	writeJSON(w, map[string]int{"errno": 1})
 }

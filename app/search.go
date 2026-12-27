@@ -253,6 +253,9 @@ func (a *App) searchField(t *ui.Theme, p *palette) {
 		})
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+		if a.sms != nil {
+			return
+		}
 		in.Focus()
 		in.SetTextSelection(0, utf8.RuneCountInString(value.Peek()))
 	})

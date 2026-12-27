@@ -82,6 +82,7 @@ func (c *Client) Upload(ctx context.Context, local, remote string, parallel int,
 			return err
 		}
 		if s.Finish {
+			c.expectFile(remote)
 			progress(state.Size, state.Size)
 			return nil
 		}
@@ -125,6 +126,7 @@ func (c *Client) Upload(ctx context.Context, local, remote string, parallel int,
 		return err
 	}
 	completed = true
+	c.expectFile(remote)
 	progress(state.Size, state.Size)
 	return nil
 }

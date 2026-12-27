@@ -47,8 +47,12 @@ func TestRecycleRecords(t *testing.T) {
 	if err != nil || len(files) != 2 || files[0].Path != "/目录/说明.txt" || files[0].LeftDays != 2 || files[0].Mtime != 1755000000 || !files[1].IsDir || files[1].LeftDays != -1 {
 		t.Fatal(files, err)
 	}
+	c.expectLocked("/目录/说明.txt", "a", true)
 	if err = c.Restore(ctx, []int64{key("a")}); err != nil {
 		t.Fatal(err)
+	}
+	if !c.staleLocked("/目录", nil, true) || c.staleLocked("/目录", map[string]string{"/目录/说明.txt": "a"}, true) {
+		t.Fatal("restore did not supersede deletion")
 	}
 	if err = c.Purge(ctx, []int64{key("b"), key("missing")}); err == nil {
 		t.Fatal("accepted stale selection")

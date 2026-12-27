@@ -120,7 +120,10 @@ type Client struct {
 	uidMu   sync.Mutex
 	creds   Credentials // guarded by uidMu
 	// onChange is told when creds change.
-	onChange atomic.Pointer[func()]
+	onChange  atomic.Pointer[func()]
+	verifier  atomic.Pointer[VerificationHandler]
+	verifying atomic.Bool
+	lastSMS   time.Time // guarded by mu
 	// base is the netdisk's web API, a variable for tests.
 	base string
 }
@@ -288,11 +291,19 @@ func (c *Client) doJSONFrom(ctx context.Context, op, path, referer string, q, fo
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	resp, err := c.http.Do(req)
+	hc := c.http
+	if path == "/api/authwidget" {
+		// Do not forward a code in a 307/308 redirect.
+		hc = &http.Client{Transport: c.http.Transport, Jar: c.http.Jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("%s失败：%w", op, err)
 	}
 	defer resp.Body.Close()
+	if path == "/api/authwidget" && resp.StatusCode != http.StatusOK {
+		return ErrSMSNetwork
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		return fmt.Errorf("%s失败：%w", op, err)
@@ -311,6 +322,10 @@ func (c *Client) doJSONFrom(ctx context.Context, op, path, referer string, q, fo
 	}
 	if pe.Errno == 0 && pe.ErrorCode != 0 {
 		pe.Errno, pe.ShowMsg = pe.ErrorCode, pe.ErrorMsg
+	}
+	// A proxy error or a redirected response cannot authorize a retry.
+	if pe.Errno == 132 && (resp.StatusCode != http.StatusOK || resp.Request != nil && resp.Request.URL.String() != u) {
+		return ErrVerificationRequired
 	}
 	switch pe.Errno {
 	case -6, -4, 111:

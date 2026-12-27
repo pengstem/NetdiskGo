@@ -31,7 +31,7 @@ func (a *App) bindShortcuts(toggle func()) {
 		bind := func(key ui.KeyShortcut, fn func()) {
 			if key.Key != ui.KeyUnknown {
 				ui.Shortcut(key.Mods, key.Key, func() {
-					if !a.dlg.open && a.pv == nil {
+					if a.sms == nil && !a.dlg.open && a.pv == nil {
 						fn()
 					}
 				})

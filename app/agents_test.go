@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -150,5 +152,69 @@ func TestAgentSettings(t *testing.T) {
 	tt.Advance(time.Second)
 	if a.agents.service != nil || tt.HasText("复制配置") || loadSettings().MCP {
 		t.Fatal("failed to disable MCP")
+	}
+}
+
+func TestRepairCodex(t *testing.T) {
+	if _, err := exec.LookPath("codex"); err != nil {
+		t.Skip("requires Codex CLI")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", home)
+	ag := agentTargets()[0]
+	exe, _ := json.Marshal(mcp.Executable())
+	original := `# user comment
+[mcp_servers.netdiskgo]
+command = ` + string(exe) + `
+args = ["mcp"]
+env_vars = ["CUSTOM"]
+[mcp_servers.other]
+command = "preserve"
+`
+	if err := os.WriteFile(ag.file, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ag = ag.inspect()
+	if !ag.installed || !ag.needsRepair || ag.conflict {
+		t.Fatal(ag)
+	}
+	ag.repair = true
+	if err := ag.configure(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(ag.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := ag.command(data)
+	if err != nil || cmd == nil || cmd.Timeout == nil || *cmd.Timeout != 210 || !slices.Contains(cmd.EnvVars, "CUSTOM") || !bytes.Contains(data, []byte("user comment")) || !bytes.Contains(data, []byte("preserve")) {
+		t.Fatal(err, string(data))
+	}
+	if runtime.GOOS == "linux" {
+		for _, name := range desktopEnv {
+			if !slices.Contains(cmd.EnvVars, name) {
+				t.Fatal(name)
+			}
+		}
+	}
+	if edits := codexEdits(cmd); len(edits) != 0 {
+		t.Fatal(edits)
+	}
+}
+
+func TestCodexPreservesCustomTimeout(t *testing.T) {
+	cmd, err := (agentSetup{name: "Codex"}).command([]byte(`[mcp_servers.netdiskgo]
+command = "netdiskgo"
+args = ["mcp"]
+tool_timeout_sec = 300
+`))
+	if err != nil || cmd == nil || cmd.Timeout == nil || *cmd.Timeout != 300 {
+		t.Fatal(cmd, err)
+	}
+	for _, edit := range codexEdits(cmd) {
+		if edit.Key != "mcp_servers.netdiskgo.env_vars" {
+			t.Fatalf("unexpected edit: %+v", edit)
+		}
 	}
 }

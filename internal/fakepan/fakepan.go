@@ -74,13 +74,14 @@ type Server struct {
 	// port.
 	mirror *httptest.Server
 
-	mu       sync.Mutex
-	nodes    map[string]*Node
-	trash    map[int64]*recycled
-	shares   []*share
-	demo     map[string]*Node // what the demo share, 1demo, shares
-	offlines []*offline
-	nextID   int64
+	mu                   sync.Mutex
+	nodes                map[string]*Node
+	trash                map[int64]*recycled
+	shares               []*share
+	demo                 map[string]*Node // what the demo share, 1demo, shares
+	offlines             []*offline
+	nextID               int64
+	smsRequired, smsSent bool
 	// uploads are the parts sent of uploads not joined yet, by id.
 	uploads map[string]map[int][]byte
 }

@@ -367,6 +367,7 @@ func (a *App) leaveAccount(forget bool) {
 		a.settings.LastDir = nil
 		a.settings.save()
 	}
+	a.finishSMS(baidu.ErrVerificationCanceled)
 	a.closePreview()
 	a.dlg, a.link, a.shareForm = dialog{}, linkState{}, shareForm{}
 	a.slow, a.tileNames = slowClick{}, nil
@@ -388,6 +389,9 @@ func (a *App) leaveAccount(forget bool) {
 
 // onSignedIn starts what the signed-in app shows.
 func (a *App) onSignedIn() {
+	if b := a.sess.baidu; b != nil {
+		b.OnVerification(func(ctx context.Context, v *baidu.Verification) error { return a.requestSMS(b, ctx, v) })
+	}
 	a.restoreLastDir()
 	a.clipCheck = true
 	a.startThumbs()

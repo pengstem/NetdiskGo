@@ -76,7 +76,7 @@ func TestBridge(t *testing.T) {
 	go proxy.catalog().Run(ctx, a)
 	c := client(t, b)
 	tools, err := c.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 29 {
+	if err != nil || len(tools.Tools) != 30 {
 		t.Fatal(tools, err)
 	}
 	call(t, c, "get_account", object{})
@@ -315,5 +315,48 @@ func TestBoundaries(t *testing.T) {
 		if err != nil || !result.IsError {
 			t.Fatal(name, err)
 		}
+	}
+}
+
+func TestSMSVerification(t *testing.T) {
+	s, pan := setup(t)
+	a, b := sdk.NewInMemoryTransports()
+	go s.catalog().Run(t.Context(), a)
+	cli := client(t, b)
+	c := s.Drive.(*baidu.Client)
+	pan.RequireSMS()
+	started, finish := make(chan struct{}), make(chan struct{})
+	c.OnVerification(func(ctx context.Context, v *baidu.Verification) error {
+		if !v.MCP {
+			t.Error("missing MCP source")
+		}
+		close(started)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-finish:
+		}
+		if err := v.Send(ctx); err != nil {
+			return err
+		}
+		return v.Confirm(ctx, "123456")
+	})
+	done := make(chan bool, 1)
+	go func() {
+		res, err := cli.CallTool(t.Context(), &sdk.CallToolParams{Name: "purge_files", Arguments: object{"ids": []string{"123"}}})
+		done <- err == nil && !res.IsError
+	}()
+	select {
+	case <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatal("verification not requested")
+	}
+	status := call(t, cli, "get_verification_status", object{})
+	close(finish)
+	if len(status) != 1 || status["pending"] != true || !<-done {
+		t.Fatal(status)
+	}
+	if call(t, cli, "get_verification_status", object{})["pending"] != false {
+		t.Fatal("still verifying")
 	}
 }

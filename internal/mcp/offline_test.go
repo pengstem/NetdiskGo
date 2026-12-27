@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -55,7 +56,7 @@ func TestSelectableOfflineTools(t *testing.T) {
 	added := call(t, c, "add_offline", object{"url": src, "dir": "/文档", "names": []string{file["name"].(string)}})
 	res = call(t, c, "list_offline", object{})
 	task := res["items"].([]any)[0].(object)
-	if added["id"] != "42" || task["id"] != added["id"] || task["percent"] != 42.5 {
+	if added["id"] != "42" || task["id"] != added["id"] || task["percent"] != json.Number("42.5") {
 		t.Fatal(added, task)
 	}
 	call(t, c, "manage_offline", object{"id": task["id"], "action": "delete"})

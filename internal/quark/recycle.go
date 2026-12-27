@@ -118,9 +118,13 @@ func (c *Client) recycleAction(ctx context.Context, ids []int64, purge, all bool
 		wanted[id] = true
 	}
 	var records []string
+	var restoring []recycleItem
 	for _, item := range items {
 		if all || wanted[item.FsID] {
 			records = append(records, item.record)
+			if !purge {
+				restoring = append(restoring, item)
+			}
 			delete(wanted, item.FsID)
 		}
 	}
@@ -137,7 +141,32 @@ func (c *Client) recycleAction(ctx context.Context, ids []int64, purge, all bool
 		if _, err := c.mutate(ctx, op, endpoint, body); err != nil {
 			return err
 		}
+		if !purge {
+			c.expectRestored(restoring[:n])
+			restoring = restoring[n:]
+		}
 		records = records[n:]
 	}
 	return nil
+}
+
+// An immediate restore supersedes a pending deletion of the same file.
+// Do not guess a path if the original parent is unknown.
+func (c *Client) expectRestored(items []recycleItem) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	parents := make(map[string]string, len(items))
+	for _, item := range items {
+		parents[item.parent] = ""
+	}
+	for dir, id := range c.ids {
+		if _, ok := parents[id]; ok {
+			parents[id] = dir
+		}
+	}
+	for _, item := range items {
+		if dir := parents[item.parent]; dir != "" {
+			c.expectLocked(path.Join(dir, item.Name), "", false)
+		}
+	}
 }

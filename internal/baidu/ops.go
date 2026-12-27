@@ -32,13 +32,13 @@ func (c *Client) webQuery(ctx context.Context, extra url.Values) (url.Values, er
 }
 
 func (c *Client) webWrite(ctx context.Context, op, path string, extra, form url.Values, v response) error {
-	ctx, cancel := timeout(ctx)
+	tctx, cancel := timeout(ctx)
 	defer cancel()
-	q, err := c.webQuery(ctx, extra)
+	q, err := c.webQuery(tctx, extra)
 	if err != nil {
 		return err
 	}
-	return c.doJSONFrom(ctx, op, path, diskHome, q, form, v)
+	return c.checkedPost(ctx, op, path, diskHome, q, form, v)
 }
 
 // Mkdir makes a directory.
@@ -60,7 +60,7 @@ func (c *Client) fileOp(ctx context.Context, op, opera string, list any) error {
 		panError
 		TaskID int64 `json:"taskid"`
 	}
-	if err := c.postForm(ctx, op, "/api/filemanager", q, url.Values{"filelist": {string(data)}}, &res); err != nil {
+	if err := c.checkedPost(ctx, op, "/api/filemanager", diskHome, q, url.Values{"filelist": {string(data)}}, &res); err != nil {
 		return err
 	}
 	return c.waitTask(ctx, op, res.TaskID, false)

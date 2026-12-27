@@ -46,6 +46,7 @@ type App struct {
 	order       baidu.Order
 	gridView    bool
 	agents      agentState
+	sms         *smsPrompt
 	tray        trayState
 	askingQuit  bool              // the question whether to quit is showing
 	quitOK      atomic.Bool       // the user said to quit while transfers go on
@@ -183,6 +184,7 @@ func (a *App) copyPicture(png []byte, msg string) { a.copyPNG, a.copied = png, m
 
 // Shutdown saves what must outlast the app, as it quits.
 func (a *App) Shutdown() {
+	a.finishSMS(baidu.ErrVerificationCanceled)
 	a.stopAgents()
 	a.cancelTune()
 	a.stopRelay()
@@ -263,12 +265,17 @@ func (a *App) View() {
 					}
 				})
 				a.previewOverlay(t, p)
+				ui.DynamicOn(func() *smsPrompt { a.revision.Get(); return a.sms }, func(v *smsPrompt) {
+					if v != nil {
+						a.smsDialog(t, p, v)
+					}
+				})
 			}
 		})
 		a.toasts(t, p)
 	})
 	ui.Watch(a.revision.Get, func(_, _ uint64) {
-		if a.phase == phaseReady && a.clipCheck && !a.dlg.open && a.pv == nil && a.renaming == nil && a.creating == nil {
+		if a.phase == phaseReady && a.clipCheck && a.sms == nil && !a.dlg.open && a.pv == nil && a.renaming == nil && a.creating == nil {
 			a.clipCheck = false
 			a.checkClipboard()
 		}

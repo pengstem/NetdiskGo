@@ -146,11 +146,15 @@ func TestCopyAs(t *testing.T) {
 		c := Open(baidu.Credentials{})
 		c.ids["/a.txt"] = "source"
 		var copied, renamed bool
+		var afterCopy int
 		c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 			switch r.URL.Path {
 			case "/1/clouddrive/file/sort":
 				entries := `{"fid":"source","file_name":"a.txt","file_type":1}`
 				if copied {
+					afterCopy++
+				}
+				if afterCopy > 1 {
 					entries += `,{"fid":"new","file_name":"a(1).txt","file_type":1}`
 					if ambiguous {
 						entries += `,{"fid":"other","file_name":"a(2).txt","file_type":1}`
@@ -158,6 +162,9 @@ func TestCopyAs(t *testing.T) {
 				}
 				return reply(200, `{"data":{"list":[`+entries+`]}}`)
 			case "/1/clouddrive/file/copy":
+				if copied {
+					t.Fatal("repeated copy while waiting for the listing")
+				}
 				copied = true
 				return reply(200, `{"data":{"task_id":"copy","finish":true}}`)
 			case "/1/clouddrive/file/rename":
@@ -169,7 +176,7 @@ func TestCopyAs(t *testing.T) {
 			return nil, nil
 		})
 		err := c.Relocate(t.Context(), remote.Copy, []string{"/a.txt"}, []string{"a (1).txt"}, "/")
-		if ambiguous != (err != nil) || renamed == ambiguous || c.ids["/a.txt"] != "source" {
+		if afterCopy != 2 || ambiguous != (err != nil) || renamed == ambiguous || c.ids["/a.txt"] != "source" {
 			t.Fatal(err, c.ids)
 		}
 	}

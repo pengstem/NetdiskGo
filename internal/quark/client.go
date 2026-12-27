@@ -48,6 +48,8 @@ type Client struct {
 	cookieHeader  string
 	changed       func()
 	ids           map[string]string
+	pending       map[string]map[string]expectedEntry
+	nextSweep     time.Time
 	reading       map[string]*dirRead // latest in-flight listing of each path
 	initialMember *Membership
 	sends         map[string]*selfSend
@@ -546,7 +548,9 @@ func (c *Client) readDir(ctx context.Context, dir, target string) ([]baidu.File,
 		c.reading[dir] = read
 		c.mu.Unlock()
 
-		files, err := c.loadDir(ctx, dir, read, target == "")
+		files, err := retryListing(ctx, func() ([]baidu.File, error) {
+			return c.loadDir(ctx, dir, read, target == "")
+		})
 		c.mu.Lock()
 		if c.reading[dir] == read {
 			delete(c.reading, dir)
@@ -601,6 +605,9 @@ func (c *Client) loadDir(ctx context.Context, dir string, read *dirRead, include
 	}
 	if c.ids[dir] != parent {
 		return nil, errors.New("文件夹路径已变化，请刷新后重试")
+	}
+	if c.staleLocked(dir, ids, c.reading[dir] == read) {
+		return nil, ErrSyncing
 	}
 	// A refresh may have started while these pages were in transit.
 	if c.reading[dir] != read {

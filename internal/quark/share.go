@@ -257,6 +257,9 @@ func (s *sharedLink) SaveFiles(ctx context.Context, ids []int64, dir string) err
 	_, err = c.waitTask(ctx, r.Data.Task, time.Minute)
 	switch err {
 	case nil:
+		for _, item := range items {
+			c.expectFile(path.Join(dir, path.Base(item.path)))
+		}
 		return nil
 	case errTaskFailed:
 		return errors.New("夸克转存失败，请检查剩余空间或减少所选文件")

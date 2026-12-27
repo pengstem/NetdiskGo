@@ -22,6 +22,7 @@ import (
 type agentSetup struct {
 	name, file, key, commandPath string
 	installed, stale, conflict   bool
+	needsRepair, repair          bool
 }
 
 func agentTargets() []agentSetup {
@@ -44,9 +45,13 @@ func agentTargets() []agentSetup {
 type agentCommand struct {
 	Command string   `json:"command" toml:"command"`
 	Args    []string `json:"args" toml:"args"`
+	EnvVars []string `json:"-" toml:"env_vars"`
+	Timeout *float64 `json:"-" toml:"tool_timeout_sec"`
 }
 
-func localCommand() agentCommand { return agentCommand{mcp.Executable(), []string{"mcp"}} }
+func localCommand() agentCommand {
+	return agentCommand{Command: mcp.Executable(), Args: []string{"mcp"}}
+}
 
 func agentJSON(server any) string {
 	b, _ := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{"netdiskgo": server}}, "", "  ")
@@ -105,6 +110,9 @@ func (ag agentSetup) inspect() agentSetup {
 		ag.commandPath = cmd.Command
 		ag.conflict = !slices.Equal(cmd.Args, []string{"mcp"}) || cmd.Command == ""
 		ag.stale = cmd.Command != mcp.Executable()
+		if ag.name == "Codex" && !ag.conflict && !ag.stale {
+			ag.needsRepair = len(codexEdits(cmd)) != 0
+		}
 	}
 	return ag
 }
@@ -171,7 +179,10 @@ func (ag agentSetup) configure() error {
 		return errors.New("配置已变化，请刷新后重试")
 	}
 	if ag.name == "Codex" {
-		return configureCodex(ag.installed)
+		if ag.repair && (cmd == nil || cmd.Command != mcp.Executable()) {
+			return errors.New("仅能修复当前应用的 Codex 配置")
+		}
+		return configureCodex(ag.installed && !ag.repair, cmd)
 	}
 	data := original
 	if missing || len(bytes.TrimSpace(original)) == 0 {
@@ -224,7 +235,7 @@ func (ag agentSetup) configure() error {
 	return os.Rename(tmp.Name(), ag.file)
 }
 
-func configureCodex(remove bool) error {
+func configureCodex(remove bool, existing *agentCommand) error {
 	// Let Codex edit its own TOML, including profiles and comments.
 	exe, err := exec.LookPath("codex")
 	if err != nil {
@@ -239,16 +250,15 @@ func configureCodex(remove bool) error {
 	if err != nil {
 		return errors.New("未找到 Codex CLI，请安装后重试")
 	}
-	args := []string{"mcp", "add", "netdiskgo", "--", mcp.Executable(), "mcp"}
-	if remove {
-		args = []string{"mcp", "remove", "netdiskgo"}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, args...)
+	if !remove {
+		return writeCodex(ctx, exe, codexEdits(existing))
+	}
+	cmd := exec.CommandContext(ctx, exe, "mcp", "remove", "netdiskgo")
 	cmd.Dir, _ = os.UserHomeDir()
 	if err := cmd.Run(); err != nil {
-		return errors.New("Codex CLI 未能更新配置")
+		return errors.New("Codex CLI 未能移除配置")
 	}
 	return nil
 }

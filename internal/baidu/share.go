@@ -319,7 +319,7 @@ func (s *sharedLink) SaveFiles(ctx context.Context, fsids []int64, dir string) e
 		TaskID int64 `json:"task_id"`
 	}
 	form := url.Values{"fsidlist": {fidList(fsids)}, "path": {dir}}
-	if err := c.doJSONFrom(tctx, "转存", "/share/transfer", s.Link, q, form, &res); err != nil {
+	if err := c.checkedPost(ctx, "转存", "/share/transfer", s.Link, q, form, &res); err != nil {
 		return transferError(err)
 	}
 	return c.waitTask(ctx, "转存", res.TaskID, true)
@@ -412,11 +412,9 @@ func (o *Offline) StatusText() string {
 }
 
 func (c *Client) cloudDl(ctx context.Context, op, method string, q url.Values, v response) error {
-	ctx, cancel := timeout(ctx)
-	defer cancel()
 	q.Set("method", method)
 	q.Set("app_id", "250528")
-	return c.postForm(ctx, op, "/rest/2.0/services/cloud_dl", q, url.Values{}, v)
+	return c.checkedPost(ctx, op, "/rest/2.0/services/cloud_dl", diskHome, q, url.Values{}, v)
 }
 
 // AddOffline asks the netdisk to download a URL (http, ftp or magnet)

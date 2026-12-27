@@ -134,10 +134,12 @@ func (c *Client) createDir(ctx context.Context, parent, p string) (string, error
 	if err != nil {
 		return "", err
 	}
+	c.mu.Lock()
+	c.expectLocked(p, r.FID, false)
 	if r.FID == "" {
+		c.mu.Unlock()
 		return c.resolve(ctx, p)
 	}
-	c.mu.Lock()
 	c.ids[p] = r.FID
 	c.mu.Unlock()
 	return r.FID, nil
@@ -181,25 +183,29 @@ func (c *Client) ensureDir(ctx context.Context, dir string) (string, error) {
 	return parent, nil
 }
 
-// forget drops descendants too: a moved folder invalidates its whole subtree.
-func (c *Client) forget(paths []string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.forgetLocked(paths)
-}
-
+// A moved folder invalidates its whole subtree, including outstanding writes.
 // Walk ancestors once per cached path, even if a whole folder was cleared.
 func (c *Client) forgetLocked(paths []string) {
 	stale := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		stale[p] = true
 	}
-	for p := range c.ids {
+	invalid := func(p string) bool {
 		for ancestor := p; len(ancestor) > 1; ancestor = path.Dir(ancestor) {
 			if stale[ancestor] {
-				delete(c.ids, p)
-				break
+				return true
 			}
+		}
+		return false
+	}
+	for p := range c.ids {
+		if invalid(p) {
+			delete(c.ids, p)
+		}
+	}
+	for dir := range c.pending {
+		if invalid(dir) {
+			delete(c.pending, dir)
 		}
 	}
 }
@@ -220,7 +226,10 @@ func (c *Client) Rename(ctx context.Context, p, name string) error {
 	}
 	c.mu.Lock()
 	c.forgetLocked([]string{p})
-	c.ids[path.Join(path.Dir(p), name)] = id
+	dest := path.Join(path.Dir(p), name)
+	c.expectLocked(p, id, true)
+	c.expectLocked(dest, id, false)
+	c.ids[dest] = id
 	c.mu.Unlock()
 	return nil
 }
@@ -255,7 +264,12 @@ func (c *Client) Delete(ctx context.Context, paths []string) error {
 	}
 	_, err = c.mutate(ctx, "删除", "/file/delete", map[string]any{"action_type": 2, "filelist": ids, "exclude_fids": []string{}})
 	if err == nil {
-		c.forget(paths)
+		c.mu.Lock()
+		c.forgetLocked(paths)
+		for i, p := range paths {
+			c.expectLocked(p, ids[i], true)
+		}
+		c.mu.Unlock()
 	}
 	return err
 }
@@ -320,18 +334,41 @@ func (c *Client) Relocate(ctx context.Context, action remote.Relocation, paths, 
 			if id == "" || key(id) != copied.FsID {
 				return errors.New("副本位置已变化，请刷新目标目录")
 			}
+		} else {
+			c.mu.Lock()
+			c.forgetLocked([]string{p})
+			c.expectLocked(p, id, true)
+			c.mu.Unlock()
 		}
-		c.forget([]string{p})
 		if err := c.renameID(ctx, id, names[i]); err != nil {
 			return fmt.Errorf("已%s，重命名失败：%w", action.Label(), err)
 		}
+		c.mu.Lock()
+		if action == remote.Copy {
+			c.forgetLocked([]string{p})
+			c.expectLocked(p, id, true)
+		}
+		c.expectLocked(path.Join(dir, names[i]), id, false)
+		c.mu.Unlock()
 	}
 	if len(batch) == 0 {
 		return nil
 	}
 	_, err = run(batch)
-	if err == nil && action == remote.Move {
-		c.forget(original)
+	if err == nil {
+		c.mu.Lock()
+		if action == remote.Move {
+			c.forgetLocked(original)
+		}
+		for i, src := range original {
+			id := ""
+			if action == remote.Move {
+				id = batch[i]
+				c.expectLocked(src, id, true)
+			}
+			c.expectLocked(path.Join(dir, path.Base(src)), id, false)
+		}
+		c.mu.Unlock()
 	}
 	return err
 }
@@ -343,41 +380,47 @@ func (c *Client) findCopy(ctx context.Context, before []baidu.File, dir, source,
 	for _, file := range before {
 		known[file.FsID] = true
 	}
-	after, err := c.List(ctx, dir, baidu.Order{})
+	// The original name can already exist, especially when copying in
+	// place. Wait for a new ID before trying to identify the copy.
+	byID := resultID != "" && resultID != sourceID
+	found, err := retryListing(ctx, func() (baidu.File, error) {
+		files, err := c.List(ctx, dir, baidu.Order{})
+		if err != nil {
+			return baidu.File{}, err
+		}
+		var candidate baidu.File
+		for _, f := range files {
+			if known[f.FsID] || byID && f.FsID != key(resultID) {
+				continue
+			}
+			if candidate.FsID != 0 {
+				return baidu.File{}, errors.New("目标目录中有多个新文件，请刷新后确认")
+			}
+			candidate = f
+		}
+		if candidate.FsID == 0 {
+			return baidu.File{}, ErrSyncing
+		}
+		return candidate, nil
+	})
 	if err != nil {
 		return baidu.File{}, fmt.Errorf("已复制，无法确认副本名称：%w", err)
 	}
-	var found baidu.File
-	for _, file := range after {
-		if known[file.FsID] {
-			continue
-		}
-		if resultID != "" && resultID != sourceID {
-			if file.FsID == key(resultID) {
-				return file, nil
-			}
-			continue
-		}
-		if found.FsID != 0 {
-			found = baidu.File{}
-			break
-		}
-		found = file
+	if byID {
+		return found, nil
 	}
-	if found.FsID != 0 {
-		name := path.Base(source)
-		// Quark may add its own numeric suffix to resolve a collision.
-		stem, ext := name, ""
-		if !found.IsDir {
-			ext = path.Ext(name)
-			stem = strings.TrimSuffix(name, ext)
-		}
-		suffix := strings.TrimSuffix(strings.TrimPrefix(found.Name, stem), ext)
-		number := strings.Trim(suffix, " _-()（）")
-		_, err := strconv.ParseUint(number, 10, 32)
-		if found.Name == want || found.Name == name || (stem != "" && strings.HasPrefix(found.Name, stem) && strings.HasSuffix(found.Name, ext) && suffix != number && err == nil) {
-			return found, nil
-		}
+	name := path.Base(source)
+	// Quark may add its own numeric suffix to resolve a collision.
+	stem, ext := name, ""
+	if !found.IsDir {
+		ext = path.Ext(name)
+		stem = strings.TrimSuffix(name, ext)
+	}
+	suffix := strings.TrimSuffix(strings.TrimPrefix(found.Name, stem), ext)
+	number := strings.Trim(suffix, " _-()（）")
+	_, err = strconv.ParseUint(number, 10, 32)
+	if found.Name == want || found.Name == name || (stem != "" && strings.HasPrefix(found.Name, stem) && strings.HasSuffix(found.Name, ext) && suffix != number && err == nil) {
+		return found, nil
 	}
 	return baidu.File{}, errors.New("已复制，未能确认副本名称，请刷新目标目录")
 }
