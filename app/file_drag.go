@@ -20,7 +20,7 @@ func (a *App) dragDownload(button ui.Element, chosen func() []baidu.File) {
 	}
 	var start ui.Point
 	var armed bool
-	button.Tooltip("点击下载，或拖到本地文件夹保存文件").OnPointer(func(e ui.PointerEvent) {
+	button.Tooltip("点击下载，或拖到本地文件夹保存文件").DragAxis().OnPointer(func(e ui.PointerEvent) {
 		switch e.Kind {
 		case ui.PointerPress:
 			start, armed = e.Window, e.Button == 0

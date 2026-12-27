@@ -329,7 +329,7 @@ func (a *App) loadProfile(c diskClient, u *baidu.User) {
 	if err != nil {
 		return
 	}
-	if bmp, err := ui.DecodeBitmap(data); err == nil {
+	if bmp, err := decodeSmallBitmap(data, avatarPixels); err == nil {
 		a.updateFor(c, func() { a.sess.avatar = bmp })
 	}
 }

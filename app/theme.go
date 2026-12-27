@@ -51,6 +51,9 @@ func init() {
 	t.AccentHover = s.Hex("#006ee6")
 	t.AccentPressed = s.Hex("#0062cc")
 	t.AccentText = s.Hex("#ffffff")
+	// Keep white menu labels legible on blue in both appearances.
+	t.MenuHighlight = t.AccentHover
+	t.MenuHighlightText = t.AccentText
 	t.Danger = s.Hex("#ff3b30")
 	t.Success = s.Hex("#34c759")
 	t.Warning = s.Hex("#ff9500")
@@ -88,6 +91,8 @@ func init() {
 	d.AccentHover = s.Hex("#2b95ff")
 	d.AccentPressed = s.Hex("#0077e6")
 	d.AccentText = s.Hex("#ffffff")
+	d.MenuHighlight = t.MenuHighlight
+	d.MenuHighlightText = d.AccentText
 	d.Danger = s.Hex("#ff453a")
 	d.Success = s.Hex("#30d158")
 	d.Warning = s.Hex("#ff9f0a")

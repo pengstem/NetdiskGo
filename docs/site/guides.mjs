@@ -2,6 +2,7 @@
 export const zh = {
   preview: ['图片与文档预览', '从行程手记打开网盘里的幻灯片', '把笔记和演示文稿放在同一个文件夹。双击行程手记，点里面的链接就能打开 PowerPoint，不用回到文件列表查找。',
     ['在 Markdown 里链接文件', '例如，在「行程手记.md」里写 <code>[看看沿途风景](沿途风景.pptx)</code>。相对路径从笔记所在的目录开始，支持中文。文件名有空格时可用 <code>%20</code> 代替空格。找不到目标时，原笔记会保留。'],
+    ['在手记里看路线图', '把 <code>![路线图](配图/路线.png)</code> 单独写成一段，就能看到网盘缩略图。图片可放在手记所在目录或子目录中。用 <code>[交通](攻略.md#交通)</code> 可直接跳到另一份文档的标题或 HTML 锚点。'],
     ['给同伴看照片', '切到网格视图，双击照片放大，按左右方向键在同一目录里翻看。按 Esc 回到相册。'],
     ['查看 Office 和 PDF', '双击 Word（DOC、DOCX）、Excel（XLS、XLSX）、PowerPoint（PPT、PPTX）或 PDF，滚动翻页，用工具栏放大细节。单个 Office 文件上限为 32 MiB，PDF 默认为 200 MiB。'],
     ['重读长文和代码', '按 Ctrl+F 或 ⌘F 查找文字。窗口足够宽时可以从 Markdown 目录跳到章节。阅读代码时，点行号左侧加书签，点顶部「行书签」跳回去。关闭预览就会清空书签。']],
@@ -57,6 +58,7 @@ export const zh = {
 export const en = {
   preview: ['Photo and document previews', 'Open slides from a Markdown itinerary', 'Keep notes and presentations together on your drive. Open a note and follow a link straight to a PowerPoint file.',
     ['Link to a file', 'Write <code>[View slides](trip.pptx)</code> in a Markdown file. Relative paths start in the folder containing the note. Chinese filenames work too. Use <code>%20</code> for spaces. If the target is missing, the note stays open.'],
+    ['Show a route map', 'Put <code>![Route](photos/route.png)</code> in its own paragraph to show a drive thumbnail. Keep images in the same folder as the note or a subfolder. Use <code>[Transport](guide.md#transport)</code> to jump to a heading or HTML anchor in another document.'],
     ['Browse an album', 'Switch to grid view and double-click a photo. Use the left and right arrow keys to browse the folder. Press Esc to return to the grid.'],
     ['Read Office documents and PDFs', 'Double-click a Word (DOC, DOCX), Excel (XLS, XLSX), PowerPoint (PPT, PPTX) or PDF file. Scroll through pages and zoom in from the toolbar. Office files are limited to 32 MiB each. PDFs default to 200 MiB.'],
     ['Find your place in text and code', 'Press Ctrl+F or ⌘F to search text. Wide windows show a Markdown outline. Click beside a line number to set a temporary code bookmark and open 行书签 to jump back. Bookmarks clear when you close the preview.']],

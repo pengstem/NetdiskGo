@@ -1,8 +1,11 @@
 package app
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,13 +20,15 @@ import (
 )
 
 const (
-	thumbCacheSize = 600
-	thumbWorkers   = 6
-	thumbQueueSize = 4096
+	thumbCacheSize   = 600
+	thumbCachePixels = 24 << 20 // about 96 MiB in RGBA, excluding visible overflow
+	thumbWorkers     = 6
+	thumbQueueSize   = 4096
 	// smallThumb is the largest a thumbnail shows that is fetched small
 	// (about 140×90); larger ones, as the grid's, are fetched at about
 	// 360×270, never the netdisk's 850×580, which took 2 MB of memory each.
-	smallThumb = 64
+	smallThumb   = 64
+	avatarPixels = 120 // up to 40 points at 3×
 	// thumbDiskLimit bounds the thumbnails kept on disk across launches.
 	thumbDiskLimit = 256 << 20
 )
@@ -64,6 +69,7 @@ type thumbEntry struct {
 type thumbs struct {
 	entries map[thumbKey]*thumbEntry
 	tick    uint64
+	pixels  int
 
 	dir     string       // where thumbnails are kept on disk, "" for nowhere
 	written atomic.Int32 // thumbnails written to disk since it was trimmed
@@ -128,6 +134,11 @@ func (a *App) startThumbs() {
 						defer e.ready.Set(true)
 						if bmp != nil {
 							e.state, e.bmp = thumbReady, bmp
+							w, h := bmp.Size()
+							th.pixels += w * h
+							if th.pixels > thumbCachePixels {
+								th.evict()
+							}
 						} else {
 							e.state = thumbFailed
 						}
@@ -179,7 +190,7 @@ func (th *thumbs) fetch(ctx context.Context, job thumbJob) *ui.Bitmap {
 	file := th.file(job.key)
 	if file != "" {
 		if data, err := os.ReadFile(file); err == nil {
-			if bmp, err := ui.DecodeBitmap(data); err == nil {
+			if bmp, err := job.key.decode(data); err == nil {
 				now := time.Now()
 				os.Chtimes(file, now, now) // recently used, kept longest
 				return bmp
@@ -195,7 +206,7 @@ func (th *thumbs) fetch(ctx context.Context, job thumbJob) *ui.Bitmap {
 	if err != nil {
 		return nil
 	}
-	bmp, err := ui.DecodeBitmap(data)
+	bmp, err := job.key.decode(data)
 	if err != nil {
 		return nil
 	}
@@ -209,6 +220,32 @@ func (th *thumbs) fetch(ctx context.Context, job thumbJob) *ui.Bitmap {
 		}
 	}
 	return bmp
+}
+
+// Some providers return the same large poster for both sizes. Keep the
+// normal decode for small responses so ReleasePixels can recover them from
+// compressed bytes after upload. Only oversized ones keep scaled pixels.
+func (k thumbKey) decode(data []byte) (*ui.Bitmap, error) {
+	side := 480 // the hover card shows up to 240 points
+	if k.small {
+		side = 144
+	}
+	return decodeSmallBitmap(data, side)
+}
+
+func decodeSmallBitmap(data []byte, side int) (*ui.Bitmap, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	// The decoder can still allocate the original before scaling it.
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > (8<<20)/cfg.Height {
+		return nil, image.ErrFormat
+	}
+	if max(cfg.Width, cfg.Height) > side {
+		return ui.DecodeBitmapScaled(data, side)
+	}
+	return ui.DecodeBitmap(data)
 }
 
 // file is where a thumbnail is kept on disk, "" when nowhere.
@@ -328,16 +365,26 @@ func (a *App) thumb(f *baidu.File, size float32) *ui.Bitmap {
 	return stand()
 }
 
-// evict forgets the thumbnails shown longest ago.
+// Evict in batches, keeping mounted rows and pending requests. A cache
+// of scaled posters can hit the pixel budget well before the entry limit.
 func (th *thumbs) evict() {
 	var oldest []thumbKey
-	limit := th.tick - thumbCacheSize/2
 	for k, e := range th.entries {
-		if e.used < limit && e.state != thumbQueued && e.wanted.Load() == 0 {
+		if e.state != thumbQueued && e.wanted.Load() == 0 {
 			oldest = append(oldest, k)
 		}
 	}
+	slices.SortFunc(oldest, func(a, b thumbKey) int {
+		return cmp.Compare(th.entries[a].used, th.entries[b].used)
+	})
 	for _, k := range oldest {
+		if len(th.entries) <= thumbCacheSize*3/4 && th.pixels <= thumbCachePixels*3/4 {
+			break
+		}
+		if bmp := th.entries[k].bmp; bmp != nil {
+			w, h := bmp.Size()
+			th.pixels -= w * h
+		}
 		delete(th.entries, k)
 	}
 }

@@ -140,6 +140,8 @@ Double-click an image, document or source file to preview it. You can also liste
 
 TXT files open in reading view. Select **源文本** to see line numbers. Plain-text logs and configuration files open in source view. Select **阅读视图** to switch to reading view.
 
+Markdown links can jump to a heading or HTML anchor in another document. Put `![Route](photos/route.png)` in its own paragraph to show a drive thumbnail. The preview loads up to 32 image references across 8 folders within the document’s directory tree. External images, inline images and files without thumbnails show alt text.
+
 In a code preview, click to the left of a line number to add or remove a bookmark. Use **行书签** in the toolbar to jump to a marked line. Bookmarks clear when you close the preview.
 
 To skim a video, hover over its filename, click **预览视频画面** and move the pointer left or right. Format support depends on system codecs.

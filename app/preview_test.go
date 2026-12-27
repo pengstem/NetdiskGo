@@ -579,3 +579,85 @@ func TestMarkdownLinks(t *testing.T) {
 		t.Fatalf("anchor did not scroll to heading: %+v", r)
 	}
 }
+
+func TestMarkdownLinkedAnchor(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	srv.Add(fakepan.Node{Path: "/文档/入口.md", Data: []byte("[查看配置](指南.md#%E9%85%8D%E7%BD%AE)")})
+	src := "<a name=\"start\"></a>\n\n开头说明\n\n" + strings.Repeat("过渡段落\n\n", 45) +
+		"<a id=\"配置\"></a>\n\n配置详情\n\n[返回开头](./指南.md#start)\n\n" + strings.Repeat("其他内容\n\n", 25)
+	srv.Add(fakepan.Node{Path: "/文档/指南.md", Data: []byte(src)})
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "入口.md")
+	a.open(fileNamed(t, a, "/文档", "入口.md"))
+	waitFor(t, tt, "查看配置")
+	tt.Advance(time.Second)
+	clickMarkdownLink(t, tt, "查看配置")
+	waitFor(t, tt, "配置详情")
+	tt.Advance(time.Second)
+	check := func(text string) {
+		t.Helper()
+		if r, ok := tt.Find(text); !ok || r.Y < 0 || r.Y+r.H > 760 {
+			t.Fatalf("%q not in view at %+v", text, r)
+		}
+	}
+	check("配置详情")
+	guide := a.pv
+	clickMarkdownLink(t, tt, "返回开头")
+	check("开头说明")
+	if a.pv != guide {
+		t.Fatal("reopened the same document")
+	}
+}
+
+func TestMarkdownPictures(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	src := `![行程图](配图/路线%20图.png)
+
+![外部](https://example.com/test.png)
+
+![本机](file:///tmp/photo.jpg)
+
+![上级](../照片/IMG_2310.jpg)
+
+![未找到](配图/无.png)`
+	srv.Add(fakepan.Node{Path: "/文档/画册.md", Data: []byte(src)})
+	srv.Add(fakepan.Node{Path: "/文档/配图/路线 图.png", Category: baidu.CategoryImage, Data: fakepan.SamplePNG(3, 960, 480)})
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "画册.md")
+	a.open(fileNamed(t, a, "/文档", "画册.md"))
+	waitUntil(t, tt, "thumbnail replacing alt text", func() bool {
+		r, ok := tt.Find("行程图")
+		return ok && r.H >= 230
+	})
+	tt.Advance(time.Second)
+	for _, label := range []string{"外部", "本机", "上级", "未找到"} {
+		if !tt.HasText(label) {
+			t.Errorf("lost fallback %q", label)
+		}
+	}
+	if len(tt.OpenedURLs()) != 0 || a.listings["/照片"] != nil {
+		t.Fatal("followed an external or out-of-folder reference")
+	}
+	save(t, tt, "markdown-pictures")
+}
+
+func TestMarkdownCloseWhileLoadingPictures(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	srv.Add(fakepan.Node{Path: "/文档/地图.md", Data: []byte("![路线](配图/地图.png)")})
+	srv.Add(fakepan.Node{Path: "/文档/配图/地图.png", Category: baidu.CategoryImage, Data: fakepan.SamplePNG(2, 360, 240)})
+	a.router.Push(filesRoute("/文档"))
+	waitFor(t, tt, "地图.md")
+	a.open(fileNamed(t, a, "/文档", "地图.md"))
+	waitUntil(t, tt, "picture folder requested", func() bool { return a.listings["/文档/配图"] != nil })
+	a.closePreview()
+	a.open(fileNamed(t, a, "/文档", "读我.txt"))
+	waitPreview(t, a, tt, func() bool { return a.pv.buf != nil && a.listings["/文档/配图"].loaded })
+	tt.Advance(time.Second)
+	f := fileNamed(t, a, "/文档/配图", "地图.png")
+	if e := a.thumbs.entries[thumbKeyOf(&f, false)]; e != nil && e.wanted.Load() != 0 {
+		t.Fatal("closed Markdown view kept its thumbnail mounted")
+	}
+	if a.pv.kind != kindText || tt.HasText("路线") {
+		t.Fatal("late image changed the next preview")
+	}
+}

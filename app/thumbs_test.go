@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
+	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
 
 // TestThumbSizes fetches list icons small and grid tiles larger, showing
@@ -81,5 +82,51 @@ func TestThumbsNewestFirst(t *testing.T) {
 		if job, _ := th.next(); job.key.fsid != want {
 			t.Fatalf("took %d, want %d", job.key.fsid, want)
 		}
+	}
+}
+
+func TestThumbDecodeSizes(t *testing.T) {
+	data := fakepan.SamplePNG(1, 600, 900)
+	for _, tc := range []struct {
+		small bool
+		w, h  int
+	}{{true, 96, 144}, {false, 320, 480}} {
+		bmp, err := (thumbKey{small: tc.small}).decode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w, h := bmp.Size(); w != tc.w || h != tc.h {
+			t.Errorf("thumbnail %d×%d, want %d×%d", w, h, tc.w, tc.h)
+		}
+	}
+	bmp, err := decodeSmallBitmap(fakepan.SamplePNG(2, 75, 50), avatarPixels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := bmp.Size(); w != 75 || h != 50 {
+		t.Errorf("enlarged a small avatar to %d×%d", w, h)
+	}
+}
+
+func TestThumbPixelBudget(t *testing.T) {
+	// Share the test bitmap so accounting for a full cache is cheap.
+	bmp, err := (thumbKey{}).decode(fakepan.SamplePNG(1, 480, 480))
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := &thumbs{entries: make(map[thumbKey]*thumbEntry)}
+	for id := int64(1); th.pixels <= thumbCachePixels; id++ {
+		th.entries[thumbKey{fsid: id}] = &thumbEntry{bmp: bmp, state: thumbReady, wanted: new(atomic.Uint64), used: uint64(id)}
+		th.pixels += 480 * 480
+	}
+	latest := thumbKey{fsid: int64(len(th.entries))}
+	visible := thumbKey{fsid: 1}
+	th.entries[visible].wanted.Store(1)
+	th.evict()
+	if th.entries[visible] == nil || th.entries[latest] == nil || th.entries[thumbKey{fsid: 2}] != nil {
+		t.Fatal("eviction did not keep the visible and most recent posters")
+	}
+	if th.pixels > thumbCachePixels || th.pixels != len(th.entries)*480*480 {
+		t.Fatalf("%d pixels left for %d posters", th.pixels, len(th.entries))
 	}
 }

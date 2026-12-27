@@ -65,6 +65,7 @@ type previewState struct {
 	buf         *editor.Buffer
 	ed          editor.State
 	markdown    string
+	anchor      string // initial destination of a relative Markdown link
 	linkCancel  context.CancelFunc
 	hasOutline  *ui.Signal[bool]
 	hideOutline bool
@@ -105,6 +106,10 @@ func (pv *previewState) close() {
 // openPreview shows a file's content: in the overlay for what the app
 // shows itself, in the external player for video and audio it does not play.
 func (a *App) openPreview(f baidu.File) {
+	a.openPreviewAt(f, "")
+}
+
+func (a *App) openPreviewAt(f baidu.File, anchor string) {
 	k := kindOf(&f)
 	switch {
 	case k == kindVideo:
@@ -117,7 +122,7 @@ func (a *App) openPreview(f baidu.File) {
 	if a.pv != nil {
 		a.pv.close()
 	}
-	pv := &previewState{file: f, kind: k, zoom: 1, pdfScroll: ui.NewScrollState(), changed: ui.NewSignal(0), finding: ui.NewSignal(false), drag: ui.NewSignal(ui.Point{})}
+	pv := &previewState{file: f, kind: k, anchor: anchor, zoom: 1, pdfScroll: ui.NewScrollState(), changed: ui.NewSignal(0), finding: ui.NewSignal(false), drag: ui.NewSignal(ui.Point{})}
 	if k == kindImage {
 		if l := a.listings[path.Dir(f.Path)]; l != nil {
 			for _, g := range l.files {
@@ -922,9 +927,16 @@ func (a *App) mdView(pv *previewState, sc ui.Element) *markdown.ViewElement {
 			}
 		}
 	}
-	if strings.Contains(pv.markdown, "|") {
+	var images func([]parser.Inline)
+	if strings.Contains(pv.markdown, "![") && a.sess != nil {
+		images = a.markdownImages(pv, opts)
+	}
+	if images != nil || strings.Contains(pv.markdown, "|") {
 		opts.Block = func(d *parser.Document, i int) bool {
 			b := d.Block(i)
+			if images != nil && b.Kind == parser.Paragraph {
+				images(d.Inlines(i))
+			}
 			if b.Kind != parser.Table || b.Parent != 0 || len(b.Align) < 4 {
 				return false
 			}
@@ -937,21 +949,47 @@ func (a *App) mdView(pv *previewState, sc ui.Element) *markdown.ViewElement {
 			return true
 		}
 	}
+	var view *markdown.ViewElement
+	if pv.anchor != "" {
+		opts.Anchor = func() string { return pv.anchor }
+	}
 	opts.OnLink = func(dest string) bool {
-		u, err := url.Parse(dest)
-		if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" || path.IsAbs(u.Path) || strings.Contains(u.Path, `\`) {
-			return false // Keep Markdown's anchor handling and external URL filter.
+		u := markdownReference(dest)
+		if u == nil {
+			return false // Keep Markdown's external URL filter.
 		}
-		a.openMarkdownLink(pv, path.Join(path.Dir(pv.file.Path), u.Path))
+		target := path.Join(path.Dir(pv.file.Path), u.Path)
+		if u.Fragment != "" && (u.Path == "" || target == pv.file.Path) {
+			if pv.linkCancel != nil {
+				pv.linkCancel()
+				pv.linkCancel = nil
+			}
+			view.ScrollToAnchor(u.Fragment)
+			return true
+		}
+		if u.Path == "" {
+			return false
+		}
+		a.openMarkdownLink(pv, target, u.Fragment)
 		return true
 	}
 	opts.Theme.LinkUnderline = true
 	opts.Theme.InlineCodePadding = 0.18
-	return markdown.View(pv.markdown, opts)
+	view = markdown.View(pv.markdown, opts)
+	return view
+}
+
+// markdownReference permits only netdisk-relative paths and local anchors.
+func markdownReference(dest string) *url.URL {
+	u, err := url.Parse(dest)
+	if err != nil || u.IsAbs() || u.Host != "" || u.User != nil || path.IsAbs(u.Path) || strings.ContainsAny(u.Path, "\\\x00") {
+		return nil
+	}
+	return u
 }
 
 // Keep the document open until the current account confirms the file exists.
-func (a *App) openMarkdownLink(pv *previewState, target string) {
+func (a *App) openMarkdownLink(pv *previewState, target, anchor string) {
 	s := a.sess
 	if s == nil || a.pv != pv {
 		return
@@ -976,7 +1014,7 @@ func (a *App) openMarkdownLink(pv *previewState, target string) {
 			case i < 0:
 				a.toast("找不到网盘文件："+target, "error")
 			default:
-				a.openPreview(files[i])
+				a.openPreviewAt(files[i], anchor)
 			}
 		})
 	}()

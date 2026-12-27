@@ -137,7 +137,7 @@ func (a *App) openShare(link, pwd string) {
 		if err != nil {
 			return
 		}
-		bmp, err := ui.DecodeBitmap(data)
+		bmp, err := decodeSmallBitmap(data, avatarPixels)
 		a.updateFor(c, func() {
 			if l.shared == s && err == nil {
 				l.avatar = bmp
