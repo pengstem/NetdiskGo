@@ -1,5 +1,20 @@
 // URL, short label, title, summary, then section pairs. Order is shared by both languages.
 export const zh = {
+  preview: ['图片与文档预览', '从行程手记打开网盘里的幻灯片', '把笔记和演示文稿放在同一个文件夹。双击行程手记，点里面的链接就能打开 PowerPoint，不用回到文件列表查找。',
+    ['在 Markdown 里链接文件', '例如，在「行程手记.md」里写 <code>[看看沿途风景](沿途风景.pptx)</code>。相对路径从笔记所在的目录开始，支持中文。文件名有空格时可用 <code>%20</code> 代替空格。找不到目标时，原笔记会保留。'],
+    ['给同伴看照片', '切到网格视图，双击照片放大，按左右方向键在同一目录里翻看。按 Esc 回到相册。'],
+    ['查看 Office 和 PDF', '双击 Word（DOC、DOCX）、Excel（XLS、XLSX）、PowerPoint（PPT、PPTX）或 PDF，滚动翻页，用工具栏放大细节。单个 Office 文件上限为 32 MiB，PDF 默认为 200 MiB。'],
+    ['重读长文和代码', '按 Ctrl+F 或 ⌘F 查找文字。窗口足够宽时可以从 Markdown 目录跳到章节。阅读代码时，点行号左侧加书签，点顶部「行书签」跳回去。关闭预览就会清空书签。']],
+  offline: ['离线下载', '把链接里的文件直接下载到网盘', '百度和夸克都支持磁力链接和 HTTP、HTTPS、FTP 直链。任务由网盘执行，保存位置是网盘里的文件夹。夸克还能先选文件。',
+    ['从摄影课里挑一节', '在夸克账号下打开「离线下载 → 新建任务」，粘贴链接，选择保存目录，再点「解析链接」。如果一次列出了整套课程，点「取消全选」，再勾选想看的视频和讲义。同名文件会一起下载。'],
+    ['在百度网盘新建任务', '粘贴链接并选好目录后点「开始下载」。如果拿到的是网盘分享链接和提取码，请改用「分享 → 转存链接」。'],
+    ['进度和取消', '在「离线下载」查看进度。任务完成后点文件夹图标，打开保存位置。取消夸克任务会同时移除记录。下载能否完成取决于资源状态和账号额度。']],
+  mcp: ['AI 智能体与 MCP', '让 Codex 或 Claude Code 帮你整理网盘', '例如，问智能体「在旅行文件夹里找到两个人的开销.xlsx，按交通、住宿和餐饮汇总，列出没有分类的支出。」它可以通过 NetdiskGo 的本机 MCP 服务访问当前百度或夸克账号。',
+    ['开启前确认权限', 'MCP 默认关闭。开启后，同一系统用户下的程序可以读写整个当前网盘、分享和永久删除文件，还能上传本机文件。NetdiskGo 不会逐项确认，AI 客户端可能把内容发给远端模型。只在信任这些程序时开启。'],
+    ['连接客户端', '登录网盘，打开「设置 → AI 智能体」，开启「MCP 服务」并确认警告。点开关旁的齿轮，在 Codex、Claude Code、Cursor、VS Code 或 Claude Desktop 旁点「添加」，再重启客户端。使用 Codex 需先安装 Codex CLI。'],
+    ['百度要求短信验证时', '先在 NetdiskGo 窗口核对请求来源和操作。确认后发送短信，在窗口输入六位验证码，点击「验证并继续」。请勿将验证码发给智能体。'],
+    ['检查操作和断开连接', '点「操作历史」旁的「查看」可核对最近五次调用。关闭 MCP 服务会断开连接，已提交的任务需单独取消。切换账号会清空历史并断开旧连接。收起到托盘时服务仍在运行。'],
+    ['手动配置', '「其他客户端」提供 stdio 和本机 Streamable HTTP 配置。HTTP 配置包含临时访问令牌，请勿发给模型或提交到仓库。详见 <a href="https://github.com/pengstem/NetdiskGo/blob/main/docs/mcp.md">接入与工具说明</a>。']],
   linux: ['Linux', '在 Linux 上使用百度网盘和夸克网盘', 'NetdiskGo 提供原生桌面窗口，需要 GTK 4，支持 x86_64 和 ARM64。两个网盘都可以扫码登录、搜索、分享和传输文件。',
     ['选对架构', '在终端运行 <code>uname -m</code>。看到 x86_64 选 amd64，看到 aarch64 选 arm64。'],
     ['Debian 和 Ubuntu', '下载对应的 .deb，在下载目录运行 <code>sudo apt install ./文件名.deb</code>，把文件名替换为实际包名。'],
@@ -27,6 +42,7 @@ export const zh = {
     ['切换与续传', '头像菜单会列出最近使用的账号。「切换账号」可查看全部。切换时原账号的上传下载会停止，切回后可以继续。'],
     ['退出与移除', '在头像菜单中点「退出登录」退出当前账号。在「切换账号」里点「移除」可以删去指定的本地登录记录。']],
   privacy: ['隐私说明', '登录凭据和文件会经过哪里？', 'NetdiskGo 是独立的第三方开源客户端。网盘操作需要连接对应的服务，官网不要求登录，也不收集你的网盘凭据。',
+    ['AI 客户端能看到什么？', 'MCP 默认关闭。开启后访问范围包括当前账号的全部文件，客户端可能把内容发送给远端模型。关闭 MCP 服务可断开连接，只移除某个客户端配置不会关闭服务。'],
     ['本机登录记录', '登录凭据加密保存在应用数据目录。macOS 将密钥放在同一目录，其他平台优先使用系统凭据存储，不可用时也会使用本地密钥文件。请勿分享应用数据目录、Cookie 或登录二维码。'],
     ['剪贴板与分享链接', '切回应用时会识别剪贴板中对应网盘的链接和提取码。确认目标目录并点击保存才会转存。反馈问题前请遮住链接、账号和私人文件名。'],
     ['夸克自动快传', '普通用户可在「设置 → 传输」选择是否启用。快传会把文件发到夸克「发给自己」，同一账号的其他设备也能看到记录。批量下载、下载文件夹和仅悬停不会自动发送。']],
@@ -34,10 +50,26 @@ export const zh = {
     ['两个网盘支持的功能一样吗？', '百度与夸克都支持搜索、上传下载、分享转存、回收站和预览。两者都支持离线下载，登录后自动测速仅适用于百度。夸克支持秒传，同一次登录可复用已上传的分片。'],
     ['可以突破网盘限速吗？', '多线程下载和自动测速可帮助选择合适的传输参数。实际速度取决于账号权益、网盘服务和网络环境，无法保证突破限速。'],
     ['如何转存别人发来的链接？', '切换到对应网盘，打开「分享 → 转存链接」，或在文件页粘贴分享文本。选择要保存的项目和目录，再点「保存所选」或「全部保存」。'],
+    ['移动或复制时怎样快速返回上级？', '点目标选择窗口顶部路径里的任意文件夹，或点「我的文件」回到根目录。路径太长时，点「…」找折叠的目录。'],
     ['怎样预览文档？', '双击 PDF、Word、Excel 或 PowerPoint 文件可翻页和缩放。支持 200 MiB 以内的 PDF 和 32 MiB 以内的 DOC、DOCX、XLS、XLSX、PPT、PPTX。文本支持 Ctrl+F 或 ⌘F 查找。窗口足够宽时，点 Markdown 目录跳转章节，或拖动代码缩略图滚动。']]
 }
 
 export const en = {
+  preview: ['Photo and document previews', 'Open slides from a Markdown itinerary', 'Keep notes and presentations together on your drive. Open a note and follow a link straight to a PowerPoint file.',
+    ['Link to a file', 'Write <code>[View slides](trip.pptx)</code> in a Markdown file. Relative paths start in the folder containing the note. Chinese filenames work too. Use <code>%20</code> for spaces. If the target is missing, the note stays open.'],
+    ['Browse an album', 'Switch to grid view and double-click a photo. Use the left and right arrow keys to browse the folder. Press Esc to return to the grid.'],
+    ['Read Office documents and PDFs', 'Double-click a Word (DOC, DOCX), Excel (XLS, XLSX), PowerPoint (PPT, PPTX) or PDF file. Scroll through pages and zoom in from the toolbar. Office files are limited to 32 MiB each. PDFs default to 200 MiB.'],
+    ['Find your place in text and code', 'Press Ctrl+F or ⌘F to search text. Wide windows show a Markdown outline. Click beside a line number to set a temporary code bookmark and open 行书签 to jump back. Bookmarks clear when you close the preview.']],
+  offline: ['Cloud downloads', 'Download files directly to your drive', 'Both Baidu and Quark accept magnet links and direct HTTP, HTTPS or FTP URLs. The provider downloads the files into a folder on your drive. Quark also lets you pick individual files.',
+    ['Pick one photography lesson', 'On Quark, open 离线下载 → 新建任务, paste a link, choose a drive folder and click 解析链接. Click 取消全选 to clear the selection, then pick a video and its handout. Files with identical names download together.'],
+    ['Start a task on Baidu', 'Paste the link, choose a folder and click 开始下载. For a drive share link with an access code, use 分享 → 转存链接 instead.'],
+    ['Track or cancel a download', 'Check progress under 离线下载 and use the folder icon to locate completed downloads. Cancelling a Quark task also removes its record. Completion depends on availability and account quotas.']],
+  mcp: ['AI agents and MCP', 'Connect Codex or Claude Code to your drive', 'Try asking an agent to find the travel budget spreadsheet, total transport, lodging and meals, and flag uncategorized expenses. The local MCP service connects it to the active Baidu or Quark account.',
+    ['Review access before enabling MCP', 'MCP is off by default. Once enabled, programs running as your OS user can read and write the entire active drive, share or permanently delete files and upload local files. NetdiskGo does not prompt for each action. AI clients may send content to remote models. Enable only for trusted software.'],
+    ['Connect a client', 'Sign in, open 设置 → AI 智能体, switch on MCP 服务 and confirm the warning. Click the gear, then 添加 next to Codex, Claude Code, Cursor, VS Code or Claude Desktop. Restart the client. Codex requires the Codex CLI.'],
+    ['When Baidu requests SMS verification', 'Check the source and action in NetdiskGo. Request the text message, enter the six digits in the app and click 验证并继续. Never share the code with an agent.'],
+    ['Check activity and disconnect', 'Click 查看 beside 操作历史 to see the last five calls. Turning MCP off disconnects clients. Cancel queued tasks separately. Switching accounts clears history and disconnects old sessions. Hiding the app in the tray leaves the service running.'],
+    ['Manual setup', '其他客户端 offers stdio and local Streamable HTTP configurations. The HTTP configuration includes a temporary access token. Keep it out of model prompts and repositories. See the <a href="https://github.com/pengstem/NetdiskGo/blob/main/docs/mcp.md">MCP reference (Chinese)</a>.']],
   linux: ['Linux', 'Baidu Netdisk and Quark Drive on Linux', 'Use one native desktop client for both services. NetdiskGo runs on x86_64 and ARM64 with GTK 4. The app interface is in Simplified Chinese.',
     ['Find your architecture', 'Run <code>uname -m</code>. Choose amd64 for x86_64 or arm64 for aarch64.'],
     ['Debian and Ubuntu', 'Download the .deb. In the download directory run <code>sudo apt install ./filename.deb</code> with the actual filename.'],
@@ -65,6 +97,7 @@ export const en = {
     ['Switch and resume', 'Choose a recent account in the profile menu or open 切换账号 for all saved accounts. Switching stops active uploads and downloads. Switch back to resume.'],
     ['Sign out', 'Click 退出登录 to sign out of the current account. Use 移除 under 切换账号 to remove a saved login.']],
   privacy: ['Privacy', 'Where do credentials and files go?', 'NetdiskGo is an independent open-source client. Drive operations connect to the respective service. This website does not request or collect your drive credentials.',
+    ['What can AI clients see?', 'MCP is off by default. Enabling it grants access to the entire active account. Clients may send content to remote models. Switch MCP off to disconnect clients. Removing one configuration leaves the service running.'],
     ['Saved sessions', 'The app encrypts sessions locally. macOS stores the key in the same directory. Other platforms prefer the system credential store and fall back to a local key file. Keep the data folder, cookies and sign-in QR codes private.'],
     ['Clipboard and links', 'When you return to the app, it detects matching links and codes on the clipboard. Saving requires confirmation. Hide links, accounts and filenames before sharing screenshots.'],
     ['Quark automatic transfers', 'Free accounts can opt in under 设置 → 传输. 自动快传 sends files to your own Quark chat, visible on other devices using the account. Hovering, batch downloads and folder downloads do not trigger a send.']],
@@ -72,6 +105,7 @@ export const en = {
     ['Do both services have the same features?', 'Both support search, uploads, downloads, sharing, previews and restoring deleted files. Both support cloud downloads. Only Baidu runs automatic speed tests at sign-in. Quark supports instant uploads and reusing uploaded parts within a session.'],
     ['Does it bypass speed limits?', 'Multiple connections and speed tests help tune transfers. Your plan, connection and service still determine actual speed.'],
     ['How do I save a shared file?', 'Switch to the matching account. Open 分享 → 转存链接 or paste the link in the file browser. Choose the files and destination, then click 保存所选 or 全部保存.'],
+    ['How do I go up several folders when moving or copying?', 'Click any folder in the destination path or click 我的文件 to return to the root. Open … to see hidden path segments.'],
     ['How do I read documents?', 'Double-click a PDF (up to 200 MiB) or a Word, Excel or PowerPoint file (DOC, DOCX, XLS, XLSX, PPT or PPTX up to 32 MiB) to scroll and zoom. Search text with Ctrl+F or ⌘F. In a wide window, use the Markdown outline or code minimap to navigate.']]
 }
 
@@ -87,6 +121,7 @@ en.macos.splice(5, 0, ['Install with Homebrew', 'Run <code>brew install --cask p
 zh.faq[3] = ['百度网盘和夸克网盘有哪些功能差异？', '两个网盘都支持多账号、文件搜索、分片上传、断点下载、预览、转存和回收站。以下为 NetdiskGo 客户端内的功能对比。', [
   ['功能','百度网盘','夸克网盘'],
   ['登录','扫码、Cookie 或导入已有登录','扫码或 Cookie'],
+  ['AI 智能体','通过 MCP 连接','通过 MCP 连接'],
   ['离线下载','支持','支持，解析后可勾选文件'],
   ['测速','自动或手动测速','在「设置 → 传输」手动测下载速度'],
   ['视频播放','原文件串流','默认优先 MP4 或 HLS，可选优先原文件'],
@@ -95,7 +130,8 @@ zh.faq[3] = ['百度网盘和夸克网盘有哪些功能差异？', '两个网�
 en.faq[3] = ['How do Baidu Netdisk and Quark Drive compare?', 'Both support multiple accounts, search, multipart uploads, resumable downloads, previews, saving shared files and restoring deleted items. Here is how they work in NetdiskGo.', [
   ['Feature','Baidu Netdisk','Quark Drive'],
   ['Sign-in','QR, cookies or session import','QR or cookies'],
-  ['Offline downloads','Supported','Supported with file selection'],
+  ['AI agents','Via MCP','Via MCP'],
+  ['Cloud downloads','Supported','Supported with file selection'],
   ['Speed tests','Automatic or manual','Manual download test under 设置 → 传输'],
   ['Video','Streams the original','MP4 or HLS by default, with an option to prefer the original'],
   ['Copy folders','To Quark Drive','To Baidu Netdisk']

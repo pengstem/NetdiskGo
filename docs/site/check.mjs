@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {readFileSync, existsSync} from 'node:fs'
+import {scenes} from './tour.mjs'
 import {base, manifest, readState} from './discovery.mjs'
 
 const dir = process.argv[2]
@@ -38,6 +39,12 @@ for (const path of paths) {
     assert.equal(ld.url,url)
     assert.match(ld.datePublished,/^\d{4}-\d{2}-\d{2}$/)
     assert.ok(page.includes(`<summary>v${ld.softwareVersion} <time datetime="${ld.datePublished}">`))
+    const demos = [...page.matchAll(/<video [^>]*src="([^"]+)"/g)].map(m=>m[1])
+    assert.deepEqual(demos,scenes.map(([name])=>local+'assets/'+name+'.mp4'))
+    for (const [name,guide] of scenes) {
+      assert.ok(page.includes('src="'+local+'assets/'+name+'.webp"'))
+      assert.ok(page.includes('href="'+local+path+guide+'/"'))
+    }
     // Each platform guide lists the packages available for this release.
     const packages = ['macos','windows','linux'].flatMap(os=>downloads(path+os+'/'))
     assert.deepEqual(downloads(path).sort(),packages.sort(),'Download mismatch on '+url)

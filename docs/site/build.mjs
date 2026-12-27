@@ -1,8 +1,9 @@
-import {readFileSync, writeFileSync, mkdirSync, copyFileSync} from 'node:fs'
+import {readFileSync, writeFileSync, mkdirSync, copyFileSync, cpSync} from 'node:fs'
 import {zh, en} from './guides.mjs'
 import * as topics from './topics.mjs'
 import {related, shots} from './related.mjs'
 import {releaseHistory} from './releases.mjs'
+import {tour, scenes} from './tour.mjs'
 import {buildImages} from './images.mjs'
 import {base, readState, pageState, publishFiles} from './discovery.mjs'
 
@@ -21,6 +22,7 @@ const today = new Date().toISOString().slice(0,10)
 mkdirSync(out + '/assets', {recursive:true})
 for (const file of ['main.css','main.js','social.jpg'])
   copyFileSync('docs/site/'+file, out+'/assets/'+file)
+cpSync('docs/site/media', out+'/assets', {recursive:true})
 buildImages(out+'/assets')
 
 function asset(pattern) {
@@ -49,7 +51,11 @@ const icons = {
   arrow:'M5 12h14m-6-6 6 6-6 6',
   transfer:'M3 7h17l-5-5M21 17H4l5 5',streaming:'M5 4Q5 2 7 3L20 11Q21 12 20 13L7 21Q5 22 5 20Z',
   accounts:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21c0-9 16-9 16 0',
-  privacy:'M12 2l8 3v7q0 6-8 10-8-4-8-10V5zM9 12l2 2 4-4',
+  preview:'M5 3h9l5 5v13H5zM14 3v5h5M9 12h6M9 16h4',
+  offline:'M7 17H6a5 5 0 0 1-.5-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8H17M12 11v10m-4-4 4 4 4-4',
+  mcp:'M12 2v4M4 6h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM8 11v2m8-2v2m-6 3h4',
+  pause:'M8 5v14M16 5v14',
+  expand:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
   globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20'
 }
 const icon = k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>`
@@ -78,25 +84,22 @@ for (const english of [false,true]) {
       <a href="${repo}/releases/tag/${tag}">${t('在 GitHub 查看','View on GitHub')} ↗</a>
     </details>`).join('')}
     <a href="${repo}/releases">${t('全部版本','All releases')} ↗</a></section>`
-  const scenes = [['grid','照片','Photos'],['preview-pdf','文档','Documents'],['transfers','传输','Transfers'],['share','分享','Sharing'],['settings-dark','深色模式','Dark mode']]
-  const gallery = `<div class="gallery" aria-label="${t('模拟网盘演示','Demo drive')}">
-    <div class="window">
-    ${scenes.map(([name,cn,us],i)=>`<div class="scene" ${i?'hidden':''}><img src="/NetdiskGo/assets/${name}.webp" alt="NetdiskGo · ${t(cn,us)}" ${i?'loading="lazy"':'fetchpriority="high" srcset="/NetdiskGo/assets/grid-small.webp 920w, /NetdiskGo/assets/grid.webp 1820w" sizes="(max-width:680px) 91vw, (max-width:940px) 80vw, min(66vw, 924px)"'}>${i?'':'<div class="lights"></div>'+Array.from({length:8},(_,j)=>`<i style="left:${[27.63,45.93,64.22,82.52][j%4]}%;top:${j<4?12.16:44.6}%;background-position:${(j%4)*100/3}% ${j<4?0:100}%"></i>`).join('')}</div>`).join('')}
-    </div><div class="tabs">${scenes.map(([,cn,us],i)=>`<button aria-pressed="${!i}">${t(cn,us)}</button>`).join('')}</div></div>`
   const cards = [
-    ['transfer','相册搬家，不占硬盘。','Move an album without the disk space.','在百度和夸克之间复制整个文件夹。分片通过本机内存边下边传，省去中间的临时文件。','Copy entire folders between services. Chunks pass through memory without creating temporary files.'],
-    ['streaming','点开，就能看。','Press play. Skip the wait.','先滑动鼠标看几帧，再用 mpv、VLC、IINA 或 PotPlayer 播放，无需下载整部影片。','Skim frames and play in mpv, VLC, IINA or PotPlayer before the whole file downloads.'],
-    ['accounts','换个账号，接着传。','Switch accounts. Keep your place.','每个账号都有独立队列。点头像切换，回到原账号就能继续上次的传输。','Each account has its own transfer queue. Switch back to pick up where you left off.'],
-    ['privacy','你的登录，留在本机。','Keep saved logins local.','登录凭据加密保存在这台电脑上。了解密钥存放位置，以及什么时候会在夸克留下快传记录。','Sessions are encrypted on this computer. See where keys live and when Quark keeps transfer records.']
+    ['transfer','跨盘备份整个相册','Back up an album','在百度和夸克之间双向复制整个文件夹。照片分片经过电脑内存，硬盘里不用再存一份。','Copy folders in either direction between Baidu and Quark. Data passes through memory, so you don’t need disk space for a second copy.'],
+    ['preview','从手记点开幻灯片','From notes to slides','点一下 Markdown 笔记里的链接，就能打开同目录的文件。双击 Word、Excel、PowerPoint 或 PDF 就能翻页、放大。','Open a file from a relative link in a Markdown note. Double-click Word, Excel, PowerPoint or PDF files to read and zoom in.'],
+    ['offline','挑一节课，连讲义一起存','Pick just the lesson you need','粘贴磁力链接或直链，让百度或夸克直接下载到网盘。夸克还能先列出文件，让你按需勾选。','Send a magnet or direct link to either drive. Quark can list the files first so you can choose a lesson and its handout.'],
+    ['mcp','让 AI 算算旅费','Ask AI to total the trip expenses','通过 MCP 让 Codex、Claude Code 等客户端找出账单、汇总开销。开启前请确认权限，客户端能读写当前网盘的所有文件。','Connect Codex, Claude Code and other clients over MCP to find a spreadsheet and total expenses. Review permissions first. Enabling MCP grants full access to the active drive.'],
+    ['streaming','找到想看的那一幕','Find the scene you want','移动鼠标浏览视频画面，再用 mpv、VLC、IINA 或 PotPlayer 播放。夸克可选原文件，保留原有音轨和字幕。','Skim frames and play in mpv, VLC, IINA or PotPlayer. Choose the original file on Quark to keep its audio tracks and subtitles.'],
+    ['accounts','工作和生活分开存','Keep work and personal files separate','点头像切换账号，每个账号都有独立队列。从系统托盘或 Mac 菜单栏查看任务数和速度，也能一键暂停全部传输。','Switch accounts from your profile. Each has its own queue. Check speed and task counts or pause all transfers from the system tray or Mac menu bar.']
   ]
   const landing = `<section class="hero"><h1>${hero}</h1><p>${intro}</p>
     <div class="actions"><a class="primary" id="get" href="#download">${icon('download')}<span>${t('免费下载','Free download')}</span></a>
     <a class="other" href="#download">${t('所有平台','All platforms')} ${icon('arrow')}</a></div>
-    <a class="release" href="#changelog">${tag} &nbsp;·&nbsp; macOS &nbsp; Windows &nbsp; Linux</a>${gallery}</section>
-    <section class="wrap features" id="features"><small>NetdiskGo</small><h2>${t('两边的文件，都好打理。','Make both drives feel at home.')}</h2>
+    <a class="release" href="#changelog">${tag} &nbsp;·&nbsp; macOS &nbsp; Windows &nbsp; Linux</a>${tour(home,t,icon)}</section>
+    <section class="wrap features" id="features"><small>${t('功能一览','Features')}</small><h2>${t('从行程手记到旅行相册。','From travel notes to photo albums.')}</h2>
     <div class="cards">${cards.map(([k,c,e,cc,ee])=>`<a href="${home+k}/">${icon(k)}<h3>${t(c,e)}</h3><p>${t(cc,ee)}</p><b>${guides[k][0]} ${icon('arrow')}</b></a>`).join('')}</div></section>${download}`
   const reading = `<section class="wrap reading"><small>${t('使用指南','Guides')}</small><h2>${t('从你想做的事开始。','What would you like to do?')}</h2>
-    <div>${['linux','baidu-linux','quark-linux','streaming','migration','baidupcs-go'].map(k=>
+    <div>${['linux','baidu-linux','quark-linux','migration','privacy','baidupcs-go'].map(k=>
       `<a href="${home+k}/">${guides[k][1]}${icon('arrow')}</a>`).join('')}</div></section>`
   function comparison(rows) {
     if (!rows) return ''
@@ -106,9 +109,9 @@ for (const english of [false,true]) {
   }
   function figure(k) {
     if (!shots[k]) return ''
-    const [file,w,h,cn,us] = shots[k]
-    return `<figure><img src="/NetdiskGo/assets/${file}.webp" width="${w}" height="${h}" loading="lazy" alt="${t(cn,us)}">
-      <figcaption>${t('演示账号','Demo account')} · ${t(cn,us)}</figcaption></figure>`
+    const [file,cn,us] = shots[k]
+    return `<figure><img src="/NetdiskGo/assets/${file}.webp" width="1856" height="960" loading="lazy" alt="${t(cn,us)}">
+      <figcaption>${t(cn,us)}</figcaption></figure>`
   }
   function article(k) {
     const [label,title,desc,...parts] = guides[k]
@@ -122,14 +125,14 @@ for (const english of [false,true]) {
     const slug = k ? k+'/' : ''
     const url = base+prefix+slug
     const title = k ? guides[k][1]+' · NetdiskGo' : 'NetdiskGo · '+intro
-    const desc = k ? guides[k][2] : intro+t('。在 macOS、Windows、Linux 上跨网盘互传、多账号切换、在线预览和断点续传。',' for macOS, Windows and Linux. Transfer folders between services, switch accounts, stream video and resume downloads.')
+    const desc = k ? guides[k][2] : intro+t('。在 macOS、Windows、Linux 上跨盘互传、切换账号、预览 Office 文档、离线下载，或用 MCP 连接 AI 智能体。',' for macOS, Windows and Linux. Transfer folders, switch accounts, preview Office documents, start cloud downloads and connect AI clients over MCP.')
     const info = k ? {'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:[
       {'@type':'ListItem',position:1,name:'NetdiskGo',item:base+prefix},
       {'@type':'ListItem',position:2,name:guides[k][0],item:url}
     ]} : {'@context':'https://schema.org','@type':'SoftwareApplication',name:'NetdiskGo',alternateName:'BaiduNetGo',url,
       description:desc,applicationCategory:'UtilitiesApplication',operatingSystem:'macOS, Windows, Linux',
       sameAs:repo,releaseNotes:repo+'/releases/tag/'+tag,isAccessibleForFree:true,
-      inLanguage:'zh-CN',featureList:cards.map(([id])=>guides[id][0]),screenshot:base+'assets/grid.webp',
+      inLanguage:'zh-CN',featureList:cards.map(([id])=>guides[id][0]),screenshot:base+'assets/album.webp',
       softwareVersion:version,datePublished:published,downloadUrl:url+'#download',license:repo+'/blob/main/LICENSE',image:base+appIcon,
       offers:{'@type':'Offer',price:'0',priceCurrency:'USD'}}
     const html = `<!doctype html>
@@ -142,14 +145,14 @@ ${url===base?`<meta name="google-site-verification" content="1r82rYYzqSRqAHJr1qJ
 <link rel="alternate" hreflang="zh-CN" href="${base+slug}"><link rel="alternate" hreflang="en" href="${base}en/${slug}">
 <meta property="og:type" content="website"><meta property="og:url" content="${url}">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}">
-<meta property="og:image" content="${base}assets/social.jpg?v=2"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="${base}assets/social.jpg?v=3"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/NetdiskGo/${appIcon}">
 <link rel="apple-touch-icon" href="/NetdiskGo/assets/apple-touch-icon.png">
-<link rel="stylesheet" href="/NetdiskGo/assets/main.css?v=4">
+<link rel="stylesheet" href="/NetdiskGo/assets/main.css?v=5">
 <script type="application/ld+json">${JSON.stringify(info)}</script>
-${k?'':'<script defer src="/NetdiskGo/assets/main.js?v=2"></script>'}</head>
+${k?'':'<script defer src="/NetdiskGo/assets/main.js?v=3"></script>'}</head>
 <body><header><nav class="wrap">${brand}
-<div class="links"><a href="${home}#features">${t('功能','Features')}</a>${link('transfer')}${link('faq')}<a href="${home}#changelog">${t('更新日志','Releases')}</a></div>
+<div class="links"><a href="${home}#tour">${t('演示','Demos')}</a><a href="${home}#features">${t('功能','Features')}</a><a href="${home}mcp/">MCP</a>${link('faq')}<a href="${home}#changelog">${t('更新日志','Releases')}</a></div>
 <a class="language" href="/NetdiskGo/${t('en/','')+slug}">${icon('globe')}${t('EN','中文')}</a>
 <a class="github" href="${repo}">${icon('star')} GitHub</a></nav></header>
 <main>${k?article(k):landing+changelog+reading}</main>
@@ -160,9 +163,9 @@ ${k?'':'<script defer src="/NetdiskGo/assets/main.js?v=2"></script>'}</head>
     const dir = out+'/'+prefix+slug
     mkdirSync(dir,{recursive:true})
     writeFileSync(dir+'index.html',html)
-    const images = k ? (shots[k] ? [shots[k][0]] : []) : scenes.map(([name])=>name)
-    const sources = images.map(file=>readFileSync('docs/screenshots/'+file+'.png'))
-    if (!k) sources.push(readFileSync('docs/site/photos.webp'))
+    const media = k ? (shots[k] ? [shots[k][0]+'.webp'] : [])
+      : ['album-small.webp', ...scenes.flatMap(([file])=>[file+'.webp',file+'.mp4'])]
+    const sources = media.map(file=>readFileSync('docs/site/media/'+file))
     const path = prefix+slug
     pages[path] = pageState(html,sources,previous[path],today)
   }
