@@ -140,7 +140,7 @@ func (a *App) smsDialog(t *ui.Theme, p *palette, v *smsPrompt) {
 			source = "MCP 智能体"
 		}
 		dialogTitle(t, "百度网盘安全验证", source+" 请求「"+v.check.Operation+"」")
-		ui.Text("验证通过后将继续此操作。请只在这里输入验证码。").Style(s.TextColor(t.TextMuted))
+		ui.Text("验证通过后将继续此操作。请只在这里输入验证码。").Style(messageText, s.TextColor(t.TextMuted))
 		busy := func() bool { a.revision.Get(); return v.busy }
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(v.check.Phone).Style(s.Grow(1))

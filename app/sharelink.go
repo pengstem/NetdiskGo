@@ -262,7 +262,7 @@ func (a *App) saveLinkDialog(t *ui.Theme, p *palette) {
 			return requestOf.Get().ok && (errors.Is(l.err, baidu.ErrSharePassword) || pwd.Get() != "")
 		}, func() { a.passwordRow(t, p, pwd) })
 		ui.Show(func() bool { return !requestOf.Get().ok && strings.TrimSpace(text.Get()) != "" }, func() {
-			ui.Text(func() string { return a.linkHint(text.Get()) }).Style(style.TextColor(t.Warning), style.FontSize(t.Rem(0.88)))
+			ui.Text(func() string { return a.linkHint(text.Get()) }).Style(style.TextColor(t.Warning), detailText)
 		})
 		ui.Show(func() bool { a.revision.Get(); return l.opening && pwd.Get() == "" }, func() { shareSkeleton(p) })
 		ui.DynamicOn(func() string {
@@ -302,22 +302,22 @@ func (a *App) sharerHeader(t *ui.Theme, p *palette, s *baidu.Shared) {
 		})
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(3)).Children(func() {
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				ui.Text(owner+" 的分享").Style(style.FontSize(15), style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
+				ui.Text(owner+" 的分享").Style(dialogHeading, style.SingleLine(true), style.Shrink(1))
 				if s.Mine {
 					chip("我的分享", t.Accent)
 				}
 			})
 			var parts []string
 			if s.Created > 0 {
-				parts = append(parts, time.Unix(s.Created, 0).Format("2006年1月2日")+"分享")
+				parts = append(parts, time.Unix(s.Created, 0).Format("2006 年 1 月 2 日")+"分享")
 			}
 			parts = append(parts, expiryLabel(s.Expires, c.Now()))
-			figure(strings.Join(parts, " · ")).Style(style.FontSize(t.Rem(0.86)), style.TextColor(t.TextMuted))
+			figure(strings.Join(parts, " · ")).Style(captionText, style.TextColor(t.TextMuted))
 		})
 		if l.clip {
 			ui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 				ui.Icon(icon("copy")).Style(style.FontSize(11), style.TextColor(p.Faint))
-				ui.Text("来自剪贴板").Style(style.FontSize(11), style.TextColor(p.Faint))
+				ui.Text("来自剪贴板").Style(captionText, style.TextColor(t.TextMuted))
 			})
 		}
 	})
@@ -424,7 +424,7 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 					if i > 0 {
 						ui.Icon(icon("chevron-right")).Style(style.FontSize(11), style.TextColor(p.Faint))
 					}
-					txt := ui.Text(name).Style(style.SingleLine(true))
+					txt := ui.Text(name).Style(style.SingleLine(true)).TruncateMiddle().TooltipTruncated()
 					if last {
 						txt.Style(style.FontWeight(600), style.Shrink(1))
 					} else {
@@ -440,7 +440,7 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 						label = "取消全选"
 					}
 					b := ui.ButtonBase().Label(label).Style(style.PaddingX(6), style.Height(24), style.Radius(6), style.TextColor(t.Accent), style.Hover(style.Background(t.Accent.Alpha(0.1))))
-					b.Children(func() { ui.Text(label).Style(style.FontSize(t.Rem(0.88)), style.FontWeight(500)) })
+					b.Children(func() { ui.Text(label).Style(detailText, style.FontWeight(500)) })
 					b.OnClick(func() {
 						if all {
 							chosen.Clear()
@@ -497,12 +497,12 @@ func (a *App) sharedRow(t *ui.Theme, p *palette, f baidu.File, item ui.ListRow) 
 		entry.Label(f.Name).Style(style.Height(shareRowHeight), style.Gap(10)).Children(func() {
 			a.fileIcon(t, p, &f, 26)
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
-				wholeOnHover(ui.Text(f.Name).Style(style.SingleLine(true)), f.Name)
+				wholeOnHover(ui.Text(f.Name).TruncateMiddle().Style(style.SingleLine(true)), f.Name)
 				detail := humanSize(f.Size)
 				if f.IsDir {
 					detail = "文件夹"
 				}
-				figure(detail).Style(style.FontSize(11), style.TextColor(t.TextMuted))
+				figure(detail).Style(captionText, style.TextColor(t.TextMuted))
 			})
 			if f.IsDir {
 				ui.Icon(icon("chevron-right")).Style(style.FontSize(13), style.TextColor(p.Faint))
@@ -548,7 +548,7 @@ func (a *App) destRow(t *ui.Theme, p *palette) {
 	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 		ui.Text("保存到").Style(style.TextColor(t.TextMuted))
 		folderGlyph(p, 16)
-		ui.Text(func() string { a.revision.Get(); return dirLabel(l.dest.dir) }).Style(style.FontWeight(600), style.SingleLine(true), style.Shrink(1)).ContentTransition(ui.ContentTransition{})
+		ui.Text(func() string { a.revision.Get(); return dirLabel(l.dest.dir) }).Style(style.FontWeight(600), style.SingleLine(true), style.Shrink(1)).TruncateMiddle().TooltipTruncated().ContentTransition(ui.ContentTransition{})
 		ui.Spacer()
 		ui.DynamicOn(func() bool { a.revision.Get(); return l.moving }, func(_ bool) {
 			label, ic := "更改", "chevron-down"
@@ -558,7 +558,7 @@ func (a *App) destRow(t *ui.Theme, p *palette) {
 			b := ui.ButtonBase().Label(label).Style(style.Gap(3), style.Padding(0, 8, 0, 8), style.Height(24), style.Radius(6), style.Align(style.Center), style.TextColor(t.Accent))
 			b.Style(style.Hover(style.Background(t.Accent.Alpha(0.1))))
 			b.Children(func() {
-				ui.Text(label).Style(style.FontSize(t.Rem(0.88)), style.FontWeight(500))
+				ui.Text(label).Style(detailText, style.FontWeight(500))
 				ui.Icon(icon(ic)).Style(style.FontSize(11))
 			})
 			b.OnClick(func() {

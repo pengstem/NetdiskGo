@@ -77,7 +77,7 @@ func (a *App) agentDialog(t *ui.Theme, p *palette) {
 			if history {
 				for _, act := range g.activity {
 					settingRow(t, p, act.title(), "", act.Client, func() {
-						figure(act.at.Format("01-02 15:04:05")).Style(style.FontSize(12), style.TextColor(t.TextMuted))
+						figure(act.at.Format("01-02 15:04:05")).Style(detailText, style.TextColor(t.TextMuted))
 					})
 				}
 				return

@@ -25,7 +25,6 @@ const (
 // clash asks what to do with the items going into a folder that has their
 // names.
 type clash struct {
-	verb  string   // what the items do: 上传, 移动, 复制
 	dir   string   // the folder they go into
 	names []string // the names it has
 	then  func(resolution)
@@ -60,7 +59,7 @@ func (a *App) place(verb, dir string, names []string, selves []string, then func
 					if quota.Used >= quota.Total {
 						msg := "夸克网盘空间不足，无法" + verb
 						if quota.Used > quota.Total {
-							msg += "，已超出 " + humanSize(quota.Used-quota.Total)
+							msg += "，已超出 " + strings.ReplaceAll(humanSize(quota.Used-quota.Total), " ", "\u00a0")
 						}
 						if a.dlg.open && a.dlg.kind == dlgCopy {
 							a.dlg.busy = false
@@ -124,7 +123,7 @@ func (a *App) place(verb, dir string, names []string, selves []string, then func
 				settle(keepBoth)
 				return
 			}
-			a.dlg = dialog{kind: dlgConflict, open: true, dir: dir, clash: &clash{verb: verb, dir: dir, names: asked, then: settle}}
+			a.dlg = dialog{kind: dlgConflict, open: true, dir: dir, clash: &clash{dir: dir, names: asked, then: settle}}
 		})
 	}()
 }
@@ -161,9 +160,9 @@ func (a *App) conflictDialog(t *ui.Theme, p *palette) {
 		if len(cl.names) > len(shown) {
 			more += " 等"
 		}
-		ui.Text(more).Style(style.TextColor(t.TextMuted), style.MaxLines(2))
+		ui.Text(more).Style(style.TextColor(t.TextMuted), style.MaxLines(2)).TooltipTruncated()
 	}
-	ui.Text("要" + cl.verb + "的项目与已有的同名。替换会把已有的移到回收站。").Style(style.TextColor(t.TextMuted))
+	ui.Text("替换后，原有的同名项目会移到回收站。").Style(messageText, style.TextColor(t.TextMuted))
 	a.dialogError(t)
 	ui.Row().Style(style.Gap(8), style.Justify(style.End), style.MarginTop(4)).Children(func() {
 		pill(t, p, "", "取消", false).Disabled(a.dialogBusy).OnClick(a.cancelDialog)

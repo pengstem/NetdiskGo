@@ -164,7 +164,7 @@ func (a *App) queueDownloads(files []baidu.File) {
 	a.xfer.AddDownloads(files, a.settings.downloadDir())
 	defer a.refresh()
 	a.pendingToasts = append(a.pendingToasts, ui.Toast{
-		Title: "已加入下载：" + countLabel(files), Type: "success", Action: "查看", Timeout: briefToast,
+		Title: "已加入下载：" + countLabel("", files), Type: "success", Action: "查看", Timeout: briefToast,
 		OnAction: func() { a.closePreview(); a.router.Push("/transfers") },
 	})
 }
@@ -210,7 +210,7 @@ func (a *App) queueUploads(locals []string, dir string, names map[string]string)
 		return
 	}
 	a.xfer.AddUploads(locals, dir, names)
-	n := itoa(len(locals)) + " 项"
+	n := " " + itoa(len(locals)) + "\u00a0项"
 	if len(locals) == 1 {
 		n = "「" + names[locals[0]] + "」"
 	}
@@ -385,7 +385,7 @@ func (a *App) transfersPage(t *ui.Theme, p *palette) {
 			if reading {
 				ui.Row().Style(style.Gap(8), style.Padding(0, 20, 0, 20), style.Align(style.Center)).Children(func() {
 					ui.Spinner()
-					ui.Text("正在读取文件夹，其中的文件会陆续加入").Style(style.FontSize(12), style.TextColor(t.TextMuted))
+					ui.Text("正在读取文件夹，其中的文件会陆续加入").Style(detailText, style.TextColor(t.TextMuted))
 				})
 			}
 			ui.List(rows, func(r row) int64 { return r.id }, func(r row, _ ui.ListRow) { a.transferRow(t, p, r.task) }).MoveAnimation(motionPanel).OnActivate(func(r row) {
@@ -445,9 +445,9 @@ func (a *App) speedCard(t *ui.Theme, p *palette) {
 func (a *App) speedSummary(t *ui.Theme, p *palette, title string, speedValue func() float64, speeds *[]float64, sampled *time.Time, stats func(func(string, func() string))) {
 	green := navItems[1].tile
 	group(p).Style(style.Margin(4, 20, 8, 20), style.Padding(16, 18), style.Gap(12), popIn).Children(func() {
-		ui.Row().Style(style.Gap(36), style.Align(style.End)).Children(func() {
-			ui.Column().Style(style.Gap(2)).Children(func() {
-				ui.Text(title).Style(style.FontSize(12), style.TextColor(t.TextMuted))
+		ui.Row().Style(style.Gap(24), style.Align(style.End)).Children(func() {
+			ui.Column().Style(style.Gap(2), style.MinWidth(146), style.NoShrink(true)).Children(func() {
+				ui.Text(title).Style(detailText, style.TextColor(t.TextMuted))
 				ui.Row().Style(style.Gap(5), style.Align(style.Baseline)).Children(func() {
 					parts := ui.NewMemo(func() [2]string {
 						if speed := speedValue(); speed > 0 {
@@ -456,13 +456,13 @@ func (a *App) speedSummary(t *ui.Theme, p *palette, title string, speedValue fun
 						}
 						return [2]string{"0", "B/s"}
 					})
-					ui.Text(func() string { return parts.Get()[0] }).Style(style.FontSize(36), style.FontWeight(700), style.FontFeatures("tnum")).ContentTransition(ui.ContentTransition{Numeric: true})
+					ui.Text(func() string { return parts.Get()[0] }).Style(speedText).ContentTransition(ui.ContentTransition{Numeric: true})
 					ui.Text(func() string { return parts.Get()[1] }).Style(style.FontSize(16), style.FontWeight(600), style.TextColor(t.TextMuted))
 				})
 			})
 			stat := func(label string, value func() string) {
 				ui.Column().Style(style.Gap(2), style.PaddingBottom(6)).Children(func() {
-					ui.Text(label).Style(style.FontSize(12), style.TextColor(t.TextMuted))
+					ui.Text(label).Style(detailText, style.TextColor(t.TextMuted))
 					ui.Text(value).Style(style.FontWeight(600), style.FontFeatures("tnum")).ContentTransition(ui.ContentTransition{Numeric: true})
 				})
 			}
@@ -488,7 +488,7 @@ func (a *App) speedSummary(t *ui.Theme, p *palette, title string, speedValue fun
 			}
 			return label + " · " + humanSpeed(values[len(values)-1-ago])
 		})
-		ui.Row().Style(style.Margin(-6, 10, 0, 10)).Style(style.FontSize(10), style.TextColor(p.Faint)).Children(func() {
+		ui.Row().Style(style.Margin(-6, 10, 0, 10)).Style(captionText, style.TextColor(t.TextMuted), style.FontFeatures("tnum")).Children(func() {
 			ui.Text("2 分钟前")
 			ui.Spacer()
 			ui.Text("1 分钟前")
@@ -528,8 +528,9 @@ func dotChart(pt *ui.Painter, r ui.Rect, values []float64, color style.Color) {
 	}
 }
 
-// transferRow is one task, as the rows of Pulse's lists of apps: its name
-// and how it goes on a line, a slim bar of its progress under them.
+// Let the task name and progress share a line only when there is room
+// for both. Watch the row width, since the sidebar can open and close
+// without the window changing size.
 func (a *App) transferRow(t *ui.Theme, p *palette, current *ui.Signal[transfer.Task]) {
 	ui.DynamicOn(func() transfer.State { return current.Get().State }, func(_ transfer.State) {
 		task := current.Peek()
@@ -537,27 +538,50 @@ func (a *App) transferRow(t *ui.Theme, p *palette, current *ui.Signal[transfer.T
 		col.Style(style.Hover(style.Background(p.Hover)))
 		f := baidu.File{Name: task.Name, Path: task.Remote}
 		col.Children(func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				a.fileIcon(t, p, &f, 18)
-				wholeOnHover(ui.Text(task.Name).Style(style.SingleLine(true), style.Shrink(1)), task.Name)
-				arrow, color := "↓", t.Accent
-				if task.Kind == transfer.Upload {
-					arrow, color = "↑", t.Success
+			ui.DynamicOn(func() bool {
+				return task.State != transfer.Done && col.Size().Get().Width < 720
+			}, func(stacked bool) {
+				detail := func() {
+					info := ui.Text(func() string { return transferDetail(current.Get()) }).Style(
+						detailText, style.FontFeatures("tnum"), style.TextColor(t.TextMuted))
+					if stacked {
+						info.Style(style.PaddingStart(26))
+					}
+					switch task.State {
+					case transfer.Done:
+						info.Style(style.MaxWidth(style.Percent(50)), style.SingleLine(true)).TruncateMiddle()
+					case transfer.Failed:
+						info.Style(style.TextColor(t.Danger), style.Shrink(1), style.Pretty(true))
+					default:
+						if task.State == transfer.Queued && task.Retries > 0 {
+							info.Style(style.TextColor(t.Warning), style.Shrink(1), style.Pretty(true))
+						} else {
+							// Leave each measurement whole as the speed changes.
+							info.Style(style.SingleLine(true), style.NoShrink(true))
+						}
+					}
+					info.TooltipTruncated().TooltipAtPointer(style.Horizontal)
 				}
-				if task.State != transfer.Running {
-					color = p.Faint
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					a.fileIcon(t, p, &f, 18)
+					ui.Text(func() string { return current.Get().Name }).Style(style.SingleLine(true), style.Shrink(1)).TruncateMiddle().TooltipTruncated().TooltipAtPointer(style.Horizontal)
+					arrow, color := "↓", t.Accent
+					if task.Kind == transfer.Upload {
+						arrow, color = "↑", t.Success
+					}
+					if task.State != transfer.Running {
+						color = t.TextMuted
+					}
+					ui.Text(arrow).Style(detailText, style.FontWeight(700), style.TextColor(color))
+					ui.Spacer()
+					if !stacked {
+						detail()
+					}
+					ui.Row().Style(style.Gap(0), style.NoShrink(true)).Children(func() { a.transferActions(t, p, task) })
+				})
+				if stacked {
+					detail()
 				}
-				ui.Text(arrow).Style(style.FontSize(12), style.FontWeight(700), style.TextColor(color))
-				ui.Spacer()
-				detail := ui.Text(func() string { return transferDetail(current.Get()) }).Style(style.FontFeatures("tnum"), style.FontSize(12), style.TextColor(t.TextMuted), style.Shrink(1))
-				if task.State == transfer.Done {
-					detail.Style(style.MaxWidth(style.Percent(50)), style.SingleLine(true)).TooltipTruncated().TooltipAtPointer(style.Horizontal)
-				} else if task.State == transfer.Failed {
-					detail.Style(style.TextColor(t.Danger))
-				} else if task.State == transfer.Queued && task.Retries > 0 {
-					detail.Style(style.TextColor(t.Warning))
-				}
-				ui.Row().Style(style.Gap(0)).Children(func() { a.transferActions(t, p, task) })
 			})
 			if task.State != transfer.Done {
 				frac := ui.NewMemo(func() float32 {
@@ -593,7 +617,7 @@ func transferBar(p *palette, t *ui.Theme, fill style.Color, frac func() float32)
 				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(w, r.H), H: r.H}, fill, r.H/2)
 			}
 		})
-		ui.Text(func() string { return itoa(int(frac()*100)) + "%" }).Style(style.FontFeatures("tnum"), style.Width(34), style.FontSize(11), style.TextAlign(style.End), style.TextColor(t.TextMuted))
+		ui.Text(func() string { return itoa(int(frac()*100)) + "%" }).Style(style.FontFeatures("tnum"), style.Width(34), captionText, style.TextAlign(style.End), style.TextColor(t.TextMuted))
 	})
 }
 

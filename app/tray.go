@@ -38,13 +38,13 @@ func (a *App) traySetting(t *ui.Theme, p *palette) {
 			})
 		})
 	}
-	row("在"+trayName()+"显示图标", "可在菜单中查看、暂停或继续传输。关闭图标后，关窗将退出应用", &s.ShowTray, func(on bool) {
+	row("在"+trayName()+"显示图标", "在菜单中查看、暂停或继续传输。隐藏图标后，关窗即退出。", &s.ShowTray, func(on bool) {
 		s.ShowTray = on
 		if !on {
 			s.CloseToTray = false
 		}
 	})
-	row("关闭窗口时隐藏到"+trayName(), "开启后自动显示图标，关窗后继续传输。关闭后，关窗将退出应用", &s.CloseToTray, func(on bool) {
+	row("关闭窗口时隐藏到"+trayName(), "开启后自动显示图标，关窗后继续传输。", &s.CloseToTray, func(on bool) {
 		s.CloseToTray = on
 		if on {
 			s.ShowTray = true

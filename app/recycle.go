@@ -38,20 +38,19 @@ func (a *App) recyclePage(t *ui.Theme, p *palette) {
 		row.Children(func() {
 			a.fileIcon(t, p, &it.File, 28)
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(1)).Children(func() {
-				wholeOnHover(ui.Text(it.Name).Style(s.SingleLine(true)), it.Name)
+				wholeOnHover(ui.Text(it.Name).TruncateMiddle().Style(s.SingleLine(true)), it.Name)
 				detail := humanTime(it.Mtime, now)
 				if it.Path != "" {
 					detail = "原位置：" + dirLabel(path.Dir(it.Path)) + " · " + detail
 				}
-				ui.Text(detail).
-					Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true))
+				figure(detail).TruncateMiddle().Style(captionText, s.TextColor(t.TextMuted)).TooltipTruncated()
 			})
 			if it.LeftDays >= 0 {
 				days := itoa(it.LeftDays) + " 天后清除"
 				if it.LeftDays <= 3 {
 					chip(days, t.Warning)
 				} else {
-					figure(days).Style(s.FontSize(12), s.TextColor(t.TextMuted))
+					figure(days).Style(detailText, s.TextColor(t.TextMuted))
 				}
 			}
 			ui.Show(func() bool { a.revision.Get(); return r.busy[it.FsID] }, func() { ui.Spinner().Label("处理中") }, func() {
@@ -71,7 +70,7 @@ func (a *App) recyclePage(t *ui.Theme, p *palette) {
 	}
 	ui.Dialog(r.confirm, func(_ ui.Element) {
 		dialogTitle(t, "清空回收站？", "")
-		ui.Text("其中的 " + itoa(len(r.items)) + " 项会被彻底删除，无法恢复。").Style(s.TextColor(t.TextMuted))
+		ui.Text("其中的 "+itoa(len(r.items))+"\u00a0项会被彻底删除，无法恢复。").Style(messageText, s.TextColor(t.TextMuted))
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			pill(t, p, "", "取消", false).OnClick(func() {
 				r.confirm.Set(false)

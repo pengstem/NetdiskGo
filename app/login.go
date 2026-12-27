@@ -124,7 +124,7 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 					if l.tab == 2 {
 						title = "切换账号"
 					}
-					ui.Text(title).Style(s.FontSize(20), s.FontWeight(700))
+					ui.Text(title).Style(titleText)
 					if l.tab != 2 {
 						index := 0
 						if l.provider == quark.Provider {
@@ -174,7 +174,7 @@ func (a *App) loginLinks(t *ui.Theme, p *palette) {
 	link := func(label string) ui.Element {
 		b := ui.ButtonBase().Label(label).Style(s.Height(24), s.Padding(0, 4, 0, 4), s.Radius(3), s.TextColor(t.Accent)).Disabled(l.busy)
 		b.Style(s.Hover(s.TextColor(t.AccentHover)))
-		b.Children(func() { ui.Text(label).Style(s.FontSize(12)) })
+		b.Children(func() { ui.Text(label).Style(detailText) })
 		return b
 	}
 	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
@@ -229,10 +229,10 @@ func (a *App) qrPanel(t *ui.Theme, p *palette) {
 		}
 	})
 
-	ui.Text(hint).Style(s.TextColor(t.TextMuted), s.TextAlign(s.Center)).
+	ui.Text(hint).Style(messageText, s.TextColor(t.TextMuted), s.TextAlign(s.Center)).
 		ContentTransition(ui.ContentTransition{})
 	if l.err != "" {
-		ui.Text(l.err).Style(s.TextColor(t.Danger), s.TextAlign(s.Center))
+		ui.Text(l.err).Style(messageText, s.TextColor(t.Danger), s.TextAlign(s.Center))
 	}
 }
 
@@ -268,12 +268,12 @@ func (a *App) cookiePanel(t *ui.Theme, p *palette) {
 	if l.provider == quark.Provider {
 		hint, placeholder, parse = "粘贴 pan.quark.cn 的完整 Cookie", "__puus=…; __kps=…", quark.ParseCredentials
 	}
-	ui.Text(hint).Style(s.TextColor(t.TextMuted))
+	ui.Text(hint).Style(messageText, s.TextColor(t.TextMuted))
 	cookie := ui.NewSignal(l.cookie)
-	in := ui.TextArea(cookie).InputMethod(false).OnChange(func() { l.cookie = cookie.Peek() }).Placeholder(placeholder).Lines(4, 6).Style(s.Font("monospace"), s.FontSize(12)).Label("Cookie")
+	in := ui.TextArea(cookie).InputMethod(false).OnChange(func() { l.cookie = cookie.Peek() }).Placeholder(placeholder).Lines(4, 6).Style(s.Font("monospace"), detailText).Label("Cookie")
 	if l.err != "" {
 		in.Error(l.err)
-		ui.Text(l.err).Style(s.TextColor(t.Danger)).Style(rowEnter)
+		ui.Text(l.err).Style(messageText, s.TextColor(t.Danger)).Style(rowEnter)
 	}
 	btn := pill(t, p, "", "登录", true).Disabled(func() bool { return l.busy || cookie.Get() == "" })
 	if l.busy {
@@ -290,7 +290,7 @@ func (a *App) cookiePanel(t *ui.Theme, p *palette) {
 		}
 		a.signIn(cr, true)
 	})
-	ui.Text("登录凭据加密保存在本机").Style(s.TextColor(t.TextMuted), s.FontSize(11))
+	ui.Text("登录凭据加密保存在本机").Style(s.TextColor(t.TextMuted), captionText)
 }
 
 // migrateNow signs in with the first of the other clients' accounts that
@@ -326,7 +326,7 @@ func (a *App) accountPicker(t *ui.Theme, p *palette) {
 			label := accountLabel(acc)
 			b := ui.ButtonBase().Label(label).Disabled(l.busy).Style(s.Grow(1), s.Shrink(1), s.Height(38), s.Padding(0, 10), s.Gap(8), s.Justify(s.Start), s.Radius(8), s.Background(p.Control), s.Hover(s.Background(p.Hover)))
 			b.Children(func() {
-				chip(providerName(acc.Provider), providerColor(acc.Provider)).Style(s.FontSize(11))
+				chip(providerName(acc.Provider), providerColor(acc.Provider)).Style(captionText)
 				ui.Text(acc.Name).Style(s.SingleLine(true), s.Shrink(1))
 			})
 			b.OnClick(func() { a.selectAccount(acc) })
@@ -358,7 +358,7 @@ func (a *App) accountPicker(t *ui.Theme, p *palette) {
 	if l.busy {
 		ui.Text("正在登录…")
 	} else if l.err != "" {
-		ui.Text(l.err).Style(s.TextColor(t.Danger))
+		ui.Text(l.err).Style(messageText, s.TextColor(t.Danger))
 	}
 	pill(t, p, "", "添加账号", false).Disabled(l.busy).OnClick(func() { l.tab, l.err = 0, ""; a.refresh() })
 }

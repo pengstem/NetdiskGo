@@ -70,7 +70,7 @@ func (a *App) offlinePage(t *ui.Theme, p *palette) {
 		row.Children(func() {
 			a.fileIcon(t, p, &f, 28)
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
-				wholeOnHover(ui.Text(it.Name).Style(s.SingleLine(true)), it.Name)
+				wholeOnHover(ui.Text(it.Name).TruncateMiddle().Style(s.SingleLine(true)), it.Name)
 				if it.Status == 1 {
 					percent := float32(it.Percent())
 					ui.Box().Style(s.Height(5), s.Radius(3), s.Background(p.Control), s.Overflow(s.Clip)).Children(func() {
@@ -88,7 +88,7 @@ func (a *App) offlinePage(t *ui.Theme, p *palette) {
 				if it.SavePath != "" {
 					detail += " · 保存到 " + dirLabel(it.SavePath)
 				}
-				figure(detail).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true))
+				figure(detail).Style(captionText, s.TextColor(t.TextMuted), s.SingleLine(true))
 			})
 			switch {
 			case it.Status == 0 && it.SavePath != "":
@@ -142,8 +142,8 @@ func (a *App) offlineSource(t *ui.Theme, p *palette, q *quark.Client) {
 	o := &a.offline
 	dialogTitle(t, "新建离线下载", "网盘会在云端下载，完成后出现在目标文件夹")
 	url := ui.NewSignal(o.url)
-	ui.TextArea(url).OnChange(func() { o.url = url.Peek() }).Lines(2, 4).Placeholder("https://… 或 magnet:?xt=…").AutoFocus().Style(s.Font("monospace"), s.FontSize(12)).Label("链接")
-	ui.Text("保存到").Style(s.TextColor(t.TextMuted), s.FontSize(t.Rem(0.9)))
+	ui.TextArea(url).OnChange(func() { o.url = url.Peek() }).Lines(2, 4).Placeholder("https://… 或 magnet:?xt=…").AutoFocus().Style(s.Font("monospace"), detailText).Label("链接")
+	ui.Text("保存到").Style(s.TextColor(t.TextMuted), detailText)
 	a.folderChooser(t, p, &o.picker, 170, nil)
 	label := "开始下载"
 	if q != nil {
@@ -202,7 +202,7 @@ func (a *App) offlineFiles(t *ui.Theme, p *palette, q *quark.Client) {
 			a.dlg.err = ""
 			a.refresh()
 		})
-		ui.Text("选择要下载的文件").Style(s.FontSize(15), s.FontWeight(600))
+		ui.Text("选择要下载的文件").Style(dialogHeading)
 		ui.Spacer()
 		ui.DynamicOn(func() bool { return chosen.Len() == len(files) }, func(all bool) {
 			label := "全选"
@@ -218,16 +218,16 @@ func (a *App) offlineFiles(t *ui.Theme, p *palette, q *quark.Client) {
 			})
 		})
 	})
-	wholeOnHover(ui.Text("保存到 "+dir).Style(s.TextColor(t.TextMuted), s.SingleLine(true)), dir)
+	wholeOnHover(ui.Text("保存到 "+dir).TruncateMiddle().Style(s.TextColor(t.TextMuted), s.SingleLine(true)), dir)
 	ui.List(files, func(f quark.OfflineFile) string { return f.Name }, func(f quark.OfflineFile, row ui.ListRow) {
 		ui.Row().Style(s.Height(36), s.PaddingX(8), s.Align(s.Center), s.Gap(8)).Children(func() {
 			selectionMark(t, p, f.Name, row)
-			wholeOnHover(ui.Text(f.Name).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1)), f.Name)
+			wholeOnHover(ui.Text(f.Name).TruncateMiddle().Style(s.SingleLine(true), s.Grow(1), s.Shrink(1)), f.Name)
 			if f.Count > 1 {
-				ui.Text(itoa(f.Count)+" 个同名文件").Style(s.FontSize(11), s.TextColor(t.TextMuted))
+				figure(itoa(f.Count)+" 个同名文件").Style(captionText, s.TextColor(t.TextMuted))
 			}
 			if f.Size > 0 {
-				figure(humanSize(f.Size)).Style(s.FontSize(11), s.TextColor(t.TextMuted))
+				figure(humanSize(f.Size)).Style(captionText, s.TextColor(t.TextMuted))
 			}
 		})
 	}).RowHeight(36).SelectMany(chosen).Toggles().SelectionColor(t.Accent.Alpha(.10)).RowLabel(func(f quark.OfflineFile) string { return f.Name }).Style(s.Height(min(232, float32(len(files)*36+8))), s.Padding(4), s.Background(p.Group), s.Radius(10))

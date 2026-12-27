@@ -138,6 +138,8 @@ Under **分享**, you can also copy access codes or revoke your own links. On ma
 
 Double-click an image, document or source file to preview it. You can also listen to audio files. Scroll and zoom through PDFs (up to 200 MiB) and Word, Excel or PowerPoint files (DOC, DOCX, XLS, XLSX, PPT and PPTX up to 32 MiB). Search text with `Ctrl+F` or `⌘F`. In a wide window, use the Markdown outline to jump to headings or drag the code minimap to scroll.
 
+TXT files open in reading view. Select **源文本** to see line numbers. Plain-text logs and configuration files open in source view. Select **阅读视图** to switch to reading view.
+
 In a code preview, click to the left of a line number to add or remove a bookmark. Use **行书签** in the toolbar to jump to a marked line. Bookmarks clear when you close the preview.
 
 To skim a video, hover over its filename, click **预览视频画面** and move the pointer left or right. Format support depends on system codecs.

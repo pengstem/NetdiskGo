@@ -85,10 +85,10 @@ func (a *App) shareDialog(t *ui.Theme, p *palette) {
 			ui.Column().Key("made").Style(style.Gap(16)).Style(popIn).Children(func() {
 				ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 					ui.Icon(icon("circle-check")).Style(style.FontSize(18), style.TextColor(t.Success))
-					dialogTitle(t, "分享链接已创建", countLabel(d.files)+" · "+periodLabel(sharePeriods[f.period]))
+					dialogTitle(t, "分享链接已创建", countLabel("", d.files)+" · "+periodLabel(sharePeriods[f.period]))
 				})
 				ui.Column().Style(style.Padding(12), style.Gap(8), style.Radius(10), style.Background(p.Group)).Children(func() {
-					ui.Text(f.link).Style(style.FontSize(t.Rem(0.95))).Selectable()
+					ui.Text(f.link).Style(detailText).Selectable()
 					ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						ui.Text("提取码").Style(style.TextColor(t.TextMuted))
 						ui.Text(f.pwd).Style(style.Font("monospace"), style.FontSize(18), style.FontWeight(600), style.LetterSpacing(4), style.TextColor(t.Accent)).Selectable()
@@ -111,19 +111,19 @@ func (a *App) shareDialog(t *ui.Theme, p *palette) {
 		period := ui.NewSignal(f.period)
 		password := ui.NewSignal(f.pwd)
 		ui.Column().Key("form").Style(style.Gap(16)).Style(popIn).Children(func() {
-			dialogTitle(t, "分享"+countLabel(d.files), "")
+			dialogTitle(t, countLabel("分享", d.files), "")
 			ui.Column().Style(style.Gap(8)).Children(func() {
-				ui.Text("有效期").Style(style.TextColor(t.TextMuted), style.FontSize(t.Rem(0.9)))
+				ui.Text("有效期").Style(style.TextColor(t.TextMuted), detailText)
 				segmented(t, p, period, "1 天", "7 天", "30 天", "永久").Disabled(a.dialogBusy).Style(style.Width(style.Fill))
 			})
 			ui.Column().Style(style.Gap(8)).Children(func() {
-				ui.Text("提取码").Style(style.TextColor(t.TextMuted), style.FontSize(t.Rem(0.9)))
+				ui.Text("提取码").Style(style.TextColor(t.TextMuted), detailText)
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					shareCode(password).Disabled(a.dialogBusy)
 					iconButton(t, p, "refresh-cw", "换一个").Disabled(a.dialogBusy).OnClick(func() {
 						password.Set(newPassword())
 					})
-					ui.Text("4 位字母或数字").Style(style.TextColor(t.TextMuted), style.FontSize(t.Rem(0.86)))
+					ui.Text("4 位字母或数字").Style(style.TextColor(t.TextMuted), captionText)
 				})
 			})
 			a.dialogButtons(t, p, "创建链接", func() bool {
@@ -193,9 +193,9 @@ func (a *App) sharesPage(t *ui.Theme, p *palette) {
 				if len(it.FsIDs) > 1 {
 					name += " 等 " + itoa(len(it.FsIDs)) + " 项"
 				}
-				wholeOnHover(ui.Text(name).Style(style.SingleLine(true)), name)
+				wholeOnHover(ui.Text(name).TruncateMiddle().Style(style.SingleLine(true)), name)
 				figure(strings.TrimPrefix(it.Link, "https://")+" · "+itoa(it.Views)+" 次浏览").
-					Style(style.FontSize(11), style.TextColor(t.TextMuted))
+					Style(captionText, style.TextColor(t.TextMuted))
 			})
 			status, color := "永久有效", t.Success
 			switch {

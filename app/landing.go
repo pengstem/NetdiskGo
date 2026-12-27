@@ -202,7 +202,7 @@ func (a *App) flightCards(t *ui.Theme, p *palette, l *listing, page ui.Rect) {
 			} else {
 				a.fileIcon(t, p, &f, 18)
 			}
-			ui.Text(f.Name).Style(s.Grow(1), s.Shrink(1), s.SingleLine(true))
+			ui.Text(f.Name).TruncateMiddle().Style(s.Grow(1), s.Shrink(1), s.SingleLine(true))
 			if !tile && box.W > 480 {
 				// The row's columns, coming in as the card becomes it.
 				ui.Text(kindLabel(&f)).Style(s.Width(colType), s.TextColor(t.TextMuted), s.SingleLine(true), s.Opacity(k))

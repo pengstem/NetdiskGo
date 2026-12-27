@@ -27,12 +27,12 @@ func (a *App) relayPage(t *ui.Theme, p *palette) {
 				ui.Icon(icon("arrow-right")).Style(s.FontSize(20), s.TextColor(p.Faint))
 				ui.Text(providerName(other)).Style(s.FontWeight(600))
 			})
-			ui.Text("连接"+providerName(other)).Style(s.FontWeight(600), s.FontSize(20))
-			ui.Text("登录后，就能在百度网盘和夸克网盘之间双向传输文件。").Style(s.TextColor(t.TextMuted))
+			ui.Text("连接" + providerName(other)).Style(titleText)
+			ui.Text("登录后，就能在百度网盘和夸克网盘之间双向传输文件。").Style(messageText, s.TextColor(t.TextMuted))
 			if a.store != nil {
 				pill(t, p, "plus", "添加"+providerName(other)+"账号", true).Style(s.Margin(10, 0, 0, 0), s.Height(34)).OnClick(func() { a.leaveAccount(false); a.login.provider = other })
 			} else {
-				ui.Text("无法保存账号，请检查应用数据目录。").Style(s.TextColor(t.Danger))
+				ui.Text("无法保存账号，请检查应用数据目录。").Style(messageText, s.TextColor(t.Danger))
 			}
 			pill(t, p, "share-2", "同平台分享，前往我的文件", false).OnClick(func() { a.router.Push(filesRoute(r.src.dir)) })
 		})
@@ -48,7 +48,7 @@ func (a *App) relayPage(t *ui.Theme, p *palette) {
 func (a *App) relayForm(t *ui.Theme, p *palette, r *relayState) {
 	ui.Column().Style(s.Padding(14, 20, 16, 20), s.Gap(10), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text("新增传输任务").Style(s.FontWeight(600), s.FontSize(14))
+			ui.Text("新增传输任务").Style(s.FontWeight(600), panelText)
 			iconButton(t, p, "arrow-up-down", "交换方向").OnClick(func() {
 				r.src, r.dst = r.dst, r.src
 				r.files, r.from, r.to = nil, "", ""
@@ -79,7 +79,7 @@ func (a *App) relayForm(t *ui.Theme, p *palette, r *relayState) {
 						b.Children(func() {
 							ui.Icon(icon("hard-drive")).Style(s.FontSize(15), s.TextColor(providerColor(d.provider)))
 							ui.Text(providerName(d.provider)).Style(s.FontWeight(500), s.SingleLine(true), s.NoShrink(true))
-							wholeOnHover(ui.Text(d.name).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), s.FontSize(12), s.TextColor(t.TextMuted)), d.name)
+							wholeOnHover(ui.Text(d.name).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), detailText, s.TextColor(t.TextMuted)), d.name)
 							ui.Icon(icon("chevrons-up-down")).Style(s.FontSize(11), s.TextColor(t.TextMuted))
 						})
 						menuButton(b, func(m *ui.Menu) {
@@ -131,7 +131,7 @@ func (a *App) relayForm(t *ui.Theme, p *palette, r *relayState) {
 								return s.TextColor(t.Accent)
 							}
 							return s.TextColor(t.Text)
-						})).TooltipTruncated().TooltipAtPointer(s.Horizontal)
+						})).TruncateMiddle().TooltipTruncated().TooltipAtPointer(s.Horizontal)
 						ui.Icon(icon("chevron-right")).Style(s.FontSize(13), s.TextColor(p.Faint))
 					})
 					b.OnClick(func() { a.pickRelay(r, source) })
@@ -218,12 +218,12 @@ func (a *App) relayPane(t *ui.Theme, p *palette, r *relayState, d *relayDisk, so
 	}
 	ui.Row().Style(s.Align(s.Center), s.Height(40), s.Padding(0, 12), s.Gap(6), s.Background(p.Group)).Children(func() {
 		iconButton(t, p, "chevron-left", label+"上一级").Disabled(d.dir == "/" || d.loading).OnClick(func() { a.readRelay(r, d, path.Dir(d.dir)) })
-		ui.Text(label).Style(s.TextColor(t.TextMuted), s.FontSize(12))
+		ui.Text(label).Style(s.TextColor(t.TextMuted), detailText)
 		dir := d.dir
 		if dir == "/" {
 			dir = "我的文件"
 		}
-		wholeOnHover(ui.Text(dir).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), s.FontSize(12), s.FontWeight(600)), dir)
+		wholeOnHover(ui.Text(dir).TruncateMiddle().Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), detailText, s.FontWeight(600)), dir)
 		iconButton(t, p, "refresh-cw", "刷新"+label+"目录").Disabled(d.loading).OnClick(func() { a.readRelay(r, d, d.dir) })
 	})
 	ui.Divider()
@@ -257,11 +257,11 @@ func (a *App) relayPane(t *ui.Theme, p *palette, r *relayState, d *relayDisk, so
 						look := kindOf(&f).look(p)
 						ui.Icon(icon(look.icon)).Style(s.FontSize(18), s.TextColor(look.color), s.Width(23))
 					}
-					wholeOnHover(ui.Text(f.Name).Style(s.SingleLine(true), s.Shrink(1), s.Grow(1)), f.Name)
+					wholeOnHover(ui.Text(f.Name).TruncateMiddle().Style(s.SingleLine(true), s.Shrink(1), s.Grow(1)), f.Name)
 					if f.IsDir {
 						ui.Icon(icon("chevron-right")).Style(s.FontSize(13), s.TextColor(p.Faint))
 					} else {
-						figure(humanSize(f.Size)).Style(s.FontSize(11), s.TextColor(t.TextMuted))
+						figure(humanSize(f.Size)).Style(captionText, s.TextColor(t.TextMuted))
 					}
 				})
 			})

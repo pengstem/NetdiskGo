@@ -68,7 +68,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(600), style.Margin(0, style.AutoMargin), style.Gap(24)).Children(func() {
 			ui.DynamicOn(a.profileSnapshot, func(session) { a.accountSection(t, p) })
 			section(t, p, "通用", func() {
-				settingSwitch(t, p, "启动时恢复上次打开的文件夹", "开启后，下次启动时回到最近浏览的网盘文件夹", s.RestoreLastDir, func(on bool) {
+				settingSwitch(t, p, "启动时恢复上次打开的文件夹", "", s.RestoreLastDir, func(on bool) {
 					s.RestoreLastDir = on
 					if !on {
 						s.LastDir = nil
@@ -112,7 +112,7 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 // its rows parted by lines inset from its edges, as System Settings'.
 func section(t *ui.Theme, p *palette, title string, rows func()) {
 	ui.Column().Style(style.Gap(8)).Style(rowEnter).Children(func() {
-		ui.Text(title).Style(style.FontSize(13), style.FontWeight(600), style.Padding(0, 6, 0, 6))
+		ui.Text(title).Style(labelText, style.FontWeight(600), style.Padding(0, 6, 0, 6))
 		group(p).Style(style.Padding(0, 12, 0, 12)).Dividers(style.Rule{Width: 1, Color: p.Hairline}).Children(rows)
 	})
 }
@@ -120,16 +120,20 @@ func section(t *ui.Theme, p *palette, title string, rows func()) {
 // settingRow is one setting: what it is, in what unit when it is a number,
 // with a line more under it when needed, and its control at the end.
 func settingRow(t *ui.Theme, p *palette, title, unit, detail string, control func()) {
-	ui.Row().Style(style.MinHeight(48), style.Padding(8, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
+	height := float32(48)
+	if detail != "" {
+		height = 54
+	}
+	ui.Row().Style(style.MinHeight(height), style.Padding(8, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(4)).Children(func() {
 			ui.Row().Style(style.Gap(5), style.Align(style.Baseline)).Children(func() {
-				ui.Text(title).Style(style.SingleLine(true), style.Shrink(1))
+				ui.Text(title).Style(labelText, style.SingleLine(true), style.Shrink(1)).TruncateMiddle().TooltipTruncated()
 				if unit != "" {
-					ui.Text(unit).Style(style.FontSize(12), style.TextColor(t.TextMuted), style.SingleLine(true))
+					ui.Text(unit).Style(detailText, style.TextColor(t.TextMuted), style.SingleLine(true))
 				}
 			})
 			if detail != "" {
-				ui.Text(detail).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true))
+				figure(detail).TruncateMiddle().Style(detailText, style.TextColor(t.TextMuted)).TooltipTruncated().TooltipAtPointer(style.Horizontal)
 			}
 		})
 		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(control)
@@ -170,7 +174,7 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 			avatar(t, sess, 40)
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(3)).Children(func() {
 				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					ui.Text(u.Name).Style(style.FontSize(15), style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
+					ui.Text(u.Name).Style(dialogHeading, style.SingleLine(true), style.Shrink(1))
 					if l := u.VIPLabel(); l != "" {
 						chip(l, p.VIP)
 					}
@@ -185,15 +189,15 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 					case u.VIP < 0:
 						detail += " · 会员状态未知"
 					case !u.VIPUntil.IsZero():
-						detail += " · 会员至 " + u.VIPUntil.Format("2006年1月2日 15:04")
+						detail += " · 会员至 " + u.VIPUntil.Format("2006 年 1 月 2 日 15:04")
 					}
 				case u.VIP > 0 && !u.VIPUntil.IsZero():
-					detail = "会员至 " + u.VIPUntil.Format("2006年1月2日")
+					detail = "会员至 " + u.VIPUntil.Format("2006 年 1 月 2 日")
 				case u.VIP == 0:
 					detail = "普通用户，下载限速"
 				}
 				if detail != "" {
-					figure(detail).Style(style.FontSize(11), style.TextColor(t.TextMuted))
+					figure(detail).Style(detailText, style.TextColor(t.TextMuted))
 				}
 			})
 			b := pill(t, p, "log-out", "退出登录", false).Style(style.TextColor(t.Danger))
@@ -216,7 +220,7 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 						pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(w, r.H), H: r.H}, fill, r.H/2)
 					}
 				})
-				figure(itoa(int(math.Round(float64(frac)*100)))+"%").Style(style.FontSize(12), style.TextColor(t.TextMuted), style.Width(34), style.TextAlign(style.End))
+				figure(itoa(int(math.Round(float64(frac)*100)))+"%").Style(detailText, style.TextColor(t.TextMuted), style.Width(34), style.TextAlign(style.End))
 			})
 		}
 	})

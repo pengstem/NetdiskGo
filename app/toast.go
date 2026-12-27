@@ -45,9 +45,9 @@ func (a *App) toasts(t *ui.Theme, p *palette) {
 			}
 			ui.Icon(icon(ic)).Style(s.FontSize(17), s.TextColor(color))
 			ui.Column().Style(s.Shrink(1), s.Gap(2)).Children(func() {
-				ui.Text(tt.Title).Style(s.FontWeight(500))
+				ui.Text(tt.Title).Style(messageText, s.FontFeatures("tnum"), s.FontWeight(500))
 				if tt.Description != "" {
-					ui.Text(tt.Description).Style(s.FontSize(t.Rem(0.86)), s.TextColor(t.TextMuted))
+					ui.Text(tt.Description).Style(captionText, s.TextColor(t.TextMuted))
 				}
 			})
 			if tt.Action != "" {

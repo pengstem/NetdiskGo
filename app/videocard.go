@@ -98,8 +98,8 @@ func (a *App) videoCard(f baidu.File, poster func()) func() {
 		ui.Dynamic(func() {
 			switch {
 			case choose.Get():
-				ui.Text("自动快传会在夸克「发给自己」留下记录。").Style(style.MaxWidth(240))
-				ui.Text("用于单文件下载和没有转码的视频。").Style(style.MaxWidth(240))
+				ui.Text("自动快传会在夸克「发给自己」留下记录。").Style(messageText, style.MaxWidth(240))
+				ui.Text("用于单文件下载和没有转码的视频。").Style(messageText, style.MaxWidth(240))
 				ui.Row().Style(style.Gap(8)).Children(func() {
 					ui.Button("普通通道").OnClick(func() { a.setAutoSelf(false); start() })
 					ui.Button("启用自动快传").OnClick(func() { a.setAutoSelf(true); start() })

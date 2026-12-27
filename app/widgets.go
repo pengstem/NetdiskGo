@@ -123,7 +123,7 @@ func numberChoice(t *ui.Theme, p *palette, value *int, presets []int, none, labe
 // chip is a small rounded label tinted with a color, as for a membership
 // or a state.
 func chip(label string, color style.Color) ui.Element {
-	return ui.Text(label).Style(style.FontSize(11), style.FontWeight(600), style.Padding(1, 7), style.Radius(9), style.Background(color.Alpha(0.14)), style.TextColor(color), style.SingleLine(true))
+	return ui.Text(label).Style(captionText, style.FontFeatures("tnum"), style.FontWeight(600), style.Padding(1, 7), style.Radius(9), style.Background(color.Alpha(0.14)), style.TextColor(color), style.SingleLine(true))
 }
 
 // segmented is a capsule of labels, the chosen one raised on a white thumb
@@ -132,7 +132,7 @@ func segmented(t *ui.Theme, p *palette, chosen *ui.Signal[int], labels ...string
 	return segments(t, p, chosen, len(labels), func(i int, s ui.Element) {
 		s.Label(labels[i]).Style(style.Padding(0, 12))
 		s.Children(func() {
-			ui.Text(labels[i]).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.FontFeatures("tnum")).
+			ui.Text(labels[i]).Style(detailText, style.FontWeight(500), style.SingleLine(true), style.FontFeatures("tnum")).
 				ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	})
@@ -175,7 +175,7 @@ func popupSignal(t *ui.Theme, p *palette, v *ui.Signal[int], labels, icons []str
 		if icons != nil {
 			ui.Dynamic(func() { ui.Icon(icon(icons[v.Get()])).Style(style.FontSize(14)) })
 		} else {
-			ui.Text(func() string { return labels[v.Get()] }).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.FontFeatures("tnum"))
+			ui.Text(func() string { return labels[v.Get()] }).Style(detailText, style.FontWeight(500), style.SingleLine(true), style.FontFeatures("tnum"))
 		}
 		ui.Icon(icon("chevrons-up-down")).Style(style.FontSize(11), style.TextColor(t.TextMuted))
 	})
@@ -220,7 +220,7 @@ func segments(t *ui.Theme, p *palette, chosen *ui.Signal[int], n int, build func
 func statusBadge(t *ui.Theme, status string) {
 	ui.Row().Style(style.Height(24), style.Radius(12), style.Padding(0, 10),
 		style.Shrink(1), style.Align(style.Center), style.Background(t.Accent.Alpha(0.10))).Children(func() {
-		ui.Text(status).Style(style.FontSize(12), style.FontWeight(500), style.FontFeatures("tnum"),
+		ui.Text(status).Style(detailText, style.FontWeight(500), style.FontFeatures("tnum"),
 			style.TextColor(t.Text.Mix(t.Accent, 0.65)), style.SingleLine(true), style.Shrink(1))
 	})
 }
@@ -247,9 +247,9 @@ func emptyState(t *ui.Theme, p *palette, ic, title, detail string, action func()
 		ui.Box().Style(style.Width(52), style.Height(52), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Group)).Style(style.Margin(0, 0, 8, 0)).Children(func() {
 			ui.Icon(icon(ic)).Style(style.FontSize(24), style.TextColor(p.Faint))
 		})
-		ui.Text(title).Style(style.FontSize(15), style.FontWeight(600))
+		ui.Text(title).Style(dialogHeading, style.TextAlign(style.Center), style.MaxLines(2)).TruncateMiddle().TooltipTruncated()
 		if detail != "" {
-			ui.Text(detail).Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center), style.MaxWidth(360))
+			ui.Text(detail).Style(messageText, style.Balance(true), style.TextColor(t.TextMuted), style.TextAlign(style.Center), style.MaxWidth(360))
 		}
 		if action != nil {
 			pill(t, p, "refresh-cw", "重试", false).Style(style.Margin(10, 0, 0, 0)).OnClick(func() {

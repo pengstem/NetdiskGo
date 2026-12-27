@@ -282,7 +282,7 @@ func (a *App) fileList(t *ui.Theme, p *palette, l *listing) {
 					}
 				}
 				return when
-			}).Style(style.Width(colTime), style.TextAlign(style.End), style.TextColor(muted))
+			}).Style(style.Width(colTime), style.TextAlign(style.End), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(muted))
 		})
 		if f.FsID >= 0 {
 			a.fileMenu(row.Element(), l, file)
@@ -332,7 +332,7 @@ func (a *App) fileName(t *ui.Theme, l *listing, f *baidu.File, grid bool) {
 				name.Tooltip(f.Name)
 			}
 		} else {
-			name = ui.Text(f.Name).Style(style.Grow(1), style.Shrink(1), style.SingleLine(true))
+			name = ui.Text(f.Name).Style(labelText, style.Grow(1), style.Shrink(1), style.SingleLine(true)).TruncateMiddle()
 			if !card {
 				wholeOnHover(name, f.Name)
 			}
@@ -354,7 +354,7 @@ const (
 // listHeader names the columns, sorting by the one clicked: the column
 // sorted by in the text color, with a chevron of its direction.
 func (a *App) listHeader(t *ui.Theme, p *palette) {
-	ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 20, 0, 20), style.Gap(8), style.Align(style.Center), style.BorderColor(p.Hairline), style.FontSize(12), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+	ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 20, 0, 20), style.Gap(8), style.Align(style.Center), style.BorderColor(p.Hairline), detailText, style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		col := func(label, by string, width float32) {
 			h := ui.ButtonBase().Label("按"+label+"排序").Style(style.Gap(3), style.Align(style.Center), style.TextColor(t.TextMuted))
 			if width > 0 {
@@ -392,7 +392,7 @@ func (a *App) listHeader(t *ui.Theme, p *palette) {
 // statusBar is the line under the browser: how many items, and what the
 // transfers are doing.
 func (a *App) statusBar(t *ui.Theme, p *palette, l *listing) {
-	ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 20, 0, 20), style.Gap(14), style.Align(style.Center), style.BorderColor(p.Hairline), style.FontSize(11), style.TextColor(t.TextMuted), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 20, 0, 20), style.Gap(14), style.Align(style.Center), style.BorderColor(p.Hairline), captionText, style.TextColor(t.TextMuted), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		n := len(l.files)
 		if l.index(draftID) >= 0 {
 			n--
@@ -447,7 +447,7 @@ func (a *App) fileGrid(t *ui.Theme, p *palette, l *listing) {
 					} else {
 						ui.Column().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							ui.Icon(icon(k.look(p).icon)).Style(style.FontSize(44), style.TextColor(p.Faint))
-							ui.Text(typeLabel(f)).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(t.TextMuted))
+							ui.Text(typeLabel(f)).Style(captionText, style.FontWeight(600), style.TextColor(t.TextMuted))
 						})
 					}
 				})
@@ -458,64 +458,6 @@ func (a *App) fileGrid(t *ui.Theme, p *palette, l *listing) {
 			a.fileMenu(tile, l, file)
 		}
 	})
-}
-
-// tileNameWidth is how wide a grid tile's name may be: the narrowest
-// tile's width inside its padding.
-const tileNameWidth = 132
-
-// tileName lays a name out for a grid tile on at most two lines, as
-// Finder does: the first breaks where the name stops fitting, after a
-// separator when one is near the end, and the second keeps the end of the
-// name, extension and all, cutting from its middle what does not fit.
-// Release names have no spaces, so wrapping alone runs them over the
-// tiles beside them or ends them before the episode and extension.
-func (a *App) tileName(name string) string {
-	if s, ok := a.tileNames[name]; ok {
-		return s
-	}
-	fits := func(r []rune) bool {
-		w := ui.ShapeText(string(r), style.Attr{}, 0).Width
-		return w <= tileNameWidth
-	}
-	// longest is the most runes, at least one, that fit of those f takes.
-	longest := func(n int, f func(int) []rune) int {
-		lo, hi := 1, n
-		for lo < hi {
-			m := (lo + hi + 1) / 2
-			if fits(f(m)) {
-				lo = m
-			} else {
-				hi = m - 1
-			}
-		}
-		return lo
-	}
-	r := []rune(name)
-	out := name
-	if !fits(r) {
-		cut := longest(len(r), func(n int) []rune { return r[:n] })
-		for i := cut - 1; i >= cut*2/3; i-- {
-			if strings.ContainsRune(" ._-()[]【】", r[i]) {
-				cut = i + 1
-				break
-			}
-		}
-		first, rest := r[:cut], []rune(strings.TrimLeft(string(r[cut:]), " "))
-		if !fits(rest) {
-			middle := func(n int) []rune {
-				head, tail := rest[:n-n/2], rest[len(rest)-n/2:]
-				return append(append(append([]rune{}, head...), '…'), tail...)
-			}
-			rest = middle(longest(len(rest), middle))
-		}
-		out = strings.TrimRight(string(first), " ") + "\n" + string(rest)
-	}
-	if a.tileNames == nil {
-		a.tileNames = map[string]string{}
-	}
-	a.tileNames[name] = out
-	return out
 }
 
 // fileIcon shows a file's thumbnail, else a solid folder, else its kind's
@@ -563,9 +505,9 @@ func (a *App) fileCard(name ui.Element, t *ui.Theme, f *baidu.File) {
 			ui.Dynamic(poster)
 		}
 		if a.gridView || ui.ShapeText(f.Name, style.FontSize(t.FontSize), 0).Width > name.Bounds().W {
-			ui.Text(f.Name).Style(style.FontWeight(600))
+			ui.Text(f.Name).Style(style.FontWeight(600), style.Balance(true))
 		}
-		ui.Text(kindLabel(f) + " · " + humanSize(f.Size)).Style(style.TextColor(t.TextMuted))
+		figure(kindLabel(f) + " · " + humanSize(f.Size)).Style(style.TextColor(t.TextMuted))
 		if controls != nil {
 			controls()
 		}
@@ -771,15 +713,15 @@ func pathCrumbs(t *ui.Theme, p *palette, labels []string, fit func() crumbFold, 
 			last := i == len(labels)-1
 			// The tip tells the whole path, as the name may be cut short.
 			tip := strings.Join(labels[:i+1], " / ")
-			crumb := ui.ButtonBase().Key(i).Label(label).Tooltip(tip).Style(style.Padding(0, 3, 0, 3), style.Radius(4), style.NoShrink(true), style.FontSize(14)).
+			crumb := ui.ButtonBase().Key(i).Label(label).Tooltip(tip).Style(style.Padding(0, 3, 0, 3), style.Radius(4), style.NoShrink(true), panelText).
 				Style(rowEnter)
 			if last {
-				crumb.Style(style.FontWeight(700), style.Shrink(1), style.MinWidth(0))
+				crumb.Style(style.FontWeight(600), style.Shrink(1), style.MinWidth(0))
 			} else {
 				crumb.Style(style.HitSlop(5, 3), style.FontWeight(500), style.TextColor(t.TextMuted), style.Hover(style.Background(p.Hover), style.TextColor(t.Text)))
 				crumb.OnClick(func() { visit(i) })
 			}
-			crumb.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
+			crumb.Children(func() { ui.Text(label).Style(style.SingleLine(true)).TruncateMiddle() })
 		}
 	})
 }
@@ -814,7 +756,7 @@ func (a *App) foldTools(path, room float32) bool {
 // foldedCrumbs lists hidden parents nearest first, as in Finder.
 func foldedCrumbs(t *ui.Theme, p *palette, labels []string, fold crumbFold, visit func(int)) {
 	b := ui.ButtonBase().Key("folded").Label("上层文件夹").Tooltip(strings.Join(labels[fold.first:fold.end], " / ")).
-		Style(style.Padding(0, 4, 0, 4), style.Radius(4), style.NoShrink(true), style.FontSize(14), style.FontWeight(500), style.TextColor(t.TextMuted))
+		Style(style.Padding(0, 4, 0, 4), style.Radius(4), style.NoShrink(true), panelText, style.FontWeight(500), style.TextColor(t.TextMuted))
 	b.Style(style.HitSlop(5, 3), style.Hover(style.Background(p.Hover), style.TextColor(t.Text)))
 	b.Children(func() { ui.Text("…") })
 	menuButton(b, func(m *ui.Menu) {
@@ -834,9 +776,9 @@ func crumbWidths(labels []string) []float32 {
 	for i, l := range labels {
 		weight := 500
 		if i == len(labels)-1 {
-			weight = 700
+			weight = 600
 		}
-		w := ui.ShapeText(l, style.Of(style.FontSize(14), style.FontWeight(style.Weight(weight))), 0).Width
+		w := ui.ShapeText(l, style.Of(panelText, style.FontWeight(style.Weight(weight))), 0).Width
 		widths[i] = w + pad
 	}
 	return widths
@@ -853,7 +795,7 @@ func crumbsWidth(widths []float32) float32 {
 }
 
 func crumbMenuWidth() float32 {
-	return ui.ShapeText("…", style.Of(style.FontSize(14), style.FontWeight(500)), 0).Width + 8
+	return ui.ShapeText("…", style.Of(panelText, style.FontWeight(500)), 0).Width + 8
 }
 
 // The browser keeps the nearest parents, folding even the root if the

@@ -170,5 +170,5 @@ func dirPathLabel(dir string) string {
 }
 
 func fullTime(unix int64) string {
-	return time.Unix(unix, 0).Format("2006年1月2日 15:04:05")
+	return time.Unix(unix, 0).Format("2006 年 1 月 2 日 15:04:05")
 }

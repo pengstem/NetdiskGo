@@ -565,7 +565,8 @@ func TestMarkdownLinks(t *testing.T) {
 	src := "[网站](https://example.com)\n\n[本地文件](file:///tmp/demo)\n\n[跳转](#target)\n\n" + strings.Repeat("正文\n\n", 40) + "# Target\n"
 	a, pv := new(App), &previewState{markdown: src}
 	tt := ui.NewTester(func() {
-		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.mdView(pv) })
+		sc := ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill))
+		sc.Children(func() { a.mdView(pv, sc) })
 	}, 400, 200)
 	defer tt.Close()
 	for _, label := range []string{"网站", "本地文件", "跳转"} {

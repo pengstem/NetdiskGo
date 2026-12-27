@@ -53,7 +53,7 @@ func humanTime(unix int64, now time.Time) string {
 	case d < 24*time.Hour && t.Day() == now.Day():
 		return fmt.Sprintf("%d 小时前", int(d.Hours()))
 	case t.Year() == now.Year():
-		return t.Format("1月2日 15:04")
+		return t.Format("1 月 2 日 15:04")
 	}
 	return t.Format("2006/01/02")
 }
@@ -69,7 +69,7 @@ func stampTime(unix int64, now time.Time) string {
 	case t.Year() == y.Year() && t.YearDay() == y.YearDay():
 		return "昨天 " + t.Format("15:04")
 	case t.Year() == now.Year():
-		return t.Format("1月2日 15:04")
+		return t.Format("1 月 2 日 15:04")
 	}
 	return t.Format("2006/1/2")
 }

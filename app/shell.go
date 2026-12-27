@@ -216,8 +216,7 @@ func (a *App) nav(t *ui.Theme, p *palette) {
 	list.Children(func() {
 		for i, it := range items {
 			if i == navSplit {
-				ui.Text(navSection).Style(style.Height(navHeader-navGap), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Faint), style.SingleLine(true)).Style(style.Padding(12, 8, 0, 8))
-
+				ui.Text(navSection).Style(style.Height(navHeader-navGap), captionText, style.FontWeight(600), style.TextColor(t.TextMuted.Mix(t.Text, 0.1)), style.SingleLine(true)).Style(style.Padding(12, 8, 0, 8))
 			}
 			ui.DynamicOn(func() bool { return i == chosen() }, func(on bool) { a.navRow(t, p, it, on) })
 		}
@@ -226,9 +225,9 @@ func (a *App) nav(t *ui.Theme, p *palette) {
 
 func (a *App) navRow(t *ui.Theme, p *palette, it navItem, on bool) ui.Element {
 	row := ui.ButtonBase().Label(it.label).Style(style.Height(navRowHeight), style.Radius(6), style.Padding(0, 6, 0, 6), style.Gap(8), style.Justify(style.Start), style.Align(style.Center))
-	text, value := t.Text, t.TextMuted
+	text, value := t.Text, t.TextMuted.Mix(t.Text, 0.1)
 	if on {
-		text, value = t.AccentText, t.AccentText.Alpha(0.85)
+		text, value = t.AccentText, t.AccentText
 	} else {
 		row.Style(style.Hover(style.Background(p.Hover)))
 	}
@@ -249,7 +248,7 @@ func (a *App) navRow(t *ui.Theme, p *palette, it navItem, on bool) ui.Element {
 			navGlyph(pt, ui.Rect{X: r.X + 3, Y: r.Y + 3, W: r.W - 6, H: r.H - 6}, it.path, ms, white)
 		})
 		ui.Text(it.label).Style(style.SingleLine(true), style.Grow(1))
-		ui.Text(func() string { a.revision.Get(); return a.navValue(it.path) }).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.FontSize(11), style.TextColor(value)).ContentTransition(ui.ContentTransition{Numeric: true})
+		ui.Text(func() string { a.revision.Get(); return a.navValue(it.path) }).Style(style.FontFeatures("tnum"), style.SingleLine(true), captionText, style.TextColor(value)).ContentTransition(ui.ContentTransition{Numeric: true})
 	})
 	row.OnClick(func() {
 		if a.router.Path() != it.path {
@@ -329,7 +328,7 @@ func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 					a.router.Back()
 				})
 			}
-			ui.Text(a.router.Title).Style(style.FontSize(14), style.FontWeight(700), style.SingleLine(true), style.NoShrink(true))
+			ui.Text(a.router.Title).Style(panelText, style.FontWeight(600), style.SingleLine(true), style.NoShrink(true))
 			ui.Spacer()
 			ui.Dynamic(func() {
 				a.revision.Get()

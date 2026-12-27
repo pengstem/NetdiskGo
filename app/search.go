@@ -123,8 +123,8 @@ func (a *App) searchResults(t *ui.Theme, p *palette, q, from, in string) {
 					row.Children(func() {
 						a.fileIcon(t, p, &f, 28)
 						ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
-							wholeOnHover(ui.Text(f.Name).Style(style.SingleLine(true)).HighlightText(&ui.TextHighlight{Terms: func() []string { return []string{q} }, Color: t.Accent.Alpha(0.25)}), f.Name)
-							wholeOnHover(ui.Text(path.Dir(f.Path)).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true)).TruncateStart(), path.Dir(f.Path))
+							wholeOnHover(ui.Text(f.Name).TruncateMiddle().Style(style.SingleLine(true)).HighlightText(&ui.TextHighlight{Terms: func() []string { return []string{q} }, Color: t.Accent.Alpha(0.25)}), f.Name)
+							wholeOnHover(ui.Text(path.Dir(f.Path)).Style(captionText, style.TextColor(t.TextMuted), style.SingleLine(true)).TruncateMiddle(), path.Dir(f.Path))
 						})
 						if !f.IsDir {
 							figure(humanSize(f.Size)).Style(style.Width(90), style.TextAlign(style.End), style.TextColor(t.TextMuted))

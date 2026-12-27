@@ -24,7 +24,7 @@ type palette struct {
 	Selected s.Color // chosen rows while their list has not the focus
 	Scrim    s.Color // behind dialogs and previews
 	Hairline s.Color // separators and outlines
-	Faint    s.Color // the quietest text: section titles, units, hints
+	Faint    s.Color // decorative icons and inactive marks
 	Shadow   s.Color // under dialogs, menus and thumbs
 	Folder   s.Color
 	VIP      s.Color // membership labels
@@ -57,7 +57,7 @@ func init() {
 	t.Selection = accentLight.Alpha(0.22)
 	t.Focus = accentLight.Alpha(0.5)
 	t.Radius = 6
-	t.FontSize = 13
+	t.FontSize = labelSize
 	lightTheme = t
 	lightPalette = palette{
 		Sidebar:  s.Hex("#ececee"),
@@ -94,7 +94,7 @@ func init() {
 	d.Selection = accentDark.Alpha(0.35)
 	d.Focus = accentDark.Alpha(0.6)
 	d.Radius = 6
-	d.FontSize = 13
+	d.FontSize = labelSize
 	darkTheme = d
 	darkPalette = palette{
 		Sidebar:  s.Hex("#262628"),

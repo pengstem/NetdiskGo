@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
@@ -67,7 +68,7 @@ type previewState struct {
 	linkCancel  context.CancelFunc
 	hasOutline  *ui.Signal[bool]
 	hideOutline bool
-	source      bool // show a Markdown file's source
+	source      bool // view the original text in the source editor
 
 	doc       *document.Doc
 	pages     []pdfPage
@@ -261,17 +262,35 @@ func (a *App) loadPreview(pv *previewState) {
 					SoftWrap: pv.kind != kindCode, NoStickyScroll: pv.kind != kindCode,
 					BracketColors: pv.kind == kindCode,
 				}
-				if pv.kind != kindCode {
-					pv.ed.LineHeight = 1.8 // more leading for Chinese prose
+				if pv.kind == kindMarkdown {
+					pv.ed.LineHeight = 1.8
+				}
+				if pv.kind == kindText {
+					pv.setTextSource(!strings.EqualFold(path.Ext(pv.file.Name), ".txt"))
 				}
 			})
 		}
 	}()
 }
 
+// Both presentations share one virtualized editor, buffer, search and
+// selection. A log or configuration opens with its original line numbers.
+func (pv *previewState) setTextSource(source bool) {
+	pv.source = source
+	ed := &pv.ed
+	ed.NoActiveLine, ed.NoIndentGuides, ed.NoFolding = !source, !source, !source
+	if source {
+		ed.Font, ed.LineHeight = editor.Font{}, 0
+		ed.LineNumbers, ed.CursorShape = editor.LineNumbersOn, editor.CursorBar
+	} else {
+		ed.Font, ed.LineHeight = editor.Font{Family: "system-ui", Size: readingSize}, readingLeading
+		ed.LineNumbers, ed.CursorShape = editor.LineNumbersOff, editor.CursorNone
+	}
+}
+
 func previewError(err error) string {
 	if errors.Is(err, remote.ErrTooLarge) {
-		return "文件太大，不在内存中预览。可以下载后查看。"
+		return "文件过大，无法直接预览。\n请下载后查看。"
 	}
 	return err.Error()
 }
@@ -407,7 +426,7 @@ func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
 		lk := pv.kind.look(p)
 		ui.Icon(icon(lk.icon)).Style(style.FontSize(18), style.TextColor(style.RGBA(236, 236, 232, 0.6)))
 		ui.Column().Style(style.Gap(1), style.Shrink(1)).Children(func() {
-			ui.Text(pv.file.Name).Style(style.FontWeight(500), style.SingleLine(true))
+			ui.Text(pv.file.Name).Style(style.FontWeight(500), style.SingleLine(true)).TruncateMiddle().TooltipTruncated()
 			ui.Text(func() string {
 				pv.changed.Get()
 				meta := lk.label + " · " + humanSize(pv.file.Size)
@@ -422,7 +441,7 @@ func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
 					meta += " · " + itoa(pv.groupIndex()+1) + " / " + itoa(n)
 				}
 				return meta
-			}).Style(style.FontSize(t.Rem(0.82)), style.TextColor(white.Alpha(0.6)), style.SingleLine(true))
+			}).Style(captionText, style.FontFeatures("tnum"), style.TextColor(white.Alpha(0.6)), style.SingleLine(true))
 		})
 		ui.Spacer()
 		if pv.zoomable() {
@@ -468,6 +487,15 @@ func (a *App) previewBar(t *ui.Theme, p *palette, pv *previewState) {
 					label = "预览"
 				}
 				glassButton("file-code", label).OnClick(func() { pv.finding.Set(false); pv.source = !src; pv.invalidate() })
+			})
+		}
+		if pv.kind == kindText && pv.buf != nil {
+			ui.DynamicOn(func() bool { pv.changed.Get(); return pv.source }, func(src bool) {
+				ic, label := "file-code", "源文本"
+				if src {
+					ic, label = "file-text", "阅读视图"
+				}
+				glassButton(ic, label).OnClick(func() { pv.setTextSource(!src); pv.invalidate() })
 			})
 		}
 		if pv.kind == kindAudio || pv.kind == kindVideo {
@@ -624,15 +652,15 @@ func (a *App) previewLoading(t *ui.Theme, p *palette, pv *previewState) {
 			a.revision.Get()
 			return "正在载入到内存 · " + humanSize(int64(float64(pv.progress)*float64(pv.file.Size))) + " / " + humanSize(pv.file.Size)
 		}).
-			Style(style.FontSize(t.Rem(0.86)), style.TextColor(style.RGBA(244, 245, 248, 0.6)), style.FontFeatures("tnum"))
+			Style(captionText, style.SingleLine(true), style.TextColor(style.RGBA(244, 245, 248, 0.6)), style.FontFeatures("tnum"))
 	})
 }
 
 func (a *App) previewMessage(t *ui.Theme, p *palette, pv *previewState, ic, msg string) {
 	ui.Column().Style(style.Width(360), style.Padding(24), style.Gap(12), style.Radius(8), style.Align(style.Center), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: -12, Color: style.RGBA(0, 0, 0, 0.45)})).Style(popIn).Children(func() {
 		ui.Icon(icon(ic)).Style(style.FontSize(28), style.TextColor(p.Faint))
-		ui.Text(pv.file.Name).Style(style.FontWeight(500), style.TextAlign(style.Center), style.MaxLines(2))
-		ui.Text(msg).Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center))
+		ui.Text(pv.file.Name).Style(style.FontWeight(500), style.TextAlign(style.Center), style.MaxLines(2)).TruncateMiddle().TooltipTruncated()
+		ui.Text(msg).Style(messageText, style.Balance(true), style.TextColor(t.TextMuted), style.TextAlign(style.Center))
 		ui.Row().Style(style.Gap(8)).Style(style.MarginTop(6)).Children(func() {
 			pill(t, p, "download", "下载到本地", true).OnClick(func() {
 				a.downloadPreview(pv)
@@ -795,8 +823,8 @@ func (a *App) textViewer(t *ui.Theme, p *palette, pv *previewState) {
 		Style(previewEnter(8))
 	panel.Children(func() {
 		ui.Shortcut(ui.Cmd, ui.KeyF, pv.find)
-		ui.DynamicOn(func() bool { pv.changed.Get(); return pv.kind == kindMarkdown && !pv.source }, func(rendered bool) {
-			if rendered {
+		ui.DynamicOn(func() bool { pv.changed.Get(); return !pv.source && (pv.kind == kindMarkdown || pv.kind == kindText) }, func(reading bool) {
+			if reading && pv.kind == kindMarkdown {
 				query, match := ui.NewSignal(""), ui.NewSignal(0)
 				found := &ui.TextHighlight{Terms: func() []string {
 					if !pv.finding.Get() {
@@ -808,8 +836,16 @@ func (a *App) textViewer(t *ui.Theme, p *palette, pv *previewState) {
 				a.markdownViewer(t, p, pv, found)
 				return
 			}
-			ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-				editor.View(&pv.ed).Style(style.Grow(1), style.MinWidth(0))
+			row := ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch), style.Justify(style.Center))
+			if reading {
+				row.Style(style.Padding(28, 32))
+			}
+			row.Children(func() {
+				ed := editor.View(&pv.ed)
+				ed.Style(style.Grow(1), style.MinWidth(0))
+				if reading {
+					ed.Style(style.MaxWidth(readingWidth + 18)) // editor inset and scrollbar
+				}
 				if pv.kind == kindCode && pv.buf.LineCount() >= 50 {
 					ui.DynamicOn(func() bool { return panel.Size().Get().Width >= 720 }, func(wide bool) {
 						if wide {
@@ -831,9 +867,10 @@ func (a *App) markdownViewer(t *ui.Theme, p *palette, pv *previewState, found *u
 	c := ui.Current()
 	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		var md *markdown.ViewElement
-		ui.ScrollView().Key("md").Style(style.Grow(1), style.MinWidth(0), style.Padding(28, 40, 40, 40)).Children(func() {
-			md = a.mdView(pv)
-			md.Element.HighlightText(found)
+		sc := ui.ScrollView().Key("md").Style(style.Grow(1), style.MinWidth(0), style.Padding(28, 40, 40, 40))
+		sc.Children(func() {
+			md = a.mdView(pv, sc)
+			md.Element.Style(style.Width(style.Fill), style.MaxWidth(readingWidth), style.Margin(0, style.AutoMargin), style.Pretty(true)).HighlightText(found)
 		})
 		// Read the rendered document once so duplicate headings keep the renderer's anchors.
 		headings := md.Headings()
@@ -848,7 +885,7 @@ func (a *App) markdownViewer(t *ui.Theme, p *palette, pv *previewState, found *u
 				ui.Text("目录").Style(style.FontWeight(600), style.TextColor(t.TextMuted), style.PaddingStart(10))
 				ui.List(headings, func(h markdown.Heading) string { return h.Anchor }, func(h markdown.Heading, _ ui.ListRow) {
 					b := ui.ButtonBase().Label("跳转到 "+h.Text).Tooltip(h.Text).Style(style.Height(30), style.Width(style.Fill), style.Justify(style.Start), style.Align(style.Center), style.PaddingStart(10+float32(h.Level-1)*12), style.PaddingEnd(6), style.Radius(6), style.Hover(style.Background(p.Hover)))
-					b.Children(func() { ui.Text(h.Text).Style(style.SingleLine(true), style.FontSize(13)) })
+					b.Children(func() { ui.Text(h.Text).Style(style.SingleLine(true), labelText) })
 					b.OnClick(func() { md.ScrollToAnchor(h.Anchor) })
 				}).RowHeight(30).Style(style.Grow(1))
 			})
@@ -856,12 +893,50 @@ func (a *App) markdownViewer(t *ui.Theme, p *palette, pv *previewState, found *u
 	})
 }
 
-func (a *App) mdView(pv *previewState) *markdown.ViewElement {
+func (a *App) mdView(pv *previewState, sc ui.Element) *markdown.ViewElement {
 	c := ui.Current()
 	opts := new(markdown.Options)
 	opts.EnableFrontmatter()
 	opts.Theme = markdown.DefaultTheme(ui.Untrack(c.Theme))
+	opts.Theme.FontSize = readingSize
+	opts.Theme.LineHeight = readingLeading
+	for i, size := range []float32{titleSize, 18, 16, 15, 14, 13} {
+		opts.Theme.Headings[i].Size = size / readingSize
+		opts.Theme.Headings[i].Weight = 600
+	}
+	// Lend the gutters to wide blocks. In narrow windows, code wraps
+	// and tables still scroll horizontally.
+	size := sc.Size()
+	wide := style.MarginX(func() float32 { return -max(0, (size.Get().Width-80-readingWidth)/2) })
 	opts.WrapCode = true
+	opts.CodeBlock = func(b *markdown.CodeBlockView) {
+		box := markdown.DefaultCodeBlock(b)
+		// Estimate columns without shaping the block twice. Averaging
+		// bytes and runes counts ASCII once and Chinese characters twice.
+		const columns = 76
+		for line := range strings.Lines(b.Code()) {
+			line = strings.TrimSuffix(line, "\n")
+			if len(line) > columns && len(line)+utf8.RuneCountInString(line) > 2*columns {
+				box.Style(wide)
+				break
+			}
+		}
+	}
+	if strings.Contains(pv.markdown, "|") {
+		opts.Block = func(d *parser.Document, i int) bool {
+			b := d.Block(i)
+			if b.Kind != parser.Table || b.Parent != 0 || len(b.Align) < 4 {
+				return false
+			}
+			src := d.Source()[b.Start:b.End]
+			// Reference links and footnotes need the original document.
+			if strings.Contains(src, "[") {
+				return false
+			}
+			markdown.View(src, &markdown.Options{Theme: opts.Theme, ShareSelection: true, OnLink: opts.OnLink}).Style(wide)
+			return true
+		}
+	}
 	opts.OnLink = func(dest string) bool {
 		u, err := url.Parse(dest)
 		if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" || path.IsAbs(u.Path) || strings.Contains(u.Path, `\`) {
@@ -911,7 +986,7 @@ func (pv *previewState) find() {
 	if pv.kind == kindMarkdown && !pv.source {
 		pv.finding.Set(true)
 	} else {
-		pv.ed.Find("")
+		pv.ed.Run(editor.Find)
 	}
 }
 
@@ -1219,7 +1294,7 @@ func (a *App) audioPlayer(t *ui.Theme, p *palette, pv *previewState) {
 	})
 	ui.Column().Style(style.Width(400), style.Padding(24), style.Gap(16), style.Radius(8), style.Align(style.Center), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: -12, Color: style.RGBA(0, 0, 0, 0.45)})).Style(popIn).Children(func() {
 		ui.Icon(icon("music")).Style(style.FontSize(28), style.TextColor(p.Faint)).Style(style.MarginTop(8))
-		ui.Text(strings.TrimSuffix(pv.file.Name, path.Ext(pv.file.Name))).Style(style.FontSize(15), style.FontWeight(600), style.TextAlign(style.Center), style.MaxLines(2))
+		ui.Text(strings.TrimSuffix(pv.file.Name, path.Ext(pv.file.Name))).Style(dialogHeading, style.TextAlign(style.Center), style.MaxLines(2)).TruncateMiddle().TooltipTruncated()
 		slider := ui.Slider(seek, 0, 1).Style(style.Width(style.Fill)).Label("进度").OnChange(func() {
 			if dur > 0 {
 				pl.Seek(time.Duration(seek.Peek() * float64(dur)))
@@ -1227,9 +1302,9 @@ func (a *App) audioPlayer(t *ui.Theme, p *palette, pv *previewState) {
 		})
 		pointerTip(slider, func(f float32) string { return clock(time.Duration(float64(f) * float64(dur))) })
 		ui.Row().Style(style.Width(style.Fill)).Children(func() {
-			ui.Text(func() string { return clock(pos.Get()) }).Style(style.FontFeatures("tnum")).Style(style.FontSize(12), style.TextColor(t.TextMuted))
+			ui.Text(func() string { return clock(pos.Get()) }).Style(style.FontFeatures("tnum")).Style(detailText, style.TextColor(t.TextMuted))
 			ui.Spacer()
-			figure(clock(dur)).Style(style.FontSize(12), style.TextColor(t.TextMuted))
+			figure(clock(dur)).Style(detailText, style.TextColor(t.TextMuted))
 		})
 		btn := ui.ButtonBase().Label(func() string {
 			if playing.Get() {

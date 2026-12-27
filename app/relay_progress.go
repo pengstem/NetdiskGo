@@ -78,7 +78,7 @@ func (a *App) relayRow(t *ui.Theme, p *palette, r *relayState, task *relayTask, 
 					return r.progress.name
 				}
 				return name
-			}).Style(s.Grow(1), s.Shrink(1), s.SingleLine(true), s.FontWeight(500)).TooltipTruncated().TooltipAtPointer(s.Horizontal)
+			}).Style(s.Grow(1), s.Shrink(1), s.SingleLine(true), s.FontWeight(500)).TruncateMiddle().TooltipTruncated().TooltipAtPointer(s.Horizontal)
 			color := t.TextMuted
 			if task.failed {
 				color = t.Danger
@@ -103,7 +103,7 @@ func (a *App) relayRow(t *ui.Theme, p *palette, r *relayState, task *relayTask, 
 					text += " · 剩余 " + humanDuration(max(time.Second, time.Duration(float64(v.size-v.sent)/v.up)*time.Second))
 				}
 				return text
-			}).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(color), s.SingleLine(true), s.MaxWidth(s.Percent(55))).TooltipTruncated().TooltipAtPointer(s.Horizontal)
+			}).Style(detailText, s.FontFeatures("tnum"), s.TextColor(color), s.SingleLine(true), s.MaxWidth(s.Percent(55))).TooltipTruncated().TooltipAtPointer(s.Horizontal)
 			if cancel != nil {
 				label := "移出队列"
 				if running {
@@ -113,7 +113,7 @@ func (a *App) relayRow(t *ui.Theme, p *palette, r *relayState, task *relayTask, 
 			}
 		})
 		route := providerName(task.src.provider) + " · " + task.src.name + "  " + relayPath(task.from) + "   →   " + providerName(task.dst.provider) + " · " + task.dst.name + "  " + relayPath(task.to)
-		wholeOnHover(ui.Text(route).Style(s.PaddingStart(26), s.SingleLine(true), s.FontSize(12), s.TextColor(t.TextMuted)), route)
+		wholeOnHover(ui.Text(route).TruncateMiddle().Style(s.PaddingStart(26), s.SingleLine(true), detailText, s.TextColor(t.TextMuted)), route)
 		if running {
 			transferBar(p, t, t.Accent, func() float32 { a.revision.Get(); return float32(r.progress.sent) / float32(max(1, r.progress.size)) })
 		}

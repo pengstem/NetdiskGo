@@ -29,7 +29,7 @@ func TestQuarkMembershipDisplay(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(time.Second)
 	a.openSettings()
-	waitFor(t, tt, "夸克网盘 · 会员至 2030年2月3日 08:05")
+	waitFor(t, tt, "夸克网盘 · 会员至 2030 年 2 月 3 日 08:05")
 	a.updateFor(c, func() { a.applyMembership(quark.Membership{VIP: 0, Quota: baidu.Quota{Total: 200}}) })
 	waitFor(t, tt, "夸克网盘 · 普通用户")
 	if a.sess.user == u || !a.sess.user.VIPUntil.IsZero() || a.sess.quota.Total != 200 || u.VIP != 2 {

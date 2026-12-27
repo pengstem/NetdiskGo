@@ -313,8 +313,8 @@ func (a *App) emptyFolder(t *ui.Theme, p *palette, l *listing) {
 		ui.Box().Style(style.Width(52), style.Height(52), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Group)).Style(style.MarginBottom(8)).Children(func() {
 			ui.Icon(icon("folder-open")).Style(style.FontSize(24), style.TextColor(p.Faint))
 		})
-		ui.Text("这里还空着").Style(style.FontSize(15), style.FontWeight(600))
-		ui.Text("新建一个文件夹，或把文件拖进窗口上传").Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center), style.MaxWidth(360))
+		ui.Text("这里还空着").Style(dialogHeading)
+		ui.Text("新建一个文件夹，或把文件拖进窗口上传").Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center), messageText, style.Balance(true), style.MaxWidth(360))
 		a.makerRow(t, p, l, true).Style(style.Width(320)).Style(style.MarginTop(14))
 	})
 }

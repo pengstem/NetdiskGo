@@ -72,9 +72,9 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 			}
 			frame.Children(func() { avatar(t, s, 28) })
 			ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
-				ui.Text(s.user.Name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
+				ui.Text(s.user.Name).Style(detailText, style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
 				if q := s.quota; q.Total > 0 {
-					figure("已用 "+humanSize(q.Used)+" / "+humanSize(q.Total)).Style(style.FontSize(11), style.TextColor(t.TextMuted))
+					figure("已用 "+humanSize(q.Used)+" / "+humanSize(q.Total)).Style(captionText, style.TextColor(t.TextMuted))
 				}
 			})
 		})
@@ -91,9 +91,9 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 				frac := float32(float64(q.Used) / float64(q.Total))
 				ui.Column().Style(style.Padding(6, 8, 8, 8)).Style(style.Gap(6)).Children(func() {
 					ui.Row().Children(func() {
-						ui.Text("网盘空间").Style(style.FontSize(12), style.TextColor(t.TextMuted))
+						ui.Text("网盘空间").Style(detailText, style.TextColor(t.TextMuted))
 						ui.Spacer()
-						figure(itoa(int(frac*100+0.5))+"%").Style(style.FontSize(12), style.FontWeight(600))
+						figure(itoa(int(frac*100+0.5))+"%").Style(detailText, style.FontWeight(600))
 					})
 					ui.Box().Style(style.Height(4), style.Radius(2), style.Background(p.Control), style.Overflow(style.Clip)).Children(func() {
 						ui.Box().Style(style.Height(4), style.Radius(2), style.Background(quotaColor(t, frac)), style.Width(style.Percent(min(frac, 1)*100)))
@@ -151,7 +151,7 @@ func accountIdentity(t *ui.Theme, provider, name string, current bool) {
 		ui.Icon(icon("check")).Style(style.FontSize(14), style.TextColor(t.Accent))
 	}
 	ui.Spacer()
-	ui.Text(providerName(provider)).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.NoShrink(true))
+	ui.Text(providerName(provider)).Style(captionText, style.TextColor(t.TextMuted), style.NoShrink(true))
 }
 
 // avatar is the profile photo of who is signed in, round, a person on the

@@ -106,11 +106,14 @@ func paths(files []baidu.File) []string {
 	return out
 }
 
-func countLabel(files []baidu.File) string {
+func countLabel(prefix string, files []baidu.File) string {
 	if len(files) == 1 {
-		return "「" + files[0].Name + "」"
+		return prefix + "「" + files[0].Name + "」"
 	}
-	return itoa(len(files)) + " 项"
+	if prefix != "" {
+		prefix += " "
+	}
+	return prefix + itoa(len(files)) + "\u00a0项"
 }
 
 // remove moves files to the recycle bin and offers undo in a toast.
@@ -133,7 +136,7 @@ func (a *App) remove(dir string, files []baidu.File) {
 				return
 			}
 			a.pendingToasts = append(a.pendingToasts, ui.Toast{
-				Title: "已将" + countLabel(files) + "移到回收站", Type: "success", Action: "撤销", Timeout: undoToast,
+				Title: countLabel("已将", files) + "移到回收站", Type: "success", Action: "撤销", Timeout: undoToast,
 				OnAction: func() {
 					if a.sess != s {
 						return
@@ -203,9 +206,9 @@ func dirLabel(dir string) string {
 
 func dialogTitle(t *ui.Theme, title, detail string) {
 	ui.Column().Style(style.Gap(4)).Children(func() {
-		ui.Text(title).Style(style.FontSize(15), style.FontWeight(600))
+		ui.Text(title).Style(dialogHeading, style.MaxLines(2), style.FontFeatures("tnum")).TruncateMiddle().TooltipTruncated()
 		if detail != "" {
-			ui.Text(detail).Style(style.TextColor(t.TextMuted), style.SingleLine(true))
+			ui.Text(detail).Style(messageText, style.TextColor(t.TextMuted), style.FontFeatures("tnum"), style.MaxLines(2)).TruncateMiddle().TooltipTruncated()
 		}
 	})
 }
@@ -213,7 +216,7 @@ func dialogTitle(t *ui.Theme, title, detail string) {
 func (a *App) dialogError(t *ui.Theme) {
 	ui.DynamicOn(func() string { a.revision.Get(); return a.dlg.err }, func(err string) {
 		if err != "" {
-			ui.Text(err).Style(style.TextColor(t.Danger), rowEnter)
+			ui.Text(err).Style(messageText, style.TextColor(t.Danger), rowEnter)
 		}
 	})
 }

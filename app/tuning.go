@@ -162,7 +162,8 @@ func (a *App) runTune(announce bool) {
 				a.toast("测速完成，已保留手动设置的连接数和文件数", "success")
 				return
 			}
-			a.toast("已根据测速优化：每个文件 "+itoa(cfg.Threads)+" 个连接，同时 "+itoa(cfg.Parallel)+" 个文件，约 "+humanSpeed(res.Total(cfg)), "success")
+			speed := strings.ReplaceAll(humanSpeed(res.Total(cfg)), " ", "\u00a0")
+			a.toast("已根据测速优化：每个文件 "+itoa(cfg.Threads)+"\u00a0个连接，同时 "+itoa(cfg.Parallel)+"\u00a0个文件，约 "+speed, "success")
 		})
 	}()
 }
@@ -295,7 +296,7 @@ func (a *App) tuneResult(t *ui.Theme, p *palette, cfg tune.Config) {
 				d.Style(style.Hover(style.Background(p.Hover), style.TextColor(t.Text)))
 				turn := map[bool]float32{true: 1}[a.tuneOpen]
 				d.Children(func() {
-					ui.Text("详情").Style(style.FontSize(12), style.SingleLine(true))
+					ui.Text("详情").Style(detailText, style.SingleLine(true))
 					ui.Icon(icon("chevron-down")).Style(style.FontSize(12)).Style(style.Rotate(turn * 180))
 				})
 				d.OnClick(func() {
@@ -407,7 +408,7 @@ func shortHost(h string) string {
 func tuneCardView(t *ui.Theme, p *palette, k tuneCard, i int) {
 	ui.Column().Key(k.title).Style(style.Grow(1), style.Basis(0), style.Shrink(1), style.Gap(10), style.Padding(12, 14), style.Radius(10), style.Background(p.Card)).Children(func() {
 		ui.Column().Style(style.Gap(2)).Children(func() {
-			ui.Text(k.title).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(t.TextMuted), style.SingleLine(true))
+			ui.Text(k.title).Style(captionText, style.FontWeight(500), style.TextColor(t.TextMuted), style.SingleLine(true))
 			ui.Row().Style(style.Gap(8), style.Align(style.End)).Children(func() {
 				ui.Row().Style(style.Gap(3), style.Align(style.End), style.Shrink(1)).Children(func() {
 					reveal := ui.Keyframes([]ui.Keyframe{{At: 0, Value: 0}, {At: motionPanel.Duration, Value: 1, Ease: easeStandard}}, ui.KeyframeOptions{Delay: time.Duration(i) * 35 * time.Millisecond})
@@ -415,12 +416,12 @@ func tuneCardView(t *ui.Theme, p *palette, k tuneCard, i int) {
 						ui.Text(k.value).Style(style.Blur(func() float32 { return 3 * (1 - reveal.Get()) }), style.RotateX(func() float32 { return -45 * (1 - reveal.Get()) }))
 					}).Style(style.FontFeatures("tnum"), style.SingleLine(true), style.FontSize(22), style.FontWeight(600), style.Shrink(1))
 					if k.unit != "" {
-						ui.Text(k.unit).Style(style.FontSize(12), style.TextColor(t.TextMuted), style.SingleLine(true)).Style(style.Padding(0, 0, 3, 0))
+						ui.Text(k.unit).Style(detailText, style.TextColor(t.TextMuted), style.SingleLine(true)).Style(style.Padding(0, 0, 3, 0))
 					}
 				})
 				ui.Box().Style(style.Grow(1))
 				if k.speed > 0 {
-					figure(humanSpeed(k.speed)).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(t.Accent)).Style(style.Padding(0, 0, 3, 0))
+					figure(humanSpeed(k.speed)).Style(detailText, style.FontWeight(600), style.TextColor(t.Accent)).Style(style.Padding(0, 0, 3, 0))
 				}
 			})
 		})
@@ -435,7 +436,7 @@ func tuneCardView(t *ui.Theme, p *palette, k tuneCard, i int) {
 			})
 		}
 		if k.note != "" {
-			ui.Text(k.note).Style(style.FontSize(11), style.TextColor(t.Warning), style.SingleLine(true))
+			ui.Text(k.note).Style(captionText, style.TextColor(t.Warning), style.SingleLine(true))
 		}
 	})
 }
@@ -490,11 +491,10 @@ func tuneColumns(t *ui.Theme, p *palette, bars []tuneBar, card int, fastest floa
 					l.Tooltip(b.tip)
 				}
 				l.Children(func() {
-					label := ui.Text(b.label).Style(style.FontSize(11), style.FontFeatures("tnum"), style.SingleLine(true), style.Shrink(1))
-					speed := figure(humanSpeed(b.speed)).Style(style.FontSize(10), style.TextColor(p.Faint))
+					label := ui.Text(b.label).Style(captionText, style.FontFeatures("tnum"), style.SingleLine(true), style.Shrink(1))
+					figure(humanSpeed(b.speed)).Style(captionText, style.TextColor(t.TextMuted))
 					if b.chosen {
 						label.Style(style.FontWeight(600), style.TextColor(t.Text))
-						speed.Style(style.TextColor(t.TextMuted))
 					} else {
 						label.Style(style.TextColor(t.TextMuted))
 					}

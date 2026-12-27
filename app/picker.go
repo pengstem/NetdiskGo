@@ -69,7 +69,7 @@ func (a *App) pickerDialog(t *ui.Theme, p *palette) {
 	d := &a.dlg
 	pk := &d.picker
 	action := remote.Relocation(d.kind == dlgCopy)
-	dialogTitle(t, action.Label()+countLabel(d.files)+"到…", "")
+	dialogTitle(t, countLabel(action.Label(), d.files)+"到…", "")
 	moving := map[string]bool{}
 	for _, f := range d.files {
 		moving[f.Path] = true
@@ -196,7 +196,7 @@ func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32,
 					}
 					row.Children(func() {
 						ui.Icon(icon("folder")).Style(s.FontSize(17), s.TextColor(p.Folder))
-						wholeOnHover(ui.Text(f.Name).Style(s.Grow(1), s.SingleLine(true)), f.Name)
+						wholeOnHover(ui.Text(f.Name).TruncateMiddle().Style(s.Grow(1), s.SingleLine(true)), f.Name)
 						ui.Icon(icon("chevron-right")).Style(s.FontSize(14), s.TextColor(t.TextMuted))
 					})
 					row.OnClick(func() { open(f.Path) })
