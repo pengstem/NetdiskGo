@@ -295,6 +295,56 @@ func TestMoveWithPicker(t *testing.T) {
 	}
 }
 
+func TestMoveFromDeepFolder(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	const dir = "/资料/历年归档与原始素材/春季旅行/第二天/相机原片/精选/待整理"
+	const name = "记录.txt"
+	srv.Add(fakepan.Node{Path: dir + "/" + name, Data: []byte("hi")})
+	a.router.Push(filesRoute(dir))
+	waitFor(t, tt, name)
+	a.ask(dlgMove, dir, []baidu.File{fileNamed(t, a, dir, name)})
+	tt.Advance(400 * time.Millisecond)
+
+	mustClick(t, tt, "上层文件夹")
+	if err := chooseMenu(tt, "相机原片"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.dlg.picker.dir; got != "/资料/历年归档与原始素材/春季旅行/第二天/相机原片" {
+		t.Fatalf("folded destination = %q", got)
+	}
+	mustClick(t, tt, "资料")
+	if got := a.dlg.picker.dir; got != "/资料" {
+		t.Fatalf("shallow destination = %q", got)
+	}
+	if a.currentDir() != dir || !srv.Exists(dir+"/"+name) {
+		t.Fatal("choosing a destination changed the source before confirmation")
+	}
+	mustClick(t, tt, "移动到这里")
+	settle(tt)
+	if !srv.Exists("/资料/"+name) || srv.Exists(dir+"/"+name) {
+		t.Fatalf("move failed: %q", a.dlg.err)
+	}
+}
+
+func TestCopyToRootFromLongPath(t *testing.T) {
+	a, tt, srv := signedIn(t)
+	const dir = "/归档/备份/这是一段很长的文件夹名称即使它自己就超过了弹窗宽度也应保留根目录入口"
+	srv.Add(fakepan.Node{Path: dir + "/副本.txt", Data: []byte("hi")})
+	a.router.Push(filesRoute(dir))
+	waitFor(t, tt, "副本.txt")
+	a.ask(dlgCopy, dir, []baidu.File{fileNamed(t, a, dir, "副本.txt")})
+	tt.Advance(400 * time.Millisecond)
+	mustClick(t, tt, "我的文件")
+	if a.dlg.picker.dir != "/" || a.currentDir() != dir {
+		t.Fatalf("picker in %q, browser in %q", a.dlg.picker.dir, a.currentDir())
+	}
+	mustClick(t, tt, "复制到这里")
+	settle(tt)
+	if !srv.Exists("/副本.txt") || !srv.Exists(dir+"/副本.txt") {
+		t.Fatalf("copy failed: %q", a.dlg.err)
+	}
+}
+
 func TestSearch(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	a.search("img_231")

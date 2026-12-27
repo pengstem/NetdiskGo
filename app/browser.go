@@ -702,28 +702,14 @@ func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
 // bar does, so the folder's own name goes last: "…" opens a menu of those
 // it folded, and only a name too long for the room alone shortens.
 func (a *App) breadcrumbs(t *ui.Theme, p *palette) {
-	// Keep the measured row across folders so the next path can use its
-	// actual room on the first frame, even if the width never changes.
-	row := ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(1), style.Align(style.Center), style.Overflow(style.ClipX))
-	size := row.Size()
-	row.Children(func() {
-		ui.DynamicOn(a.currentDir, func(dir string) {
-			if dir != "" {
-				a.crumbItems(t, p, dir, size)
-			}
-		})
+	crumbRow(a.currentDir, func(dir string, size ui.Reader[ui.Size]) {
+		a.crumbItems(t, p, dir, size)
 	})
 }
 
 func (a *App) crumbItems(t *ui.Theme, p *palette, dir string, size ui.Reader[ui.Size]) {
-	parts := []string{"/"}
-	if dir != "/" {
-		parts = append(parts, strings.Split(strings.TrimPrefix(dir, "/"), "/")...)
-	}
-	labels := slices.Clone(parts)
-	labels[0] = "我的文件"
+	labels := crumbLabels(dir)
 	widths := crumbWidths(labels)
-	target := func(i int) string { return "/" + path.Join(parts[1:i+1]...) }
 	ui.Watch(size.Get, func(v, _ ui.Size) {
 		// Size is zero before layout. A laid-out row can still have no
 		// width left for the path, in which case the tools must fold.
@@ -736,28 +722,53 @@ func (a *App) crumbItems(t *ui.Theme, p *palette, dir string, size ui.Reader[ui.
 			a.folded.Set(next)
 		}
 	})
-	type fit struct {
-		from int
-		root bool
+	pathCrumbs(t, p, labels, func() crumbFold {
+		return fitCrumbs(widths, size.Get().Width)
+	}, func(dir string) { a.router.Push(filesRoute(dir)) })
+}
+
+// Keep the measured row across folders so the next path can use its
+// actual room on the first frame, even if the width never changes.
+func crumbRow(current func() string, build func(string, ui.Reader[ui.Size])) {
+	row := ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(1), style.Align(style.Center), style.Overflow(style.ClipX))
+	size := row.Size()
+	row.Children(func() {
+		ui.DynamicOn(current, func(dir string) {
+			if dir != "" {
+				build(dir, size)
+			}
+		})
+	})
+}
+
+func crumbLabels(dir string) []string {
+	labels := []string{"我的文件"}
+	if dir != "/" {
+		labels = append(labels, strings.Split(strings.TrimPrefix(dir, "/"), "/")...)
 	}
-	ui.DynamicOn(func() fit { from, root := fitCrumbs(widths, size.Get().Width); return fit{from, root} }, func(v fit) {
-		from, root := v.from, v.root
+	return labels
+}
+
+// crumbFold replaces labels[first:end] with a single menu.
+type crumbFold struct{ first, end int }
+
+func pathCrumbs(t *ui.Theme, p *palette, labels []string, fit func() crumbFold, open func(string)) {
+	visit := func(i int) { open("/" + strings.Join(labels[1:i+1], "/")) }
+	ui.DynamicOn(fit, func(fold crumbFold) {
 		chevron := func() {
 			ui.Icon(icon("chevron-right")).Style(style.FontSize(12), style.TextColor(p.Faint))
 		}
-		for i := range parts {
-			if i < from && !(i == 0 && root) {
+		for i := 0; i < len(labels); i++ {
+			if i > 0 {
+				chevron()
+			}
+			if i == fold.first && i < fold.end {
+				foldedCrumbs(t, p, labels, fold, visit)
+				i = fold.end - 1
 				continue
 			}
-			if i > 0 && (i != from || root) {
-				chevron()
-			}
-			if i == from && from > 0 {
-				a.foldedCrumbs(t, labels, from, root, target)
-				chevron()
-			}
 			label := labels[i]
-			last := i == len(parts)-1
+			last := i == len(labels)-1
 			// The tip tells the whole path, as the name may be cut short.
 			tip := strings.Join(labels[:i+1], " / ")
 			crumb := ui.ButtonBase().Key(i).Label(label).Tooltip(tip).Style(style.Padding(0, 3, 0, 3), style.Radius(4), style.NoShrink(true), style.FontSize(14)).
@@ -765,8 +776,8 @@ func (a *App) crumbItems(t *ui.Theme, p *palette, dir string, size ui.Reader[ui.
 			if last {
 				crumb.Style(style.FontWeight(700), style.Shrink(1), style.MinWidth(0))
 			} else {
-				crumb.Style(style.HitSlop(5, 3), style.FontWeight(500), style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text)))
-				crumb.OnClick(func() { a.router.Push(filesRoute(target(i))) })
+				crumb.Style(style.HitSlop(5, 3), style.FontWeight(500), style.TextColor(t.TextMuted), style.Hover(style.Background(p.Hover), style.TextColor(t.Text)))
+				crumb.OnClick(func() { visit(i) })
 			}
 			crumb.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
 		}
@@ -800,23 +811,15 @@ func (a *App) foldTools(path, room float32) bool {
 	return path > room-cost
 }
 
-// foldedCrumbs is the "…" standing for the folders the path folded, those
-// before from (but the top one when root keeps it out): a menu of them,
-// the nearest first, as Finder lists a folder's parents.
-func (a *App) foldedCrumbs(t *ui.Theme, labels []string, from int, root bool, target func(int) string) {
-	first := 0
-	if root {
-		first = 1
-	}
-	b := ui.ButtonBase().Key("folded").Label("上层文件夹").Tooltip(strings.Join(labels[first:from], " / ")).
+// foldedCrumbs lists hidden parents nearest first, as in Finder.
+func foldedCrumbs(t *ui.Theme, p *palette, labels []string, fold crumbFold, visit func(int)) {
+	b := ui.ButtonBase().Key("folded").Label("上层文件夹").Tooltip(strings.Join(labels[fold.first:fold.end], " / ")).
 		Style(style.Padding(0, 4, 0, 4), style.Radius(4), style.NoShrink(true), style.FontSize(14), style.FontWeight(500), style.TextColor(t.TextMuted))
-	b.Style(style.Hover(style.TextColor(t.Text)))
+	b.Style(style.HitSlop(5, 3), style.Hover(style.Background(p.Hover), style.TextColor(t.Text)))
 	b.Children(func() { ui.Text("…") })
 	menuButton(b, func(m *ui.Menu) {
-		for i := from - 1; i >= first; i-- {
-			m.Item(labels[i]).OnClick(func() {
-				a.router.Push(filesRoute(target(i)))
-			})
+		for i := fold.end - 1; i >= fold.first; i-- {
+			m.Item(labels[i]).Tooltip(strings.Join(labels[:i+1], " / ")).OnClick(func() { visit(i) })
 		}
 	})
 }
@@ -849,35 +852,27 @@ func crumbsWidth(widths []float32) float32 {
 	return w - crumbChevron
 }
 
-// fitCrumbs chooses which crumbs of a path, of these widths, fit in room
-// DIPs: those from from on, after a "…" for the rest when from > 0, and
-// with root the top one kept before the "…". It folds from the top down,
-// keeping the top while it can, and at worst shows "…" and the last, which
-// then shortens. No room yet (the first frame) shows them all.
-func fitCrumbs(widths []float32, room float32) (from int, root bool) {
-	if room <= 0 {
-		return 0, true
+func crumbMenuWidth() float32 {
+	return ui.ShapeText("…", style.Of(style.FontSize(14), style.FontWeight(500)), 0).Width + 8
+}
+
+// The browser keeps the nearest parents, folding even the root if the
+// current name needs the room.
+func fitCrumbs(widths []float32, room float32) crumbFold {
+	if room <= 0 || len(widths) == 1 || crumbsWidth(widths) <= room {
+		return crumbFold{}
 	}
-	const chevron = crumbChevron
-	ellipsis := ui.ShapeText("…", style.Of(style.FontSize(14), style.FontWeight(500)), 0).Width
-	ellipsis += 8 + chevron
-	tail := func(i int) float32 { return crumbsWidth(widths[i:]) }
 	last := len(widths) - 1
-	for from := 0; from <= last; from++ {
-		w := tail(from)
-		if from == 1 {
-			continue // the top kept and nothing folded is from 0
-		} else if from > 1 {
-			w += widths[0] + chevron + ellipsis
-		}
-		if w <= room {
-			return from, true
-		}
+	remaining := room - widths[0] - crumbMenuWidth() - 2*crumbChevron - widths[last]
+	if remaining < 0 || last == 1 {
+		return crumbFold{0, last}
 	}
-	if last == 0 {
-		return 0, true
+	end := last
+	for end > 2 && widths[end-1]+crumbChevron <= remaining {
+		end--
+		remaining -= widths[end] + crumbChevron
 	}
-	return last, false
+	return crumbFold{1, end}
 }
 
 // filesToolbar is the title bar's controls while browsing.

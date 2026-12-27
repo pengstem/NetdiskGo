@@ -127,9 +127,41 @@ func (a *App) moveOrCopy(action remote.Relocation, files []baidu.File, from, to 
 	})
 }
 
+// The picker already has a button for the immediate parent. Keep the root
+// and as many shallow destinations as fit, even on very deep paths.
+func fitPickerCrumbs(widths []float32, room float32) crumbFold {
+	if len(widths) <= 2 || crumbsWidth(widths) <= room {
+		return crumbFold{}
+	}
+	last := len(widths) - 1
+	remaining := room - widths[0] - crumbMenuWidth() - 2*crumbChevron - widths[last]
+	first := 1
+	for first < last-1 && widths[first]+crumbChevron <= remaining {
+		remaining -= widths[first] + crumbChevron
+		first++
+	}
+	return crumbFold{first, last}
+}
+
 // folderChooser lets the user go through the netdisk's folders to choose
 // one, pk.dir; skip names folders that cannot be chosen.
 func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32, skip map[string]bool) {
+	current := func() string { a.revision.Get(); return pk.dir }
+	open := func(dir string) {
+		pk.dir = dir
+		a.refresh()
+	}
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		iconButton(t, p, "arrow-left", "上一级").Disabled(func() bool { return current() == "/" }).
+			OnClick(func() { open(path.Dir(pk.dir)) })
+		crumbRow(current, func(dir string, size ui.Reader[ui.Size]) {
+			labels := crumbLabels(dir)
+			widths := crumbWidths(labels)
+			pathCrumbs(t, p, labels, func() crumbFold {
+				return fitPickerCrumbs(widths, size.Get().Width)
+			}, open)
+		})
+	})
 	type location struct {
 		dir     string
 		ready   bool
@@ -140,15 +172,6 @@ func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32,
 		_, ready := pk.folders[pk.dir]
 		return location{pk.dir, ready, pk.problem[pk.dir]}
 	}, func(_ location) {
-		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-			up := iconButton(t, p, "arrow-left", "上一级").Disabled(pk.dir == "/")
-			up.OnClick(func() {
-				pk.dir = path.Dir(pk.dir)
-				a.refresh()
-			})
-			ui.Icon(icon("folder")).Style(s.FontSize(16), s.TextColor(p.Folder))
-			ui.Text(dirLabel(pk.dir)).Style(s.FontWeight(600), s.SingleLine(true)).ContentTransition(ui.ContentTransition{})
-		})
 		box := ui.Column().Style(s.Height(height), s.Radius(10), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Overflow(s.Clip))
 		box.Children(func() {
 			folders, ok := a.pickerFolders(pk, pk.dir)
@@ -176,10 +199,7 @@ func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32,
 						wholeOnHover(ui.Text(f.Name).Style(s.Grow(1), s.SingleLine(true)), f.Name)
 						ui.Icon(icon("chevron-right")).Style(s.FontSize(14), s.TextColor(t.TextMuted))
 					})
-					row.OnClick(func() {
-						pk.dir = f.Path
-						a.refresh()
-					})
+					row.OnClick(func() { open(f.Path) })
 				}).Style(s.Grow(1), s.Padding(4))
 			}
 		})
