@@ -1,7 +1,7 @@
 {
   "name": "NetdiskGo",
   "identifier": "com.pengstem.baidunetgo",
-  "version": "0.24.1",
+  "version": "0.24.2",
   "out": "build",
   "updates": {
     "github": "pengstem/NetdiskGo",
