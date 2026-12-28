@@ -142,8 +142,10 @@ func TestCancelSelectedTransfers(t *testing.T) {
 	a.openTransfers(0)
 	waitFor(t, tt, "进行中 3")
 	tt.Advance(time.Second)
-	mustClick(t, tt, "选择「一.txt」")
-	mustClick(t, tt, "选择「三.txt」")
+	mustClick(t, tt, "一.txt")
+	tt.HoldModifiers(ui.Cmd)
+	mustClick(t, tt, "三.txt")
+	tt.HoldModifiers(0)
 	waitFor(t, tt, "已选 2 项")
 	mustClick(t, tt, "取消所选")
 	waitFor(t, tt, "取消所选的 2 项传输？")
@@ -183,6 +185,51 @@ func TestCancelSelectedTransfers(t *testing.T) {
 	}
 }
 
+func TestTransferDragAndMenu(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	m := a.xfer
+	m.Hold()
+	dir := t.TempDir()
+	for _, name := range []string{"一.txt", "二.txt", "三.txt"} {
+		m.AddDownload(baidu.File{Name: name, Path: "/" + name}, dir, nil)
+	}
+	a.openTransfers(0)
+	waitFor(t, tt, "进行中 3")
+	settle(tt)
+	point := func(name string) ui.Point {
+		box, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("missing row %q", name)
+		}
+		return box.Center()
+	}
+	tt.Drag(point("三.txt"), point("二.txt"))
+	waitFor(t, tt, "已选 2 项")
+	menu := func(name, label string) {
+		t.Helper()
+		tt.RightClickAt(point(name))
+		if err := chooseMenu(tt, label); err != nil {
+			t.Fatalf("menu on %s: %v (%v)", name, err, menuLabels(tt))
+		}
+	}
+	menu("二.txt", "暂停")
+	waitFor(t, tt, "继续所选")
+	if tasks := m.Tasks(); tasks[0].State != transfer.Paused || tasks[1].State != transfer.Paused || tasks[2].State != transfer.Queued {
+		t.Fatalf("paused outside the selection: %+v", tasks)
+	}
+	mustClick(t, tt, "继续所选")
+	waitFor(t, tt, "暂停所选")
+	menu("三.txt", "取消传输…")
+	waitFor(t, tt, "取消所选的 2 项传输？")
+	mustClick(t, tt, "返回")
+	settle(tt)
+	menu("一.txt", "暂停")
+	waitFor(t, tt, "已选 1 项")
+	if tasks := m.Tasks(); tasks[0].State != transfer.Queued || tasks[1].State != transfer.Queued || tasks[2].State != transfer.Paused {
+		t.Fatalf("right-click outside the selection: %+v", tasks)
+	}
+}
+
 func TestCancelTransfersBeyondVisibleRows(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	a.xfer.Hold()
@@ -195,7 +242,7 @@ func TestCancelTransfersBeyondVisibleRows(t *testing.T) {
 	a.openTransfers(0)
 	waitFor(t, tt, "进行中 512")
 	tt.Advance(time.Second)
-	mustClick(t, tt, "选择「511.txt」")
+	mustClick(t, tt, "511.txt")
 	tt.Key(ui.Shift, ui.KeyDown)
 	waitFor(t, tt, "已选 2 项")
 	tt.Key(ui.Cmd, ui.KeyA)

@@ -523,22 +523,22 @@ func (m *Manager) run(ctx context.Context, t *Task) {
 	m.schedule()
 }
 
-// Pause stops a task, keeping what it has done.
-func (m *Manager) Pause(id int64) { m.setPaused(&id, true) }
+// Pause stops the selected tasks, keeping what they have done.
+func (m *Manager) Pause(ids ...int64) { m.setPaused(taskIDs(ids), true) }
 
-// Resume queues a paused or failed task again.
-func (m *Manager) Resume(id int64) { m.setPaused(&id, false) }
+// Resume queues the selected paused or failed tasks again.
+func (m *Manager) Resume(ids ...int64) { m.setPaused(taskIDs(ids), false) }
 
 func (m *Manager) PauseAll()  { m.setPaused(nil, true) }
 func (m *Manager) ResumeAll() { m.setPaused(nil, false) }
 
-// A nil id changes the entire queue in one pass, without scheduling
+// A nil set changes the entire queue in one pass, without scheduling
 // another queued task halfway through a pause.
-func (m *Manager) setPaused(id *int64, pause bool) {
+func (m *Manager) setPaused(ids map[int64]bool, pause bool) {
 	m.mu.Lock()
 	changed := false
 	for _, t := range m.tasks {
-		if id != nil && t.ID != *id {
+		if ids != nil && !ids[t.ID] {
 			continue
 		}
 		switch {
@@ -553,7 +553,7 @@ func (m *Manager) setPaused(id *int64, pause bool) {
 			continue
 		}
 		changed = true
-		if id != nil {
+		if len(ids) == 1 {
 			break
 		}
 	}
@@ -573,11 +573,17 @@ func (m *Manager) Remove(id int64) {
 
 // Cancel removes only the selected transfers still unfinished at confirmation.
 func (m *Manager) Cancel(ids ...int64) {
+	selected := taskIDs(ids)
+	m.remove(func(t *Task) bool { return t.State != Done && selected[t.ID] })
+}
+
+// An empty selection must stay distinct from PauseAll and ResumeAll.
+func taskIDs(ids []int64) map[int64]bool {
 	selected := make(map[int64]bool, len(ids))
 	for _, id := range ids {
 		selected[id] = true
 	}
-	m.remove(func(t *Task) bool { return t.State != Done && selected[t.ID] })
+	return selected
 }
 
 // Remove the whole selection before scheduling, so a queued task cannot

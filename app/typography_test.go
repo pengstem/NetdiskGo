@@ -35,7 +35,7 @@ func TestTileBreaks(t *testing.T) {
 	}
 }
 
-func TestTransferDetailReflows(t *testing.T) {
+func TestTransferDetailStaysInline(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	task := transfer.Task{ID: 1, Kind: transfer.Upload, Name: "冬季旅行摄影作品展_主视觉海报_打印版_v04.pdf", State: transfer.Running, Size: 128 << 30, Done: 120 << 20, Speed: 3 << 20}
 	a.transfers.tasks = []transfer.Task{task}
@@ -47,8 +47,11 @@ func TestTransferDetailReflows(t *testing.T) {
 		tt.Advance(time.Second)
 		name, ok := tt.Find(task.Name)
 		detail, found := tt.Find(transferDetail(task))
-		if !ok || !found || detail.H > 21 || detail.X+detail.W > size || (detail.Y >= name.Y+name.H) != (size == 780) {
-			t.Errorf("window %.0f name %+v detail %+v", size, name, detail)
+		percent, shown := tt.Find("0%")
+		if !ok || !shown || !found || detail.H > 21 || detail.X+detail.W > size ||
+			abs32(detail.Center().Y-name.Center().Y) > 2 || abs32(percent.Center().Y-name.Center().Y) > 2 ||
+			percent.X < name.X+name.W || detail.X-percent.X-percent.W < 36 || !strings.Contains(transferDetail(task), "(3.0 MB/s)") {
+			t.Errorf("window %.0f name %+v percentage %+v detail %+v", size, name, percent, detail)
 		}
 		if size == 780 {
 			save(t, tt, "transfer-reflow")
