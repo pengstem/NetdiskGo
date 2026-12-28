@@ -327,7 +327,7 @@ func TestPreviewDownloadWhileQueued(t *testing.T) {
 			switch action {
 			case "wait":
 				waitFor(t, tt, "清除已完成")
-				if !tt.HasText(transferDetail(a.transfers.tasks[0])) {
+				if !tt.HasText(finishedDetail(a.transfers.tasks[0])) {
 					t.Fatalf("missing new download: %q", tt.Texts())
 				}
 			case "leave":

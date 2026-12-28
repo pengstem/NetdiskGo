@@ -38,20 +38,38 @@ func TestTileBreaks(t *testing.T) {
 func TestTransferDetailStaysInline(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	task := transfer.Task{ID: 1, Kind: transfer.Upload, Name: "冬季旅行摄影作品展_主视觉海报_打印版_v04.pdf", State: transfer.Running, Size: 128 << 30, Done: 120 << 20, Speed: 3 << 20}
-	a.transfers.tasks = []transfer.Task{task}
+	a.transfers.tasks = []transfer.Task{task, {ID: 2, Name: "原图.zip", State: transfer.Running, Size: 100 << 20, Done: 50 << 20, Speed: 1 << 20}}
 	a.router.Push("/transfers")
 	waitFor(t, tt, task.Name)
-	for _, size := range []float32{1180, 780, 1180} {
+	for _, size := range []float32{1180, 780, 940, 1540, 1180} {
 		tt.Resize(size, 540)
 		tt.Advance(time.Second)
 		tt.Advance(time.Second)
-		name, ok := tt.Find(task.Name)
-		detail, found := tt.Find(transferDetail(task))
-		percent, shown := tt.Find("0%")
-		if !ok || !shown || !found || detail.H > 21 || detail.X+detail.W > size ||
-			abs32(detail.Center().Y-name.Center().Y) > 2 || abs32(percent.Center().Y-name.Center().Y) > 2 ||
-			percent.X < name.X+name.W || detail.X-percent.X-percent.W < 36 || !strings.Contains(transferDetail(task), "(3.0 MB/s)") {
-			t.Errorf("window %.0f name %+v percentage %+v detail %+v", size, name, percent, detail)
+		find := func(text string) ui.Rect {
+			t.Helper()
+			box, ok := tt.Find(text)
+			if !ok {
+				t.Fatalf("window %.0f missing %q in %q", size, text, tt.Texts())
+			}
+			return box
+		}
+		name, percent, progress := find(task.Name), find("0%"), find("进度")
+		if abs32(name.X-find("文件名").X) > 1 || percent.X < name.X+name.W-1 ||
+			abs32(progress.X-percent.X) > 1 || progress.W-percent.W < 48 || abs32(percent.Center().Y-name.Center().Y) > 2 {
+			t.Errorf("window %.0f name %+v percentage %+v progress %+v", size, name, percent, progress)
+		}
+		for heading, value := range map[string]string{
+			"已传 / 总大小": "120 MB / 128 GB",
+			"速度":       "3.0 MB/s",
+			"剩余 / 状态":  "12 小时 7 分",
+		} {
+			if size == 780 {
+				value = strings.ReplaceAll(value, " ", "")
+			}
+			header, cell := find(heading), find(value)
+			if abs32(cell.Center().X-header.Center().X) > 1 || abs32(cell.Center().Y-name.Center().Y) > 2 || cell.X+cell.W > size || cell.H > 21 {
+				t.Errorf("window %.0f header %s %+v cell %+v", size, heading, header, cell)
+			}
 		}
 		if size == 780 {
 			save(t, tt, "transfer-reflow")
