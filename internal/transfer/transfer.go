@@ -75,8 +75,10 @@ type Task struct {
 	// Speed is bytes a second, while it runs.
 	Speed float64 `json:"-"`
 
-	done   *atomic.Int64 // shared with the workers; nil in copies
-	cancel context.CancelFunc
+	done        *atomic.Int64 // shared with the workers; nil in copies
+	cancel      context.CancelFunc
+	removed     bool // run must discard the download part after its workers exit
+	mayHavePart bool // a restored or previously started download
 }
 
 // Manager runs the tasks.
@@ -158,6 +160,7 @@ func New(nd Netdisk, expired func(error) bool, statePath string) *Manager {
 		}
 	}
 	for _, t := range m.tasks {
+		t.mayHavePart = t.Kind == Download && t.State != Done
 		t.done = new(atomic.Int64)
 		t.done.Store(t.Done)
 		if t.State == Running || t.State == Queued {
@@ -440,6 +443,7 @@ func (m *Manager) schedule() {
 		running++
 		ctx, cancel := context.WithCancel(context.Background())
 		t.State, t.Err, t.cancel = Running, "", cancel
+		t.mayHavePart = t.Kind == Download
 		go m.run(ctx, t)
 	}
 	m.mu.Unlock()
@@ -488,9 +492,14 @@ func (m *Manager) run(ctx context.Context, t *Task) {
 	}
 	m.mu.Lock()
 	t.cancel = nil
+	if t.removed {
+		m.mu.Unlock()
+		t.discardPart()
+		return // removal already saved and rescheduled the queue
+	}
 	switch {
 	case ctx.Err() != nil:
-		// Paused or removed: whoever cancelled set the state.
+		// Paused or held: whoever cancelled set the state.
 	case err != nil && t.Retries < maxRetries && retryable(err):
 		// It waits in the queue a while, then tries again from where it
 		// stopped.
@@ -559,28 +568,57 @@ func (m *Manager) setPaused(id *int64, pause bool) {
 
 // Remove forgets a task, stopping it and deleting a download's part.
 func (m *Manager) Remove(id int64) {
+	m.remove(func(t *Task) bool { return t.ID == id })
+}
+
+// Cancel removes only the selected transfers still unfinished at confirmation.
+func (m *Manager) Cancel(ids ...int64) {
+	selected := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		selected[id] = true
+	}
+	m.remove(func(t *Task) bool { return t.State != Done && selected[t.ID] })
+}
+
+// Remove the whole selection before scheduling, so a queued task cannot
+// start while another task in the same selection is being cancelled.
+func (m *Manager) remove(match func(*Task) bool) {
+	var idle []*Task
 	m.mu.Lock()
-	i := slices.IndexFunc(m.tasks, func(t *Task) bool { return t.ID == id })
-	if i < 0 {
+	n := len(m.tasks)
+	m.tasks = slices.DeleteFunc(m.tasks, func(t *Task) bool {
+		if !match(t) {
+			return false
+		}
+		if t.cancel != nil {
+			t.removed = true
+			t.cancel()
+		} else if t.mayHavePart && t.State != Done {
+			idle = append(idle, t)
+		}
+		return true
+	})
+	if len(m.tasks) == n {
 		m.mu.Unlock()
 		return
 	}
-	t := m.tasks[i]
-	if t.cancel != nil {
-		t.cancel()
-	}
-	if t.Kind == Download && t.State != Done {
-		part := t.Local + partExt
-		go func() {
-			time.Sleep(300 * time.Millisecond) // let the workers let go of it
-			os.Remove(part)
-			os.Remove(part + metaExt)
-		}()
-	}
-	m.tasks = slices.Delete(m.tasks, i, i+1)
 	m.save()
 	m.mu.Unlock()
 	m.schedule()
+	if len(idle) > 0 {
+		go func() {
+			for _, t := range idle {
+				t.discardPart()
+			}
+		}()
+	}
+}
+
+func (t *Task) discardPart() {
+	if t.Kind == Download {
+		os.Remove(t.Local + partExt + metaExt)
+		os.Remove(t.Local + partExt)
+	}
 }
 
 // Hold stops the tasks running and starts none until Unhold, for while

@@ -128,6 +128,86 @@ func TestSpeedCard(t *testing.T) {
 	save(t, tt, "transfers-going")
 }
 
+func TestCancelSelectedTransfers(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	dir := t.TempDir()
+	m := a.xfer
+	m.Hold()
+	add := func(name string) int64 {
+		return m.AddDownload(baidu.File{Name: name, Path: "/" + name}, dir, nil)
+	}
+	first := add("一.txt")
+	second := add("二.txt")
+	third := add("三.txt")
+	a.openTransfers(0)
+	waitFor(t, tt, "进行中 3")
+	tt.Advance(time.Second)
+	mustClick(t, tt, "选择「一.txt」")
+	mustClick(t, tt, "选择「三.txt」")
+	waitFor(t, tt, "已选 2 项")
+	mustClick(t, tt, "取消所选")
+	waitFor(t, tt, "取消所选的 2 项传输？")
+	mustClick(t, tt, "返回")
+	tt.Advance(time.Second)
+	if len(m.Tasks()) != 3 || !tt.HasText("已选 2 项") {
+		t.Fatal("dismissing confirmation changed the queue or selection")
+	}
+	mustClick(t, tt, "取消所选")
+	mustClick(t, tt, "确认取消")
+	waitFor(t, tt, "进行中 1")
+	if tasks := m.Tasks(); len(tasks) != 1 || tasks[0].ID != second {
+		t.Fatalf("wrong tasks after cancelling %d and %d: %+v", first, third, tasks)
+	}
+
+	m.Pause(second)
+	finishing := add("完成.txt")
+	waitFor(t, tt, "进行中 2")
+	mustClick(t, tt, "全选")
+	waitFor(t, tt, "已选 2 项")
+	mustClick(t, tt, "取消所选")
+	waitFor(t, tt, "取消所选的 2 项传输？")
+	m.Unhold()
+	waitFor(t, tt, "已完成 1")
+	m.Hold()
+	later := add("后来.txt")
+	waitFor(t, tt, "进行中 2")
+	mustClick(t, tt, "确认取消")
+	waitFor(t, tt, "进行中 1")
+	if tasks := m.Tasks(); len(tasks) != 2 || tasks[0].ID != later || tasks[1].ID != finishing || tasks[1].State != transfer.Done {
+		t.Fatalf("changed a new or completed transfer: %+v", tasks)
+	}
+	mustClick(t, tt, "已完成 1")
+	waitFor(t, tt, "清除已完成")
+	if tt.HasText("取消所选") {
+		t.Fatal("batch cancellation visible on completed tab")
+	}
+}
+
+func TestCancelTransfersBeyondVisibleRows(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	a.xfer.Hold()
+	files := make([]baidu.File, 512)
+	for i := range files {
+		name := itoa(i) + ".txt"
+		files[i] = baidu.File{Name: name, Path: "/" + name}
+	}
+	a.xfer.AddDownloads(files, t.TempDir())
+	a.openTransfers(0)
+	waitFor(t, tt, "进行中 512")
+	tt.Advance(time.Second)
+	mustClick(t, tt, "选择「511.txt」")
+	tt.Key(ui.Shift, ui.KeyDown)
+	waitFor(t, tt, "已选 2 项")
+	tt.Key(ui.Cmd, ui.KeyA)
+	waitFor(t, tt, "已选 512 项")
+	mustClick(t, tt, "取消全选")
+	mustClick(t, tt, "全选")
+	mustClick(t, tt, "取消所选")
+	waitFor(t, tt, "取消所选的 512 项传输？")
+	mustClick(t, tt, "确认取消")
+	waitFor(t, tt, "没有正在进行的传输")
+}
+
 func TestPreviewDownload(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	srv.Add(fakepan.Node{Path: "/文档/资料.zip", Size: 84_000})

@@ -180,6 +180,69 @@ func (g *gated) Fetch(ctx context.Context, u string, off, n int64) (*http.Respon
 	return g.counting.Fetch(ctx, u, off, n)
 }
 
+func TestCancelSelectedTransfers(t *testing.T) {
+	_, c, data := setup(t)
+	dir := t.TempDir()
+	state := filepath.Join(dir, "tasks.json")
+	g := &gated{counting: c, open: make(chan struct{})}
+	m := New(g, baidu.Expired, state)
+	defer m.Close()
+	m.Configure(1, 1, 1, defaultBlock)
+	done := m.AddDownload(baidu.File{Name: "完成.txt"}, dir, nil)
+	wait(t, m, Done)
+	file := baidu.File{Name: "大文件.bin", Path: "/大文件.bin", Size: int64(len(data))}
+	running := m.AddDownload(file, dir, nil)
+	part := filepath.Join(dir, file.Name) + partExt
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(part); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("download never opened its part")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	queued := m.AddDownload(baidu.File{Name: "排队.txt"}, dir, nil)
+	src := filepath.Join(dir, "上传.txt")
+	if err := os.WriteFile(src, []byte("source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	uploads, err := m.EnqueueTree(t.Context(), Upload, src, "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Pause(uploads[0])
+	keep := m.AddDownload(baidu.File{Name: "保留.txt"}, dir, nil)
+	m.Cancel(running, queued, uploads[0], done, running, -1)
+	waitFor(t, m, Done, 2)
+	for {
+		_, err := os.Stat(part)
+		if os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cancelled download left its part")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	for _, name := range []string{part + metaExt, filepath.Join(dir, "排队.txt")} {
+		if _, err := os.Stat(name); !os.IsNotExist(err) {
+			t.Fatalf("unexpected file %s after cancellation: %v", name, err)
+		}
+	}
+	if got, err := os.ReadFile(src); err != nil || string(got) != "source" {
+		t.Fatal("upload source changed")
+	}
+	restored := New(g, baidu.Expired, state)
+	defer restored.Close()
+	for _, tasks := range [][]Task{m.Tasks(), restored.Tasks()} {
+		if len(tasks) != 2 || tasks[0].ID != keep || tasks[1].ID != done {
+			t.Fatalf("unexpected queue after cancellation: %+v", tasks)
+		}
+	}
+}
+
 func TestHoldWaitsThenGoesOn(t *testing.T) {
 	srv, c, data := setup(t)
 	srv.Add(fakepan.Node{Path: "/小文件.bin", Data: data[:1000]})

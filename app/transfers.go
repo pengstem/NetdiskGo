@@ -307,21 +307,23 @@ func (a *App) sampleSpeed(now time.Time) {
 
 }
 
+// Each task keeps its signal across progress updates so its row stays
+// mounted and list move animations can finish.
+type transferItem struct {
+	id   int64
+	task *ui.Signal[transfer.Task]
+}
+
 func (a *App) transfersPage(t *ui.Theme, p *palette) {
 	x := &a.transfers
-	// A row owns the same signal as its task changes. Progress changes
-	// neither remount that row nor interrupt the list's move animations.
-	type row struct {
-		id   int64
-		task *ui.Signal[transfer.Task]
-	}
-	rows := ui.NewSignalFunc([]row(nil), slices.Equal[[]row])
+	chosen := ui.NewSet[int64]()
+	rows := ui.NewSignalFunc([]transferItem(nil), slices.Equal[[]transferItem])
 	ui.Watch(func() [2]int { a.revision.Get(); return [2]int{x.gen, x.tab} }, func(_, _ [2]int) {
 		prev := make(map[int64]*ui.Signal[transfer.Task])
 		for _, r := range rows.Peek() {
 			prev[r.id] = r.task
 		}
-		var next []row
+		var next []transferItem
 		for _, v := range x.tasks {
 			if (v.State == transfer.Done) != (x.tab == 1) {
 				continue
@@ -334,7 +336,12 @@ func (a *App) transfersPage(t *ui.Theme, p *palette) {
 			} else {
 				sig.Set(v)
 			}
-			next = append(next, row{v.ID, sig})
+			delete(prev, v.ID)
+			next = append(next, transferItem{v.ID, sig})
+		}
+		// A task can finish or disappear while selected.
+		for id := range prev {
+			chosen.Delete(id)
 		}
 		rows.Set(next)
 	})
@@ -388,12 +395,80 @@ func (a *App) transfersPage(t *ui.Theme, p *palette) {
 					ui.Text("正在读取文件夹，其中的文件会陆续加入").Style(detailText, style.TextColor(t.TextMuted))
 				})
 			}
-			ui.List(rows, func(r row) int64 { return r.id }, func(r row, _ ui.ListRow) { a.transferRow(t, p, r.task) }).MoveAnimation(motionPanel).OnActivate(func(r row) {
+			if v.tab == 0 {
+				a.transferSelection(t, p, rows, chosen)
+			}
+			list := ui.List(rows, func(r transferItem) int64 { return r.id }, func(r transferItem, row ui.ListRow) {
+				item := ui.Row().Key(r.id).Style(style.Padding(8, 10), style.Gap(10), style.Align(style.Center), style.Radius(8), style.Hover(style.Background(p.Hover)))
+				item.Children(func() {
+					if v.tab == 0 {
+						selectionMark(t, p, r.task.Peek().Name, row)
+					}
+					a.transferRow(t, p, r.task)
+				})
+			}).MoveAnimation(motionPanel).RowLabel(func(r transferItem) string {
+				task := r.task.Peek()
+				if task.Kind == transfer.Upload {
+					return "上传「" + task.Name + "」"
+				}
+				return "下载「" + task.Name + "」"
+			})
+			if v.tab == 0 {
+				list.SelectMany(chosen).Toggles().SelectionColor(t.Accent.Alpha(.10))
+			}
+			list.OnActivate(func(r transferItem) {
 				task := r.task.Peek()
 				if task.State == transfer.Done && task.Kind == transfer.Download {
 					mygo.Shell.OpenPath(task.Local)
 				}
 			}).Style(style.Grow(1), style.Padding(4, 10, 20, 10))
+		})
+	})
+}
+
+func (a *App) transferSelection(t *ui.Theme, p *palette, rows *ui.Signal[[]transferItem], chosen *ui.Set[int64]) {
+	m := a.xfer
+	confirm := ui.NewSignal(false)
+	var ids []int64
+	ui.Row().Style(style.Padding(0, 20), style.Align(style.Center), style.Gap(10)).Children(func() {
+		ui.DynamicOn(func() bool { return chosen.Len() == len(rows.Get()) }, func(all bool) {
+			label := "全选"
+			if all {
+				label = "取消全选"
+			}
+			pill(t, p, "", label, false).OnClick(func() {
+				if all {
+					chosen.Clear()
+					return
+				}
+				items := rows.Peek()
+				keys := make([]int64, len(items))
+				for i, r := range items {
+					keys[i] = r.id
+				}
+				chosen.Replace(keys...)
+			})
+		})
+		ui.Show(func() bool { return chosen.Len() > 0 }, func() {
+			ui.Text(func() string { return "已选 " + itoa(chosen.Len()) + " 项" }).Style(detailText, style.TextColor(t.TextMuted), style.FontFeatures("tnum"))
+		})
+		ui.Spacer()
+		pill(t, p, "trash-2", "取消所选", false).Disabled(func() bool { return chosen.Len() == 0 }).OnClick(func() {
+			ids = chosen.PeekKeys()
+			confirm.Set(true)
+		})
+	})
+	ui.Dialog(confirm, func(_ ui.Element) {
+		dialogTitle(t, "取消所选的 "+itoa(len(ids))+" 项传输？", "")
+		ui.Text("未完成的下载分片将被删除。已完成的文件和上传源文件会保留。").Style(messageText, style.TextColor(t.TextMuted))
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			pill(t, p, "", "返回", false).OnClick(func() { confirm.Set(false) })
+			pill(t, p, "", "确认取消", true).Style(style.Background(t.Danger)).OnClick(func() {
+				confirm.Set(false)
+				if m != nil && a.xfer == m {
+					m.Cancel(ids...)
+				}
+			})
 		})
 	})
 }
@@ -534,8 +609,7 @@ func dotChart(pt *ui.Painter, r ui.Rect, values []float64, color style.Color) {
 func (a *App) transferRow(t *ui.Theme, p *palette, current *ui.Signal[transfer.Task]) {
 	ui.DynamicOn(func() transfer.State { return current.Get().State }, func(_ transfer.State) {
 		task := current.Peek()
-		col := ui.Column().Key(task.ID).Style(style.Padding(8, 10), style.Gap(6), style.Radius(8))
-		col.Style(style.Hover(style.Background(p.Hover)))
+		col := ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(6))
 		f := baidu.File{Name: task.Name, Path: task.Remote}
 		col.Children(func() {
 			ui.DynamicOn(func() bool {
@@ -697,7 +771,11 @@ func (a *App) transferActions(t *ui.Theme, p *palette, task transfer.Task) {
 		label = "移除记录"
 	}
 	iconButton(t, p, "x", label).OnClick(func() {
-		m.Remove(task.ID)
+		if task.State == transfer.Done {
+			m.Remove(task.ID)
+		} else {
+			m.Cancel(task.ID)
+		}
 	})
 }
 
