@@ -260,7 +260,7 @@ func (a *App) fileActions(l *listing) {
 			ui.Shortcut(ui.Alt, ui.KeyUp, up)
 			ui.Shortcut(ui.Cmd, ui.KeyUp, up)
 		}
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, func() { a.newFolder(l, l.makerAt); a.refresh() })
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, func() { a.newFolder(l, ui.Rect{}) })
 		ui.Shortcut(ui.Cmd, ui.KeyR, func() { a.reload(l.dir) })
 		ui.Shortcut(ui.Cmd, ui.KeyV, func() {
 			if text := c.Clipboard().Text(); len(text) < 4096 {

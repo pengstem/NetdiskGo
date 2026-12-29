@@ -49,14 +49,13 @@ func gridCols(w float32) int {
 }
 
 // tileGrid shows the files of l as tiles, built only as they show, with
-// tile(i, e) filling the tile of file i and maker(e) the maker's, the
-// last: a click chooses it, as the arrows
-// do in two dimensions while the grid has the focus, Cmd and Shift choose
-// several, and a double click or Enter opens it.
-func (a *App) tileGrid(l *listing, maker func(e ui.Element), tile func(f baidu.File, i int, e ui.Element)) {
+// a click choosing one, Cmd and Shift choosing several, and a double
+// click or Enter opening one.
+func (a *App) tileGrid(l *listing, tile func(f baidu.File, i int, e ui.Element)) {
 	g := &l.grid
 	grid := ui.ScrollView().Key("grid").Style(s.Grow(1), s.Padding(gridPadTop, gridPadX, gridPadEnd, gridPadX)).TrackScroll(g.scroll).Focusable().FocusRing(false).Role(ui.RoleList).Label("文件").Multiselectable(true)
 	g.el = grid
+	a.folderMenu(grid, l)
 	size := grid.Size()
 	cols := ui.NewMemo(func() int {
 		w := size.Get().Width - 2*gridPadX
@@ -99,7 +98,7 @@ func (a *App) tileGrid(l *listing, maker func(e ui.Element), tile func(f baidu.F
 		}
 		return slots
 	}, slices.Equal[[]gridSlot])
-	count := ui.NewMemo(func() int { return len(l.items.Get()) - 1 }) // exclude the upload tile
+	count := ui.NewMemo(func() int { return len(l.items.Get()) })
 	grid.Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(func() float32 { return float32(rows()) * gridPitch })).Children(func() {
 			ui.For(visible, func(x gridSlot) int64 { return x.file.FsID }, func(x gridSlot) {
@@ -125,10 +124,6 @@ func (a *App) tileGrid(l *listing, maker func(e ui.Element), tile func(f baidu.F
 				}))
 				slot.Children(func() {
 					e := ui.Column().Style(s.Grow(1))
-					if f.FsID == makerID {
-						maker(e)
-						return
-					}
 					e.Role(ui.RoleListItem).Label(f.Name)
 					if f.FsID > 0 {
 						e.AccessSelected(func() bool { return l.sel.Has(f.FsID) })

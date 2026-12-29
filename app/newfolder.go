@@ -14,23 +14,9 @@ import (
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 )
 
-// The maker is the row that ends a folder's files, or its last tile in
-// the grid, where what the folder holds is made: a folder, or files
-// uploaded, picked or dragged onto the window, which light it up while
-// they are over it. It takes the place of a button for each in the title
-// bar.
-//
-// A new folder is named where folders are, at the top: the rows make room
-// for it, and it comes from the maker's button into the gap (landing.go).
-// Once made, it goes from there to its place among the folders.
-
-// makerID keys the maker's tile among the grid's, and draftID the folder
-// being named among the files, whose ids are above them, uploads'
-// negative ones included.
-const (
-	makerID int64 = math.MinInt64
-	draftID int64 = math.MinInt64 + 1
-)
+// The draft is named above the files, then moves into sort order.
+// Its ID is distinct from both remote files and pending uploads.
+const draftID int64 = math.MinInt64
 
 // creating is a folder being named: Enter makes it, Escape, or moving the
 // focus away with its name untouched, gives up. It stays, waiting, until
@@ -231,90 +217,25 @@ func (a *App) makerField(t *ui.Theme, l *listing, center bool) {
 	in.SetTextSelection(0, utf8.RuneCountInString(m.draft))
 }
 
-// makerButton is one of the maker's actions: its icon white on an accent
-// disc, its label in the accent, as Reminders' new item.
-func makerButton(t *ui.Theme, ic, label string) ui.Element {
-	b := ui.ButtonBase().Label(label).Style(style.Height(28), style.Padding(0, 8, 0, 8), style.Gap(8), style.Align(style.Center), style.Radius(7), style.TextColor(t.Accent), style.FontWeight(500))
-	b.Style(style.Hover(style.Background(t.Accent.Alpha(0.1))), ui.Animate(&ui.Transition{Colors: true, Animation: motionHover}))
+func (a *App) newFolderButton(t *ui.Theme, l *listing) {
+	b := ui.ButtonBase().Label("新建文件夹").Style(style.Height(26), style.NoShrink(true), style.Padding(0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.TextColor(t.Accent), labelText, style.FontWeight(500))
+	b.Style(buttonColors(style.Transparent, t.Accent.Alpha(0.1), t.Accent.Alpha(0.18)))
+	b.Disabled(func() bool { a.revision.Get(); return a.creating != nil })
 	b.Children(func() {
-		ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Background(t.Accent), style.TextColor(t.AccentText)).Children(func() {
-			ui.Icon(icon(ic)).Style(style.FontSize(12))
-		})
-		ui.Text(label).Style(style.SingleLine(true))
+		ui.Icon(icon("folder-plus")).Style(style.FontSize(15))
+		ui.Text("新建文件夹").Style(style.SingleLine(true))
 	})
-	return b
+	b.OnClick(func() { a.newFolder(l, b.Bounds()) })
 }
 
-// newFolderButton is the maker's button making a folder, the folder being
-// named coming from it.
-func (a *App) newFolderButton(t *ui.Theme, l *listing) ui.Element {
-	b := makerButton(t, "plus", "新建文件夹")
-	b.OnClick(func() {
-		a.newFolder(l, b.Bounds())
-	})
-	return b
-}
-
-// makerRow is the maker as the row ending the list, or the empty
-// folder's.
-func (a *App) makerRow(t *ui.Theme, p *palette, l *listing, center bool) ui.Element {
-	row := ui.Row().Key("maker").Style(style.Height(rowHeight+4), style.Padding(0, 2, 0, 2), style.Gap(4), style.Align(style.Center), style.Radius(8))
-	if center {
-		row.Style(style.Justify(style.Center))
-	}
-	ui.Effect(func() { row.Size().Get(); l.makerAt = row.Bounds() })
-	row.Style(style.Background(func() style.Color {
-		if l.target.Get() == l.dir {
-			return t.Accent.Alpha(0.12)
-		}
-		return style.Transparent
-	}))
-	row.Children(func() {
-		a.newFolderButton(t, l)
-		up := makerButton(t, "upload", "上传文件")
-		up.OnClick(func() {
-			a.pickUpload(l.dir, up.Bounds())
-		})
-	})
-	return row
-}
-
-// makerTile is the maker as the grid's last tile.
-func (a *App) makerTile(t *ui.Theme, p *palette, l *listing, e ui.Element) {
-	e.Style(style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(t.Radius)).Label("新建")
-	ui.Effect(func() { e.Size().Get(); l.makerAt = e.Bounds() })
-	e.Style(style.Background(func() style.Color {
-		if l.target.Get() == l.dir {
-			return t.Accent.Alpha(0.12)
-		}
-		return style.Transparent
-	}))
-	e.Children(func() {
-		box := ui.Box().Style(style.Width(124), style.Height(112), style.Radius(12), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Group))
-		box.Children(func() {
-			ic := "plus"
-			ui.Box().Style(style.Width(44), style.Height(44), style.Radius(22), style.Align(style.Center), style.Justify(style.Center), style.Background(t.Accent), style.TextColor(t.AccentText)).Children(func() {
-				ui.Icon(icon(ic)).Style(style.FontSize(22))
-			})
-		})
-		ui.Column().Style(style.Gap(0), style.Align(style.Center)).Children(func() {
-			a.newFolderButton(t, l)
-			up := makerButton(t, "upload", "上传文件")
-			up.OnClick(func() {
-				a.pickUpload(l.dir, up.Bounds())
-			})
-		})
-	})
-}
-
-// emptyFolder is a folder with nothing in it, the maker under the words.
 func (a *App) emptyFolder(t *ui.Theme, p *palette, l *listing) {
-	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(40)).Style(popIn).Children(func() {
+	empty := ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(40)).Style(popIn)
+	a.folderMenu(empty, l)
+	empty.Children(func() {
 		ui.Box().Style(style.Width(52), style.Height(52), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Group)).Style(style.MarginBottom(8)).Children(func() {
 			ui.Icon(icon("folder-open")).Style(style.FontSize(24), style.TextColor(p.Faint))
 		})
 		ui.Text("这里还空着").Style(dialogHeading)
-		ui.Text("新建一个文件夹，或把文件拖进窗口上传").Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center), messageText, style.Balance(true), style.MaxWidth(360))
-		a.makerRow(t, p, l, true).Style(style.Width(320)).Style(style.MarginTop(14))
+		ui.Text("点击右下角新建文件夹，或把文件拖进窗口上传").Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center), messageText, style.Balance(true), style.MaxWidth(360))
 	})
 }

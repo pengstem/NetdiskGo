@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ func settle(tt *ui.Tester) {
 	settleFor(tt, 1200*time.Millisecond)
 }
 
-// TestNewFolderInPlace: the maker ending the files names a new folder in
+// TestNewFolderInPlace: the status bar button names a new folder in
 // place, Cmd-Shift-N or its button starting it; Escape gives up, Enter
 // makes it, and the folder made is chosen.
 func TestNewFolderInPlace(t *testing.T) {
@@ -47,7 +48,7 @@ func TestNewFolderInPlace(t *testing.T) {
 	mustClick(t, tt, "新建文件夹")
 	tt.Advance(300 * time.Millisecond)
 	if !editing() {
-		t.Fatal("the maker's button did not name a folder")
+		t.Fatal("the status bar button did not name a folder")
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("相册")
@@ -70,9 +71,7 @@ func TestNewFolderInPlace(t *testing.T) {
 	}
 }
 
-// TestMakerInGridAndEmpty: the grid's last tile is the maker, naming a
-// folder where it shows, and an empty folder offers it under its words.
-func TestMakerInGridAndEmpty(t *testing.T) {
+func TestNewFolderInGridAndEmpty(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	a.gridView = true
 	a.refresh()
@@ -80,7 +79,7 @@ func TestMakerInGridAndEmpty(t *testing.T) {
 	mustClick(t, tt, "新建文件夹")
 	tt.Advance(300 * time.Millisecond)
 	if on, _ := tt.TextInputActive(); !on || a.creating == nil {
-		t.Fatal("the grid's maker did not name a folder")
+		t.Fatal("the grid's status bar did not name a folder")
 	}
 	save(t, tt, "maker-grid")
 	tt.Key(0, ui.KeyEnter)
@@ -92,10 +91,92 @@ func TestMakerInGridAndEmpty(t *testing.T) {
 	a.refresh()
 	a.router.Push(filesRoute("/新建文件夹"))
 	settle(tt)
-	if !tt.HasText("这里还空着") || !tt.HasText("上传文件") {
+	if !tt.HasText("这里还空着") || !tt.HasText("新建文件夹") || tt.HasText("上传文件") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	save(t, tt, "maker-empty")
+	tt.RightClickAt(ui.Point{X: 460, Y: 240})
+	if !slices.Contains(menuLabels(tt), "新建文件夹") {
+		t.Fatal("empty folder has no creation menu")
+	}
+	if err := chooseMenu(tt, "新建文件夹"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if on, _ := tt.TextInputActive(); !on || a.creating == nil || a.creating.dir != "/新建文件夹" {
+		t.Fatal("empty folder menu did not start naming in this folder")
+	}
+}
+
+func TestNewFolderMenus(t *testing.T) {
+	for _, view := range []string{"list", "grid"} {
+		t.Run(view, func(t *testing.T) {
+			a, tt, _ := signedIn(t)
+			a.gridView = view == "grid"
+			a.refresh()
+			tt.Advance(2 * time.Second)
+			l := a.listings["/"]
+			if len(l.items.Peek()) != len(l.files) || !tt.HasText("新建文件夹") || tt.HasText("上传文件") {
+				t.Fatalf("unexpected actions in %q", tt.Texts())
+			}
+			save(t, tt, "folder-"+view)
+			tt.RightClickAt(ui.Point{X: 680, Y: 490})
+			if labels := menuLabels(tt); !slices.Equal(labels, []string{"新建文件夹", "刷新"}) {
+				t.Fatalf("background menu %q", labels)
+			}
+			save(t, tt, "folder-"+view+"-background")
+			tt.Key(0, ui.KeyEscape)
+			tt.Advance(300 * time.Millisecond)
+			rightClickRow(t, tt, "照片")
+			if labels := menuLabels(tt); !slices.Contains(labels, "新建文件夹") || !slices.Contains(labels, "打开") {
+				t.Fatalf("item menu %q", labels)
+			}
+			save(t, tt, "folder-"+view+"-item")
+			if err := chooseMenu(tt, "新建文件夹"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(300 * time.Millisecond)
+			if on, _ := tt.TextInputActive(); !on || a.creatingIn(l) == nil || l.files[0].FsID != draftID || l.sel.Len() != 0 {
+				t.Fatal("menu did not start naming alongside the clicked folder")
+			}
+		})
+	}
+}
+
+func TestNewFolderAfterScroll(t *testing.T) {
+	for _, view := range []string{"list", "grid"} {
+		t.Run(view, func(t *testing.T) {
+			a, tt, srv := signedIn(t)
+			for i := 1; i <= 100; i++ {
+				srv.Add(fakepan.Node{Path: "/旅行相册/相册 " + itoa(i), IsDir: true})
+			}
+			a.gridView = view == "grid"
+			a.router.Push(filesRoute("/旅行相册"))
+			waitFor(t, tt, "100 项")
+			tt.Advance(2 * time.Second)
+			l := a.listings["/旅行相册"]
+			scroll := l.scroll
+			if a.gridView {
+				scroll = l.grid.scroll
+			}
+			before, ok := tt.Find("新建文件夹")
+			if !ok {
+				t.Fatal("missing new folder button")
+			}
+			scroll.ScrollTo(0, scroll.MaxY()/2)
+			waitFor(t, tt, "相册 50")
+			tt.Advance(2 * time.Second)
+			if after, ok := tt.Find("新建文件夹"); !ok || after != before || scroll.Y() == 0 {
+				t.Fatal("new folder button did not stay visible while scrolling")
+			}
+			save(t, tt, "folder-"+view+"-scroll")
+			tt.ClickAt(before.Center())
+			tt.Advance(time.Second)
+			if on, _ := tt.TextInputActive(); !on || a.creatingIn(l) == nil || scroll.Y() != 0 {
+				t.Fatalf("draft not focused at top, scroll=%v", scroll.Y())
+			}
+		})
+	}
 }
 
 // TestRenameInPlace: the name is edited where it shows, as in Finder: F2,

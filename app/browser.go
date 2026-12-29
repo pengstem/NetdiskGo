@@ -2,6 +2,7 @@ package app
 
 import (
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,12 +68,9 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 			loop.Start()
 		}
 		// The list owns immutable snapshots. Keep rows by FsID across reorders.
-		if l.dirty || len(l.items.Peek()) != len(l.files)+1 {
+		if l.dirty || len(l.items.Peek()) != len(l.files) {
 			l.dirty = false
-			items := make([]baidu.File, len(l.files)+1)
-			copy(items, l.files)
-			items[len(l.files)].FsID = makerID
-			l.items.Set(items)
+			l.items.Set(slices.Clone(l.files))
 		}
 		if l.refocus {
 			l.refocus = false
@@ -101,7 +99,7 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 		ui.DynamicOn(func() mode {
 			a.revision.Get()
 			items := l.items.Get()
-			return mode{l.loaded, len(items) <= 1, a.gridView, l.err}
+			return mode{l.loaded, len(items) == 0, a.gridView, l.err}
 		}, func(m mode) {
 			switch {
 			case !m.loaded && m.err != "":
@@ -217,10 +215,6 @@ func (a *App) fileList(t *ui.Theme, p *palette, l *listing) {
 	ui.DynamicOn(func() baidu.Order { a.revision.Get(); return a.order }, func(baidu.Order) { a.listHeader(t, p) })
 	list := ui.List(l.items, func(f baidu.File) int64 { return f.FsID }, func(file baidu.File, row ui.ListRow) {
 		now := ui.Current().Now()
-		if file.FsID == makerID {
-			ui.Column().Style(style.Padding(6, 0, 0, 0)).Children(func() { a.makerRow(t, p, l, false) })
-			return
-		}
 		f := &file
 		r := ui.Row().Style(style.Height(rowHeight), style.Padding(0, 10), style.Gap(8), style.Align(style.Center), style.Radius(6), style.TextColor(t.Text))
 		draft := f.FsID == draftID
@@ -280,8 +274,9 @@ func (a *App) fileList(t *ui.Theme, p *palette, l *listing) {
 		if f.FsID >= 0 {
 			a.fileMenu(row.Element(), l, file)
 		}
-	}).EstimatedRowHeight(rowHeight).Select(l.lead).SelectMany(l.sel).DragSelect().MoveAnimation(motionPanel).Header(func(f baidu.File) bool { return f.FsID == makerID }).RowLabel(func(f baidu.File) string { return f.Name }).OnActivate(a.open)
+	}).EstimatedRowHeight(rowHeight).Select(l.lead).SelectMany(l.sel).DragSelect().MoveAnimation(motionPanel).RowLabel(func(f baidu.File) string { return f.Name }).OnActivate(a.open)
 	l.list = list
+	a.folderMenu(list.Element, l)
 	list.TrackScroll(l.scroll).Style(style.Grow(1), style.Padding(0, 10, 16, 10))
 	ui.Effect(func() {
 		id := l.lead.Get()
@@ -382,13 +377,12 @@ func (a *App) listHeader(t *ui.Theme, p *palette) {
 	})
 }
 
-// statusBar is the line under the browser: how many items, and what the
-// transfers are doing.
+// Keep folder creation in reach even when only a few files fit on screen.
 func (a *App) statusBar(t *ui.Theme, p *palette, l *listing) {
-	ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 20, 0, 20), style.Gap(14), style.Align(style.Center), style.BorderColor(p.Hairline), captionText, style.TextColor(t.TextMuted), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	ui.Row().Style(style.Height(34), style.NoShrink(true), style.Padding(0, 12, 0, 20), style.Gap(14), style.Align(style.Center), style.BorderColor(p.Hairline), captionText, style.TextColor(t.TextMuted), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.Text(func() string {
 			items := l.items.Get()
-			n := max(0, len(items)-1) // the last tile is the upload button
+			n := len(items)
 			if n > 0 && items[0].FsID == draftID {
 				n--
 			}
@@ -413,6 +407,7 @@ func (a *App) statusBar(t *ui.Theme, p *palette, l *listing) {
 				statusDot(t.Success, humanSpeed(v.speed))
 			}
 		})
+		a.newFolderButton(t, l)
 	})
 }
 
@@ -425,7 +420,7 @@ func statusDot(color style.Color, label string) {
 }
 
 func (a *App) fileGrid(t *ui.Theme, p *palette, l *listing) {
-	a.tileGrid(l, func(e ui.Element) { a.makerTile(t, p, l, e) }, func(file baidu.File, i int, tile ui.Element) {
+	a.tileGrid(l, func(file baidu.File, i int, tile ui.Element) {
 		f := &file
 		tile.Style(style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(t.Radius), style.TextColor(t.Text))
 		if f.IsDir && f.FsID > 0 {
@@ -575,6 +570,24 @@ func kindLabel(f *baidu.File) string {
 	return k.look(nil).label
 }
 
+// The innermost menu wins, so the background only handles blank space.
+func (a *App) folderMenu(e ui.Element, l *listing) {
+	contextMenu(e, func(m *ui.Menu) {
+		a.newFolderItem(m, l)
+		m.Item("刷新").Shortcut(ui.Cmd, ui.KeyR).Disabled(l.loading).OnClick(func() {
+			a.reload(l.dir)
+			a.refresh()
+		})
+	})
+}
+
+// Always create alongside the clicked item, even when it is a folder.
+func (a *App) newFolderItem(m *ui.Menu, l *listing) {
+	m.Item("新建文件夹").Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Disabled(a.creating != nil).OnClick(func() {
+		a.newFolder(l, ui.Rect{})
+	})
+}
+
 // fileMenu gives a file's row its context menu, acting on the files
 // chosen when the row is one of them, else on the row's.
 func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
@@ -595,6 +608,10 @@ func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
 				a.playExternal(f)
 			})
 		}
+		if one {
+			m.Separator()
+		}
+		a.newFolderItem(m, l)
 		m.Separator()
 		m.Item("下载").OnClick(func() {
 			a.download(files)

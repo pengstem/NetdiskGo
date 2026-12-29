@@ -44,7 +44,6 @@ type listing struct {
 	sole     int64 // the file chosen alone in the last frame, else 0
 	refocus  bool  // the files take the focus back, from a name edited
 
-	makerAt ui.Rect // where the maker showed, in the window
 	draftAt ui.Rect // where the folder being named showed
 	landing string  // the path of the folder made, chosen once it lands
 

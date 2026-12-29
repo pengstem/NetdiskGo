@@ -61,7 +61,7 @@ type App struct {
 	pv            *previewState
 	dlg           dialog
 	renaming      *renaming          // a name edited in place (rename.go)
-	creating      *creating          // a folder named in the maker (newfolder.go)
+	creating      *creating          // a folder being named in place (newfolder.go)
 	flights       map[string]*flight // files on their way into folders (landing.go)
 	slow          slowClick
 	recycle       recycleState
