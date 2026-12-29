@@ -181,10 +181,9 @@ func (a *App) sharesPage(t *ui.Theme, p *palette) {
 		a.loadShares()
 	}
 	labels := listLabels{"无法读取分享", "share-2", "还没有分享", "在文件上右键选择「分享」即可创建链接"}
-	s.view(a, t, p, labels, a.loadShares, func(it baidu.Share) int64 { return it.ID }, func(it baidu.Share, index ui.ListRow) {
-		now := c.Now()
-		i := index.Index()
-		row := stripe(ui.Row().Key(it.ID).Style(style.Height(44), style.Padding(0, 10, 0, 10), style.Gap(10), style.Align(style.Center)), p, i)
+	s.view(a, t, p, labels, a.loadShares, accountRowHeight, func(it baidu.Share) int64 { return it.ID }, func(it baidu.Share, index ui.ListRow) {
+		index.Element().Label(path.Base(it.Path))
+		row := stripe(ui.Row().Key(it.ID).Style(style.Height(accountRowHeight), style.Padding(0, 10, 0, 10), style.Gap(10), style.Align(style.Center)), p, index)
 		f := baidu.File{Name: path.Base(it.Path), Path: it.Path, IsDir: path.Ext(it.Path) == ""}
 		row.Children(func() {
 			a.fileIcon(t, p, &f, 28)
@@ -197,20 +196,34 @@ func (a *App) sharesPage(t *ui.Theme, p *palette) {
 				figure(strings.TrimPrefix(it.Link, "https://")+" · "+itoa(it.Views)+" 次浏览").
 					Style(captionText, style.TextColor(t.TextMuted))
 			})
-			status, color := "永久有效", t.Success
-			switch {
-			case it.Expired(now):
-				status, color = "已失效", t.TextMuted
-			case it.Expires > 0:
-				left := time.Unix(it.Expires, 0).Sub(now)
-				status = itoa(int(left.Hours()/24)+1) + " 天后过期"
-				if left < 48*time.Hour {
-					color = t.Warning
+			// A refresh can keep this row even as the link expires.
+			days := ui.NewMemo(func() int {
+				a.revision.Get()
+				now := c.Now()
+				if it.Expired(now) {
+					return -1
 				}
-			}
-			chip(status, color)
+				if it.Expires <= 0 {
+					return 0
+				}
+				return int(time.Unix(it.Expires, 0).Sub(now)/(24*time.Hour)) + 1
+			})
+			ui.DynamicOn(days.Get, func(left int) {
+				switch left {
+				case -1:
+					chip("已失效", t.TextMuted)
+				case 0:
+					chip("永久有效", t.Success)
+				default:
+					color := t.Success
+					if left <= 2 {
+						color = t.Warning
+					}
+					chip(itoa(left)+" 天后过期", color)
+				}
+			})
 			ui.Show(func() bool { a.revision.Get(); return s.busy[it.ID] }, func() { ui.Spinner().Label("处理中") }, func() {
-				unavailable := it.Expired(now) || it.Link == ""
+				unavailable := func() bool { return days.Get() < 0 || it.Link == "" }
 				if a.shareSheet != nil {
 					b := iconButton(t, p, "share-2", "系统分享链接和提取码").Disabled(unavailable)
 					b.OnClick(func() {

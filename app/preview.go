@@ -648,11 +648,8 @@ func (a *App) previewLoading(t *ui.Theme, p *palette, pv *previewState) {
 		ic := ui.Icon(icon(lk.icon)).Style(style.FontSize(40), style.TextColor(lk.color))
 		pulse := ui.Loop(1200*time.Millisecond, ui.Bounce(ui.EaseInOut))
 		ic.Style(ui.LiveOpacity(func() float32 { return 0.6 + 0.4*pulse.Get() }))
-		track := ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Radius(2), style.Background(style.RGBA(255, 255, 255, 0.12)), style.Overflow(style.Clip))
-		track.Children(func() {
-			bar := ui.Box().Style(style.Height(4), style.Radius(2), style.Background(t.Accent))
-			bar.Style(style.Width(func() style.Length { a.revision.Get(); return style.Percent(pv.progress * 100) }), ui.Animate(&ui.Transition{Animation: motionPanel, Width: true}))
-		})
+		progressTrack("预览加载进度", func() float32 { a.revision.Get(); return pv.progress }, 4, t.Accent, style.RGBA(255, 255, 255, 0.12)).
+			Style(style.Width(style.Fill))
 		ui.Text(func() string {
 			a.revision.Get()
 			return "正在载入到内存 · " + humanSize(int64(float64(pv.progress)*float64(pv.file.Size))) + " / " + humanSize(pv.file.Size)
@@ -773,10 +770,8 @@ func (a *App) imageViewer(t *ui.Theme, p *palette, pv *previewState) {
 			})
 		})
 		if pv.loading && pv.thumb != nil {
-			ui.Box().Style(style.Position(style.Absolute), style.Bottom(0), style.Left(0), style.Right(0), style.Height(3)).Children(func() {
-				bar := ui.Box().Style(style.Height(3), style.Background(t.Accent))
-				bar.Style(style.Width(func() style.Length { a.revision.Get(); return style.Percent(pv.progress * 100) }), ui.Animate(&ui.Transition{Animation: motionPanel, Width: true}))
-			})
+			progressTrack("图片加载进度", func() float32 { a.revision.Get(); return pv.progress }, 3, t.Accent, style.RGBA(0, 0, 0, 0)).
+				Style(style.Position(style.Absolute), style.Bottom(0), style.Left(0), style.Right(0))
 		}
 	})
 	ui.Show(func() bool { pv.changed.Get(); return len(pv.group) > 1 && pv.zoom == 1 }, func() {

@@ -30,12 +30,11 @@ func TestDeleteRefreshesListing(t *testing.T) {
 
 func TestUploadShowsWhileItGoes(t *testing.T) {
 	a, tt, _ := signedIn(t)
-	a.transfers.tasks = []transfer.Task{
+	a.transfers.setTasks([]transfer.Task{
 		{ID: 1, Kind: transfer.Upload, Name: "旅行.mov", Remote: "/旅行.mov", State: transfer.Running, Size: 100 << 20, Done: 50 << 20},
 		{ID: 2, Kind: transfer.Upload, Name: "a.jpg", Remote: "/相册/a.jpg", State: transfer.Queued, Size: 1 << 20},
 		{ID: 3, Kind: transfer.Upload, Name: "b.jpg", Remote: "/照片/新的/b.jpg", State: transfer.Running, Size: 1 << 20},
-	}
-	a.transfers.gen++
+	})
 	a.refresh()
 	waitFor(t, tt, "上传中 50%")
 	if !tt.HasText("旅行.mov") || !tt.HasText("相册") || !tt.HasText("等待上传") {
@@ -52,9 +51,9 @@ func TestUploadShowsWhileItGoes(t *testing.T) {
 	save(t, tt, "uploads-progress")
 
 	// A failed or cancelled upload leaves no placeholder.
-	a.transfers.tasks = a.transfers.tasks[:1]
-	a.transfers.tasks[0].State = transfer.Failed
-	a.transfers.gen++
+	failed := a.transfers.tasks[0]
+	failed.State = transfer.Failed
+	a.transfers.setTasks([]transfer.Task{failed})
 	a.refresh()
 	settleFor(tt, 200*time.Millisecond)
 	if listed(a, "/", "旅行.mov") || listed(a, "/", "相册") || len(a.listings["/"].uploadRows) != 0 {

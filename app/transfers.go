@@ -26,6 +26,7 @@ type transfersState struct {
 	tab    int // 0 going, 1 done
 	tasks  []transfer.Task
 	gen    int // counts changes of tasks
+	stats  transferStats
 	follow *previewDownload
 
 	speeds  []float64 // the total speed each second, the latest last
@@ -73,8 +74,7 @@ func (a *App) startTransfers() {
 		tasks := m.Tasks()
 		a.update(func() {
 			if a.xfer == m {
-				a.transfers.tasks = tasks
-				a.transfers.gen++
+				a.transfers.setTasks(tasks)
 				a.transfers.syncPreviewDownload()
 				a.showTransfers(tasks)
 			}
@@ -96,7 +96,7 @@ func (a *App) startTransfers() {
 		})
 	}
 	a.xfer = m
-	a.transfers.tasks = m.Tasks()
+	a.transfers.setTasks(m.Tasks())
 	a.refreshTrayMenu()
 	a.holdTransfers()
 }
@@ -241,46 +241,49 @@ func (a *App) pickUpload(dir string, from ui.Rect) {
 	}()
 }
 
-// activeTransfers counts the tasks not finished.
+type taskCounts struct{ stopped, going, done int }
+
+type transferStats struct {
+	taskCounts
+	down, up, queued int
+	speed            float64
+}
+
+// Derive the shared counts once per queue snapshot. The sidebar, toolbar,
+// tray and speed chart all read them, even during unrelated UI updates.
+func (x *transfersState) setTasks(tasks []transfer.Task) {
+	var s transferStats
+	for i := range tasks {
+		t := &tasks[i]
+		switch t.State {
+		case transfer.Done:
+			s.done++
+		case transfer.Paused, transfer.Failed:
+			s.stopped++
+		case transfer.Queued:
+			s.queued++
+		case transfer.Running:
+			if t.Kind == transfer.Download {
+				s.down++
+			} else {
+				s.up++
+			}
+			s.speed += t.Speed
+		}
+	}
+	s.going = len(tasks) - s.done
+	x.tasks, x.stats = tasks, s
+	x.gen++
+}
+
 func (a *App) activeTransfers() int {
-	n := 0
-	for _, t := range a.transfers.tasks {
-		if t.State == transfer.Running || t.State == transfer.Queued {
-			n++
-		}
-	}
-	return n
+	s := a.transfers.stats
+	return s.down + s.up + s.queued
 }
 
-// transferPulse returns how many tasks run and their speed together.
 func (a *App) transferPulse() (int, float64) {
-	n, speed := 0, 0.0
-	for _, t := range a.transfers.tasks {
-		if t.State == transfer.Running {
-			n++
-			speed += t.Speed
-		}
-	}
-	return n, speed
-}
-
-// transferCounts counts the tasks running down and up, those queued, and
-// adds up their speed.
-func (a *App) transferCounts() (down, up, queued int, speed float64) {
-	for _, task := range a.transfers.tasks {
-		switch {
-		case task.State == transfer.Queued:
-			queued++
-		case task.State != transfer.Running:
-		case task.Kind == transfer.Download:
-			down++
-			speed += task.Speed
-		default:
-			up++
-			speed += task.Speed
-		}
-	}
-	return
+	s := a.transfers.stats
+	return s.down + s.up, s.speed
 }
 
 // speedHistory is how many seconds of speed the transfers page draws.
@@ -314,16 +317,48 @@ type transferItem struct {
 	task *ui.Signal[transfer.Task]
 }
 
+func (x *transfersState) tabCount() int {
+	if x.tab == 1 {
+		return x.stats.done
+	}
+	return x.stats.going
+}
+
+// Most snapshots change only progress. Keep the row slice untouched
+// unless a task appears, disappears, changes tabs or moves.
+func (x *transfersState) updateRows(rows []transferItem) bool {
+	if x.tabCount() != len(rows) {
+		return false
+	}
+	j := 0
+	for i := range x.tasks {
+		t := &x.tasks[i]
+		if (t.State == transfer.Done) != (x.tab == 1) {
+			continue
+		}
+		if rows[j].id != t.ID {
+			return false
+		}
+		rows[j].task.Set(*t)
+		j++
+	}
+	return true
+}
+
 func (a *App) transfersPage(t *ui.Theme, p *palette) {
 	x := &a.transfers
 	chosen := ui.NewSet[int64]()
 	rows := ui.NewSignalFunc([]transferItem(nil), slices.Equal[[]transferItem])
 	ui.Watch(func() [2]int { a.revision.Get(); return [2]int{x.gen, x.tab} }, func(_, _ [2]int) {
-		prev := make(map[int64]*ui.Signal[transfer.Task])
-		for _, r := range rows.Peek() {
+		old := rows.Peek()
+		if x.updateRows(old) {
+			return
+		}
+		prev := make(map[int64]*ui.Signal[transfer.Task], len(old))
+		for _, r := range old {
 			prev[r.id] = r.task
 		}
-		var next []transferItem
+		next := make([]transferItem, 0, x.tabCount())
 		for _, v := range x.tasks {
 			if (v.State == transfer.Done) != (x.tab == 1) {
 				continue
@@ -331,7 +366,9 @@ func (a *App) transfersPage(t *ui.Theme, p *palette) {
 			sig := prev[v.ID]
 			if sig == nil {
 				sig = ui.NewSignalFunc(v, func(x, y transfer.Task) bool {
-					return x.State == y.State && x.Done == y.Done && x.Speed == y.Speed && x.Size == y.Size && x.Err == y.Err && x.Verifying == y.Verifying && x.RetryAt == y.RetryAt && x.Name == y.Name && x.Local == y.Local
+					return x.State == y.State && x.Done == y.Done && x.Speed == y.Speed && x.Size == y.Size &&
+						x.Err == y.Err && x.Verifying == y.Verifying && x.RetryAt == y.RetryAt && x.Retries == y.Retries &&
+						x.Name == y.Name && x.Local == y.Local && x.Remote == y.Remote
 				})
 			} else {
 				sig.Set(v)
@@ -578,11 +615,7 @@ func (a *App) sampleTransfers() {
 // speed in large figures, the tasks and connections beside it, and the
 // last two minutes of speed in dots.
 func (a *App) speedCard(t *ui.Theme, p *palette) {
-	type stats struct {
-		down, up, queued int
-		speed            float64
-	}
-	totals := ui.NewMemo(func() stats { a.revision.Get(); d, u, q, s := a.transferCounts(); return stats{d, u, q, s} })
+	totals := ui.NewMemo(func() transferStats { a.revision.Get(); return a.transfers.stats })
 	cfg := a.transferConfig()
 	a.speedSummary(t, p, "当前速度", func() float64 { return totals.Get().speed }, &a.transfers.speeds, &a.transfers.sampled, func(stat func(string, func() string)) {
 		stat("下载", func() string { return itoa(totals.Get().down) })
@@ -786,7 +819,7 @@ func (c transferColumns) metrics(t *ui.Theme, p *palette, current *ui.Signal[tra
 	})
 	ui.Row().Style(style.Width(c.progress), style.Gap(c.gap), style.Align(style.Center)).Children(func() {
 		transferPercent(t, frac.Get).Style(metric, style.Width(percentWidth), style.TextColor(percentColor), style.FontWeight(500))
-		transferTrack(p, fill, frac.Get)
+		progressTrack("传输进度", frac.Get, 5, fill, p.Control).Style(style.Grow(1))
 	})
 	measure := func(s string) string {
 		if c.compact {
@@ -826,25 +859,13 @@ func (c transferColumns) metrics(t *ui.Theme, p *palette, current *ui.Signal[tra
 	}
 }
 
-func transferTrack(p *palette, fill style.Color, frac func() float32) ui.Element {
-	bar := ui.Box().Style(style.Grow(1), style.Height(5), style.Radius(3), style.Background(p.Control))
-	shown := ui.AnimateTo(frac, motionPanel)
-	ui.Effect(func() { shown.Get(); bar.Repaint() })
-	bar.Draw(func(pt *ui.Painter, r ui.Rect) {
-		if w := r.W * shown.Peek(); w > 0 {
-			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(w, r.H), H: r.H}, fill, r.H/2)
-		}
-	})
-	return bar
-}
-
 func transferPercent(t *ui.Theme, frac func() float32) ui.Element {
 	return ui.Text(func() string { return itoa(int(frac()*100)) + "%" }).Style(style.FontFeatures("tnum"), style.Width(34), captionText, style.TextAlign(style.End), style.TextColor(t.TextMuted))
 }
 
 func transferBar(p *palette, t *ui.Theme, fill style.Color, frac func() float32) {
 	ui.Row().Style(style.Gap(10), style.Align(style.Center), style.PaddingStart(26)).Children(func() {
-		transferTrack(p, fill, frac)
+		progressTrack("跨网盘传输进度", frac, 5, fill, p.Control).Style(style.Grow(1))
 		transferPercent(t, frac)
 	})
 }
@@ -933,22 +954,6 @@ func (a *App) transferActions(t *ui.Theme, p *palette, task transfer.Task) {
 	})
 }
 
-type taskCounts struct{ stopped, going, done int }
-
-func (x *transfersState) counts() (n taskCounts) {
-	for _, task := range x.tasks {
-		if task.State == transfer.Done {
-			n.done++
-			continue
-		}
-		n.going++
-		if task.State == transfer.Paused || task.State == transfer.Failed {
-			n.stopped++
-		}
-	}
-	return n
-}
-
 func (a *App) openTransfers(tab int) {
 	a.closePreview()
 	a.transfers.tab, a.transfers.follow = tab, nil
@@ -972,7 +977,7 @@ func (a *App) transfersToolbar(t *ui.Theme, p *palette) {
 	})
 	ui.DynamicOn(func() taskCounts {
 		a.revision.Get()
-		return a.transfers.counts()
+		return a.transfers.stats.taskCounts
 	}, func(n taskCounts) {
 		stopped, going, done := n.stopped, n.going, n.done
 		tabs := choice(t, p, tab, a.compact, "进行中 "+itoa(going), "已完成 "+itoa(done)).Label("传输")

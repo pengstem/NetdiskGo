@@ -56,20 +56,36 @@ func (l *accountList[T]) load(a *App, fetch func(context.Context) ([]T, error), 
 	}()
 }
 
+const accountRowHeight = 44
+
 type listLabels struct{ failure, icon, empty, detail string }
 
-func (l *accountList[T]) view(a *App, t *ui.Theme, p *palette, labels listLabels, retry func(), key func(T) int64, row func(T, ui.ListRow)) {
+func (l *accountList[T]) view(a *App, t *ui.Theme, p *palette, labels listLabels, retry func(), height float32, key func(T) int64, row func(T, ui.ListRow)) {
 	ui.Column().Style(s.Grow(1)).Children(func() {
-		ui.DynamicOn(func() uint64 { a.revision.Get(); return l.version }, func(_ uint64) {
+		// Keep the list and its scroll position through polling and removals.
+		// Only a new snapshot changes its rows, not unrelated app updates.
+		version := ui.NewMemo(func() uint64 { a.revision.Get(); return l.version })
+		type state struct {
+			loaded, empty bool
+			err           string
+		}
+		ui.DynamicOn(func() state {
+			a.revision.Get()
+			if !l.loaded {
+				return state{err: l.err}
+			}
+			return state{loaded: true, empty: len(l.items) == 0}
+		}, func(v state) {
 			switch {
-			case !l.loaded && l.err != "":
-				emptyState(t, p, "triangle-alert", labels.failure, l.err, retry)
-			case !l.loaded:
+			case v.err != "":
+				emptyState(t, p, "triangle-alert", labels.failure, v.err, retry)
+			case !v.loaded:
 				skeletonRows(t, p)
-			case len(l.items) == 0:
+			case v.empty:
 				emptyState(t, p, labels.icon, labels.empty, labels.detail, nil)
 			default:
-				ui.List(l.items, key, row).Style(s.Grow(1), s.Padding(4, 10, 20))
+				items := func() []T { version.Get(); return l.items }
+				ui.List(items, key, row).RowHeight(height).MoveAnimation(motionPanel).Style(s.Grow(1), s.Padding(4, 10, 20))
 			}
 		})
 	})

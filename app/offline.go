@@ -63,20 +63,16 @@ func (a *App) offlinePage(t *ui.Theme, p *palette) {
 		}
 	})
 	labels := listLabels{"无法读取离线任务", "cloud-download", "没有离线下载", "把 HTTP 或磁力链接交给网盘，它会替你下载"}
-	o.view(a, t, p, labels, a.loadOffline, func(it baidu.Offline) int64 { return it.ID }, func(it baidu.Offline, index ui.ListRow) {
-		i := index.Index()
-		row := stripe(ui.Row().Key(it.ID).Style(s.MinHeight(48), s.Padding(8, 10), s.Gap(10), s.Align(s.Center)), p, i)
+	o.view(a, t, p, labels, a.loadOffline, 0, func(it baidu.Offline) int64 { return it.ID }, func(it baidu.Offline, index ui.ListRow) {
+		index.Element().Label(it.Name)
+		row := stripe(ui.Row().Key(it.ID).Style(s.MinHeight(48), s.Padding(8, 10), s.Gap(10), s.Align(s.Center)), p, index)
 		f := baidu.File{Name: it.Name, Path: it.SavePath + "/" + it.Name}
 		row.Children(func() {
 			a.fileIcon(t, p, &f, 28)
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
 				wholeOnHover(ui.Text(it.Name).TruncateMiddle().Style(s.SingleLine(true)), it.Name)
 				if it.Status == 1 {
-					percent := float32(it.Percent())
-					ui.Box().Style(s.Height(5), s.Radius(3), s.Background(p.Control), s.Overflow(s.Clip)).Children(func() {
-						bar := ui.Box().Style(s.Height(5), s.Radius(3), s.Background(t.Accent))
-						bar.Style(s.Width(s.Percent(percent)), ui.Animate(&ui.Transition{Animation: motionPanel, Width: true}))
-					})
+					ui.ProgressBar(it.Percent()/100).Label("离线下载进度").Style(s.Height(5), s.Radius(3), s.Background(p.Control), s.TextColor(t.Accent))
 				}
 				detail := it.StatusText()
 				if it.Status == 1 {
@@ -230,7 +226,7 @@ func (a *App) offlineFiles(t *ui.Theme, p *palette, q *quark.Client) {
 				figure(humanSize(f.Size)).Style(captionText, s.TextColor(t.TextMuted))
 			}
 		})
-	}).RowHeight(36).SelectMany(chosen).Toggles().SelectionColor(t.Accent.Alpha(.10)).RowLabel(func(f quark.OfflineFile) string { return f.Name }).Style(s.Height(min(232, float32(len(files)*36+8))), s.Padding(4), s.Background(p.Group), s.Radius(10))
+	}).RowHeight(36).SelectMany(chosen).Toggles().DragSelect().SelectionColor(t.Accent.Alpha(.10)).RowLabel(func(f quark.OfflineFile) string { return f.Name }).Style(s.Height(min(232, float32(len(files)*36+8))), s.Padding(4), s.Background(p.Group), s.Radius(10))
 	ui.DynamicOn(chosen.Len, func(n int) {
 		a.dialogButtons(t, p, "下载所选 "+itoa(n)+" 项", func() bool { return n == 0 }, func() {
 			selected := chosen.PeekKeys()

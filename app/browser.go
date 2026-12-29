@@ -2,7 +2,6 @@ package app
 
 import (
 	"path"
-	"slices"
 	"strings"
 	"time"
 
@@ -84,7 +83,7 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 			}
 		}
 	})
-	ui.WatchFunc(func() []int64 { a.revision.Get(); return l.sel.Keys() }, func(keys, _ []int64) {
+	ui.WatchFunc(l.sel.Keys, func(keys, _ []int64) {
 		l.sole = 0
 		for _, id := range keys {
 			if id < 0 {
@@ -93,7 +92,7 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 				l.sole = id
 			}
 		}
-	}, slices.Equal[[]int64])
+	}, nil)
 	page.Children(func() {
 		type mode struct {
 			loaded, empty, grid bool
@@ -117,13 +116,7 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 				a.fileList(t, p, l)
 			}
 		})
-		ui.Dynamic(func() {
-			a.revision.Get()
-			l.sel.Len()
-			if l.loaded {
-				a.statusBar(t, p, l)
-			}
-		})
+		ui.Show(func() bool { a.revision.Get(); return l.loaded }, func() { a.statusBar(t, p, l) })
 		a.selectionBar(t, p, l, page)
 		ui.Dynamic(func() { a.revision.Get(); a.flightCards(t, p, l, page.Bounds()) })
 		ui.Show(func() bool { return l.target.Get() != "" }, func() {
@@ -287,7 +280,7 @@ func (a *App) fileList(t *ui.Theme, p *palette, l *listing) {
 		if f.FsID >= 0 {
 			a.fileMenu(row.Element(), l, file)
 		}
-	}).Select(l.lead).SelectMany(l.sel).DragSelect().MoveAnimation(motionPanel).Header(func(f baidu.File) bool { return f.FsID == makerID }).RowLabel(func(f baidu.File) string { return f.Name }).OnActivate(a.open)
+	}).EstimatedRowHeight(rowHeight).Select(l.lead).SelectMany(l.sel).DragSelect().MoveAnimation(motionPanel).Header(func(f baidu.File) bool { return f.FsID == makerID }).RowLabel(func(f baidu.File) string { return f.Name }).OnActivate(a.open)
 	l.list = list
 	list.TrackScroll(l.scroll).Style(style.Grow(1), style.Padding(0, 10, 16, 10))
 	ui.Effect(func() {
@@ -327,7 +320,7 @@ func (a *App) fileName(t *ui.Theme, l *listing, f *baidu.File, grid bool) {
 		var name ui.Element
 		if grid {
 			shown := a.tileName(f.Name)
-			name = ui.Text(shown).Style(style.NoWrap(true), style.TextAlign(style.Center), style.LineHeight(1.25))
+			name = ui.Text(shown).Style(style.FontSize(labelSize), style.NoWrap(true), style.TextAlign(style.Center), style.LineHeight(1.25))
 			if strings.Count(shown, "…") > strings.Count(f.Name, "…") && !card {
 				name.Tooltip(f.Name)
 			}
@@ -393,20 +386,33 @@ func (a *App) listHeader(t *ui.Theme, p *palette) {
 // transfers are doing.
 func (a *App) statusBar(t *ui.Theme, p *palette, l *listing) {
 	ui.Row().Style(style.Height(28), style.NoShrink(true), style.Padding(0, 20, 0, 20), style.Gap(14), style.Align(style.Center), style.BorderColor(p.Hairline), captionText, style.TextColor(t.TextMuted), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		n := len(l.files)
-		if l.index(draftID) >= 0 {
-			n--
-		}
-		label := itoa(n) + " 项"
-		if n := ui.Untrack(l.sel.Len); n > 1 {
-			label = "已选 " + itoa(n) + " 项，共 " + label
-		}
-		figure(label)
+		ui.Text(func() string {
+			items := l.items.Get()
+			n := max(0, len(items)-1) // the last tile is the upload button
+			if n > 0 && items[0].FsID == draftID {
+				n--
+			}
+			label := itoa(n) + " 项"
+			if selected := l.sel.Len(); selected > 1 {
+				label = "已选 " + itoa(selected) + " 项，共 " + label
+			}
+			return label
+		}).Style(style.FontFeatures("tnum"), style.SingleLine(true))
 		ui.Spacer()
-		if n, speed := a.transferPulse(); n > 0 {
-			statusDot(t.Accent, itoa(n)+" 个传输")
-			statusDot(t.Success, humanSpeed(speed))
+		type pulse struct {
+			count int
+			speed float64
 		}
+		ui.DynamicOn(func() pulse {
+			a.revision.Get()
+			n, speed := a.transferPulse()
+			return pulse{n, speed}
+		}, func(v pulse) {
+			if v.count > 0 {
+				statusDot(t.Accent, itoa(v.count)+" 个传输")
+				statusDot(t.Success, humanSpeed(v.speed))
+			}
+		})
 	})
 }
 
@@ -504,7 +510,7 @@ func (a *App) fileCard(name ui.Element, t *ui.Theme, f *baidu.File) {
 		} else {
 			ui.Dynamic(poster)
 		}
-		if a.gridView || ui.ShapeText(f.Name, style.FontSize(t.FontSize), 0).Width > name.Bounds().W {
+		if a.gridView || ui.Current().ShapeText(f.Name, labelText, 0).Width > name.Bounds().W {
 			ui.Text(f.Name).Style(style.FontWeight(600), style.Balance(true))
 		}
 		figure(kindLabel(f) + " · " + humanSize(f.Size)).Style(style.TextColor(t.TextMuted))
@@ -778,7 +784,7 @@ func crumbWidths(labels []string) []float32 {
 		if i == len(labels)-1 {
 			weight = 600
 		}
-		w := ui.ShapeText(l, style.Of(panelText, style.FontWeight(style.Weight(weight))), 0).Width
+		w := ui.Current().ShapeText(l, style.Of(panelText, style.FontWeight(style.Weight(weight))), 0).Width
 		widths[i] = w + pad
 	}
 	return widths

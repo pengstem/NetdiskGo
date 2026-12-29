@@ -150,12 +150,12 @@ func (a *App) trayMenu() *mygo.Menu {
 		{ID: "show", Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.ShowWindow() }},
 	}
 	if m := a.xfer; m != nil {
-		n := a.transfers.counts()
+		n := a.transfers.stats
 		label := "查看传输"
 		if n.going > 0 {
 			label += " · " + itoa(n.going) + " 项未完成"
-			if _, speed := a.transferPulse(); speed > 0 {
-				label += " · " + humanSpeed(speed)
+			if n.speed > 0 {
+				label += " · " + humanSpeed(n.speed)
 			}
 		}
 		items = append(items, &mygo.MenuItem{ID: "transfers", Label: label, Click: func(*mygo.MenuItem, *mygo.Window) {

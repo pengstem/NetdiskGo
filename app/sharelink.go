@@ -473,7 +473,7 @@ func (a *App) sharedBrowser(t *ui.Theme, p *palette) {
 			default:
 				ui.List(files, func(f baidu.File) int64 { return f.FsID }, func(f baidu.File, row ui.ListRow) {
 					a.sharedRow(t, p, f, row)
-				}).RowHeight(shareRowHeight).SelectMany(state.folder.chosen).Toggles().
+				}).RowHeight(shareRowHeight).SelectMany(state.folder.chosen).Toggles().DragSelect().
 					SelectionColor(t.Accent.Alpha(.10)).RowLabel(func(f baidu.File) string { return f.Name }).
 					Style(style.Height(min(shareListMax, float32(len(files)*shareRowHeight+8))), style.Padding(4))
 			}

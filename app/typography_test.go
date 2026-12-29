@@ -38,7 +38,7 @@ func TestTileBreaks(t *testing.T) {
 func TestTransferDetailStaysInline(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	task := transfer.Task{ID: 1, Kind: transfer.Upload, Name: "冬季旅行摄影作品展_主视觉海报_打印版_v04.pdf", State: transfer.Running, Size: 128 << 30, Done: 120 << 20, Speed: 3 << 20}
-	a.transfers.tasks = []transfer.Task{task, {ID: 2, Name: "原图.zip", State: transfer.Running, Size: 100 << 20, Done: 50 << 20, Speed: 1 << 20}}
+	a.transfers.setTasks([]transfer.Task{task, {ID: 2, Name: "原图.zip", State: transfer.Running, Size: 100 << 20, Done: 50 << 20, Speed: 1 << 20}})
 	a.router.Push("/transfers")
 	waitFor(t, tt, task.Name)
 	for _, size := range []float32{1180, 780, 940, 1540, 1180} {

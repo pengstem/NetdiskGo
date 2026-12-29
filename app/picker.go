@@ -186,9 +186,10 @@ func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32,
 					ui.Text("没有子文件夹").Style(s.TextColor(t.TextMuted))
 				})
 			default:
+				const folderHeight = 40
 				ui.List(folders, func(f baidu.File) int64 { return f.FsID }, func(f baidu.File, _ ui.ListRow) {
 					off := skip[f.Path]
-					row := ui.ButtonBase().Key(f.Path).Label("打开 "+f.Name).Style(s.Height(40), s.Padding(0, 12, 0, 12), s.Gap(10), s.Justify(s.Start), s.Align(s.Center)).Disabled(off)
+					row := ui.ButtonBase().Key(f.Path).Label("打开 "+f.Name).Style(s.Height(folderHeight), s.Padding(0, 12, 0, 12), s.Gap(10), s.Justify(s.Start), s.Align(s.Center)).Disabled(off)
 					if off {
 						row.Style(ui.LiveOpacity(0.4))
 					} else {
@@ -200,7 +201,7 @@ func (a *App) folderChooser(t *ui.Theme, p *palette, pk *picker, height float32,
 						ui.Icon(icon("chevron-right")).Style(s.FontSize(14), s.TextColor(t.TextMuted))
 					})
 					row.OnClick(func() { open(f.Path) })
-				}).Style(s.Grow(1), s.Padding(4))
+				}).RowHeight(folderHeight).Style(s.Grow(1), s.Padding(4))
 			}
 		})
 	})

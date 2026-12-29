@@ -17,11 +17,17 @@ func (a *App) tileName(name string) string {
 	if shown, ok := a.tileNames[name]; ok {
 		return shown
 	}
+	// Measure with the window's fonts and the same size as the tile.
+	// The standalone shaper defaults to 14 DIP on Linux and Windows.
+	c := ui.Current()
 	shown := layoutTileName(name, func(s string) float32 {
-		return ui.ShapeText(s, style.Attr{}, 0).Width
+		return c.ShapeText(s, style.FontSize(labelSize), 0).Width
 	})
+	const cachedNames = 4096
 	if a.tileNames == nil {
 		a.tileNames = make(map[string]string)
+	} else if len(a.tileNames) >= cachedNames {
+		clear(a.tileNames)
 	}
 	a.tileNames[name] = shown
 	return shown

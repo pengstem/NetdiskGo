@@ -126,6 +126,13 @@ func chip(label string, color style.Color) ui.Element {
 	return ui.Text(label).Style(captionText, style.FontFeatures("tnum"), style.FontWeight(600), style.Padding(1, 7), style.Radius(9), style.Background(color.Alpha(0.14)), style.TextColor(color), style.SingleLine(true))
 }
 
+// Animate the fill in a fixed track so progress never resizes its siblings.
+func progressTrack(label string, frac func() float32, height float32, fill, track style.Color) ui.Element {
+	shown := ui.AnimateTo(frac, motionPanel)
+	return ui.ProgressBar(func() float64 { return float64(clamp(shown.Get(), 0, 1)) }).
+		Label(label).Style(style.MinWidth(0), style.Height(height), style.Radius(height/2), style.Background(track), style.TextColor(fill))
+}
+
 // segmented is a capsule of labels, the chosen one raised on a white thumb
 // that glides to it, as the segmented controls of macOS.
 func segmented(t *ui.Theme, p *palette, chosen *ui.Signal[int], labels ...string) ui.Element {
@@ -169,7 +176,7 @@ func selectionSignal(chosen *int, changed []func()) *ui.Signal[int] {
 }
 func popupSignal(t *ui.Theme, p *palette, v *ui.Signal[int], labels, icons []string) ui.Element {
 
-	b := ui.ButtonBase().Label(labels[v.Peek()]).Style(style.Height(28), style.PaddingStart(10), style.PaddingEnd(7), style.Radius(14), style.Gap(4), style.Align(style.Center), style.NoShrink(true))
+	b := ui.ButtonBase().Label(func() string { return labels[v.Get()] }).Style(style.Height(28), style.PaddingStart(10), style.PaddingEnd(7), style.Radius(14), style.Gap(4), style.Align(style.Center), style.NoShrink(true))
 	b.Style(buttonColors(p.Control, t.SurfaceHover, t.SurfacePressed))
 	b.Children(func() {
 		if icons != nil {
@@ -225,14 +232,14 @@ func statusBadge(t *ui.Theme, status string) {
 	})
 }
 
-// stripe gives a list's row i its fill: gray under the pointer, a faint
-// band on every other row.
-func stripe(r ui.Element, p *palette, i int) ui.Element {
-	r.Style(style.Radius(6), style.Hover(style.Background(p.Hover)))
-	if i%2 == 1 {
-		r.Style(style.Background(p.Stripe))
-	}
-	return r
+// A row can move after a removal without its contents being rebuilt.
+func stripe(r ui.Element, p *palette, row ui.ListRow) ui.Element {
+	return r.Style(style.Radius(6), style.Hover(style.Background(p.Hover)), style.Dynamic(func() style.Attr {
+		if row.Index()%2 == 1 {
+			return style.Background(p.Stripe)
+		}
+		return style.Attr{}
+	}))
 }
 
 // group is a rounded gray panel on the content, holding a summary or a

@@ -227,6 +227,7 @@ func (a *App) navRow(t *ui.Theme, p *palette, it navItem, on bool) ui.Element {
 	row := ui.ButtonBase().Label(it.label).Style(style.Height(navRowHeight), style.Radius(6), style.Padding(0, 6, 0, 6), style.Gap(8), style.Justify(style.Start), style.Align(style.Center))
 	text, value := t.Text, t.TextMuted.Mix(t.Text, 0.1)
 	if on {
+		row.Current(ui.CurrentPage)
 		text, value = t.AccentText, t.AccentText
 	} else {
 		row.Style(style.Hover(style.Background(p.Hover)))
@@ -330,9 +331,8 @@ func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 			}
 			ui.Text(a.router.Title).Style(panelText, style.FontWeight(600), style.SingleLine(true), style.NoShrink(true))
 			ui.Spacer()
-			ui.Dynamic(func() {
-				a.revision.Get()
-				if status := a.pageStatus(); status != "" {
+			ui.DynamicOn(func() string { a.revision.Get(); return a.pageStatus() }, func(status string) {
+				if status != "" {
 					statusBadge(t, status)
 				}
 			})
@@ -355,7 +355,8 @@ func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 func (a *App) pageStatus() string {
 	switch a.section() {
 	case "/transfers":
-		down, up, queued, speed := a.transferCounts()
+		v := a.transfers.stats
+		down, up, queued, speed := v.down, v.up, v.queued, v.speed
 		if down+up+queued == 0 {
 			return "暂无进行中的任务"
 		}

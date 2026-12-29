@@ -109,11 +109,11 @@ func TestDropUploads(t *testing.T) {
 
 func TestSpeedCard(t *testing.T) {
 	a, tt, _ := signedIn(t)
-	a.transfers.tasks = []transfer.Task{
+	a.transfers.setTasks([]transfer.Task{
 		{ID: 1, Kind: transfer.Download, Name: "电影.mkv", State: transfer.Running, Size: 4 << 30, Done: 3 << 30, Speed: 12 << 20},
 		{ID: 2, Kind: transfer.Upload, Name: "照片.zip", State: transfer.Running, Size: 600 << 20, Done: 120 << 20, Speed: 3 << 20},
 		{ID: 3, Kind: transfer.Download, Name: "文档.pdf", State: transfer.Queued, Size: 8 << 20},
-	}
+	})
 	for i := range speedHistory {
 		a.transfers.speeds = append(a.transfers.speeds, float64(8+i%17)*(1<<20))
 	}

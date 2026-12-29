@@ -31,19 +31,22 @@ func (a *App) recyclePage(t *ui.Theme, p *palette) {
 		a.loadRecycle()
 	}
 	labels := listLabels{"无法读取回收站", "trash-2", "回收站是空的", "删除的文件会在这里保留一段时间"}
-	r.view(a, t, p, labels, a.loadRecycle, func(it baidu.Recycled) int64 { return it.FsID }, func(it baidu.Recycled, index ui.ListRow) {
-		now := c.Now()
-		i := index.Index()
-		row := stripe(ui.Row().Key(it.FsID).Style(s.Height(44), s.Padding(0, 10, 0, 10), s.Gap(10), s.Align(s.Center)), p, i)
+	refreshed := ui.NewMemo(func() uint64 { a.revision.Get(); return r.version })
+	r.view(a, t, p, labels, a.loadRecycle, accountRowHeight, func(it baidu.Recycled) int64 { return it.FsID }, func(it baidu.Recycled, index ui.ListRow) {
+		index.Element().Label(it.Name)
+		row := stripe(ui.Row().Key(it.FsID).Style(s.Height(accountRowHeight), s.Padding(0, 10, 0, 10), s.Gap(10), s.Align(s.Center)), p, index)
 		row.Children(func() {
 			a.fileIcon(t, p, &it.File, 28)
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(1)).Children(func() {
 				wholeOnHover(ui.Text(it.Name).TruncateMiddle().Style(s.SingleLine(true)), it.Name)
-				detail := humanTime(it.Mtime, now)
-				if it.Path != "" {
-					detail = "原位置：" + dirLabel(path.Dir(it.Path)) + " · " + detail
-				}
-				figure(detail).TruncateMiddle().Style(captionText, s.TextColor(t.TextMuted)).TooltipTruncated()
+				ui.Text(func() string {
+					refreshed.Get()
+					detail := humanTime(it.Mtime, c.Now())
+					if it.Path != "" {
+						return "原位置：" + dirLabel(path.Dir(it.Path)) + " · " + detail
+					}
+					return detail
+				}).TruncateMiddle().Style(captionText, s.FontFeatures("tnum"), s.SingleLine(true), s.TextColor(t.TextMuted)).TooltipTruncated()
 			})
 			if it.LeftDays >= 0 {
 				days := itoa(it.LeftDays) + " 天后清除"

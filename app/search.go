@@ -116,10 +116,10 @@ func (a *App) searchResults(t *ui.Theme, p *palette, q, from, in string) {
 			case len(s.results) == 0:
 				emptyState(t, p, "search", "没有找到「"+q+"」", "换个关键词试试", nil)
 			default:
+				const resultHeight = 44
 				now := c.Now()
 				list := ui.List(s.results, func(f baidu.File) int64 { return f.FsID }, func(f baidu.File, r ui.ListRow) {
-					i := r.Index()
-					row := stripe(ui.Row().Key(f.FsID).Style(style.Height(44), style.Padding(0, 10, 0, 10), style.Gap(10), style.Align(style.Center)), p, i)
+					row := stripe(ui.Row().Key(f.FsID).Style(style.Height(resultHeight), style.Padding(0, 10, 0, 10), style.Gap(10), style.Align(style.Center)), p, r)
 					row.Children(func() {
 						a.fileIcon(t, p, &f, 28)
 						ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
@@ -150,7 +150,7 @@ func (a *App) searchResults(t *ui.Theme, p *palette, q, from, in string) {
 						}
 					})
 				})
-				list.Select(ui.NewSignal(int64(0))).SelectionColor(t.Accent.Alpha(.14)).
+				list.RowHeight(resultHeight).Select(ui.NewSignal(int64(0))).SelectionColor(t.Accent.Alpha(.14)).
 					RowLabel(func(f baidu.File) string { return f.Name }).OnActivate(a.open).Style(style.Grow(1), style.Padding(4, 10, 20, 10))
 			}
 		})

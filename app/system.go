@@ -18,9 +18,9 @@ type systemState struct {
 	offline             bool   // the computer has no network
 	asleep              bool   // the computer sleeps, or just woke
 
-	badge    int     // the count on the Dock icon
-	progress float64 // the bar on it, in hundredths
-	awake    func()  // releases keeping the computer awake
+	badge    int              // the count on the Dock icon
+	progress mygo.ProgressBar // the bar on it, rounded to hundredths
+	awake    func()           // releases keeping the computer awake
 }
 
 // watchSystem follows the network and sleep, holding transfers while the
@@ -87,13 +87,14 @@ func (a *App) showTransfers(tasks []transfer.Task) {
 		a.sys.badge = n
 		mygo.App.SetBadgeCount(n)
 	}
-	if p := math.Floor(frac * 100); p != a.sys.progress {
-		a.sys.progress = p
-		bar := mygo.ProgressBar{}
-		if n > 0 {
-			// At least a sliver, so that a task starting shows a bar.
-			bar.Value = max(p/100, 0.01)
-		}
+	// Cache the displayed value: starting or stopping at zero percent
+	// still changes whether the launcher shows a bar.
+	bar := mygo.ProgressBar{}
+	if n > 0 {
+		bar.Value = max(math.Floor(frac*100)/100, 0.01)
+	}
+	if bar != a.sys.progress {
+		a.sys.progress = bar
 		a.win.SetProgressBar(bar)
 	}
 	switch {
@@ -116,7 +117,7 @@ func transferProgress(tasks []transfer.Task) (int, float64) {
 		}
 		n++
 		if t.Size > 0 {
-			done += min(t.Done, t.Size)
+			done += min(max(t.Done, 0), t.Size)
 			size += t.Size
 		}
 	}

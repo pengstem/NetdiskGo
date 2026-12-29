@@ -267,7 +267,7 @@ func (a *App) relayPane(t *ui.Theme, p *palette, r *relayState, d *relayDisk, so
 			})
 		}).RowHeight(32).RowLabel(func(f baidu.File) string { return f.Name })
 		if source {
-			list.SelectMany(r.selected).Toggles().SelectionColor(t.Accent.Alpha(.10))
+			list.SelectMany(r.selected).Toggles().DragSelect().SelectionColor(t.Accent.Alpha(.10))
 		}
 		list.Style(s.Grow(1), s.Padding(6, 10))
 	}

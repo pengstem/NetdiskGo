@@ -55,7 +55,7 @@ func gridCols(w float32) int {
 // several, and a double click or Enter opens it.
 func (a *App) tileGrid(l *listing, maker func(e ui.Element), tile func(f baidu.File, i int, e ui.Element)) {
 	g := &l.grid
-	grid := ui.ScrollView().Key("grid").Style(s.Grow(1), s.Padding(gridPadTop, gridPadX, gridPadEnd, gridPadX)).TrackScroll(g.scroll).Focusable().FocusRing(false).Role(ui.RoleList).Label("文件")
+	grid := ui.ScrollView().Key("grid").Style(s.Grow(1), s.Padding(gridPadTop, gridPadX, gridPadEnd, gridPadX)).TrackScroll(g.scroll).Focusable().FocusRing(false).Role(ui.RoleList).Label("文件").Multiselectable(true)
 	g.el = grid
 	size := grid.Size()
 	cols := ui.NewMemo(func() int {
@@ -78,22 +78,28 @@ func (a *App) tileGrid(l *listing, maker func(e ui.Element), tile func(f baidu.F
 		g.cols = n
 	})
 	rows := func() int { return (len(l.items.Get()) + cols.Get() - 1) / cols.Get() }
-	visible := ui.NewMemoFunc(func() []gridSlot {
+	// Avoid copying the visible files on every pixel of scrolling.
+	type span struct{ first, last int }
+	window := ui.NewMemo(func() span {
 		b := size.Get()
 		if b.Width <= 0 {
-			return nil
+			return span{}
 		}
 		n := cols.Get()
 		y := g.scroll.Y()
 		first := max(0, int((y-gridPadTop)/gridPitch)-1) * n
-		last := min(len(l.items.Get()), (int((y+b.Height)/gridPitch)+2)*n)
-		items := l.items.Get()
+		return span{first, (int((y+b.Height)/gridPitch) + 2) * n}
+	})
+	visible := ui.NewMemoFunc(func() []gridSlot {
+		items, view := l.items.Get(), window.Get()
+		first, last := view.first, min(len(items), view.last)
 		slots := make([]gridSlot, 0, max(last-first, 0))
 		for i := first; i < last; i++ {
 			slots = append(slots, gridSlot{items[i], i})
 		}
 		return slots
 	}, slices.Equal[[]gridSlot])
+	count := ui.NewMemo(func() int { return len(l.items.Get()) - 1 }) // exclude the upload tile
 	grid.Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(func() float32 { return float32(rows()) * gridPitch })).Children(func() {
 			ui.For(visible, func(x gridSlot) int64 { return x.file.FsID }, func(x gridSlot) {
@@ -124,6 +130,10 @@ func (a *App) tileGrid(l *listing, maker func(e ui.Element), tile func(f baidu.F
 						return
 					}
 					e.Role(ui.RoleListItem).Label(f.Name)
+					if f.FsID > 0 {
+						e.AccessSelected(func() bool { return l.sel.Has(f.FsID) })
+						ui.Watch(count.Get, func(n, _ int) { e.PositionInSet(i+1, n) })
+					}
 					e.OnPointer(func(ev ui.PointerEvent) {
 						if ev.Kind != ui.PointerPress || a.renamingIn(l, &f) || f.FsID < 0 || i >= len(l.files) {
 							return

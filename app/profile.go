@@ -95,9 +95,9 @@ func (a *App) profile(t *ui.Theme, p *palette) {
 						ui.Spacer()
 						figure(itoa(int(frac*100+0.5))+"%").Style(detailText, style.FontWeight(600))
 					})
-					ui.Box().Style(style.Height(4), style.Radius(2), style.Background(p.Control), style.Overflow(style.Clip)).Children(func() {
-						ui.Box().Style(style.Height(4), style.Radius(2), style.Background(quotaColor(t, frac)), style.Width(style.Percent(min(frac, 1)*100)))
-					})
+					ui.Meter(clamp(frac, 0, 1), 0, 1, &ui.MeterLevels{NormalColor: quotaColor(t, frac)}).
+						Label("网盘空间").Value("已用 "+humanSize(q.Used)+" / "+humanSize(q.Total)).
+						Style(style.Height(4), style.Radius(2), style.Background(p.Control))
 				})
 				ui.Divider().Style(style.Margin(2, 4))
 			}

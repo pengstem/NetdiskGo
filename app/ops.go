@@ -329,7 +329,7 @@ func (a *App) selectionBar(t *ui.Theme, p *palette, l *listing, page ui.Element)
 				})
 				b.Children(func() {
 					ui.Icon(icon(ic)).Style(style.FontSize(15))
-					w := ui.ShapeText(label, style.FontSize(t.FontSize), 0).Width
+					w := ui.Current().ShapeText(label, style.FontSize(t.FontSize), 0).Width
 					ui.Box().Style(style.Width(func() float32 { return w * shown.Get() }), style.NoShrink(true), style.Overflow(style.Clip), ui.LiveOpacity(shown)).Children(func() {
 						ui.Text(label).Style(style.SingleLine(true), style.Width(w), style.NoShrink(true))
 					})
