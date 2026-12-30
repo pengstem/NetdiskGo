@@ -35,6 +35,9 @@ type creating struct {
 // newFolder starts naming a new folder in l, at its top, coming from a
 // box in the window.
 func (a *App) newFolder(l *listing, from ui.Rect) {
+	if a.readOnly() {
+		return
+	}
 	if m := a.creating; m != nil && m.busy {
 		return
 	}
@@ -236,6 +239,10 @@ func (a *App) emptyFolder(t *ui.Theme, p *palette, l *listing) {
 			ui.Icon(icon("folder-open")).Style(style.FontSize(24), style.TextColor(p.Faint))
 		})
 		ui.Text("这里还空着").Style(dialogHeading)
-		ui.Text("点击右下角新建文件夹，或把文件拖进窗口上传").Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center), messageText, style.Balance(true), style.MaxWidth(360))
+		detail := "点击右下角新建文件夹，或把文件拖进窗口上传"
+		if a.readOnly() {
+			detail = "这个文件夹里没有文件"
+		}
+		ui.Text(detail).Style(style.TextColor(t.TextMuted), style.TextAlign(style.Center), messageText, style.Balance(true), style.MaxWidth(360))
 	})
 }

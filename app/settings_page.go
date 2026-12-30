@@ -38,7 +38,7 @@ func (a *App) useSettings() {
 		a.xfer.Configure(cfg.Threads, cfg.Parallel, cfg.Upload, cfg.Block)
 		a.xfer.SetLimits(int64(a.settings.DownLimit)<<20, int64(a.settings.UpLimit)<<20)
 	}
-	if a.sess != nil && !a.isQuark() {
+	if a.sess != nil && a.sess.baidu != nil {
 		a.sess.baidu.SetHosts(cfg.Hosts)
 	}
 	if a.stream != nil && a.isQuark() {
@@ -93,9 +93,11 @@ func (a *App) settingsPage(t *ui.Theme, p *palette) {
 					a.playerRows(t, p)
 				})
 			})
-			a.agentSettings(t, p)
+			if !a.isWebDAV() {
+				a.agentSettings(t, p)
+			}
 			section(t, p, "关于", func() {
-				settingRow(t, p, "NetdiskGo", "", version()+" · 百度网盘与夸克网盘客户端", func() {
+				settingRow(t, p, "NetdiskGo", "", version()+" · 百度网盘、夸克网盘与 WebDAV 客户端", func() {
 					if a.CheckForUpdates != nil {
 						pill(t, p, "", "检查更新…", false).OnClick(a.CheckForUpdates)
 					}
@@ -181,6 +183,11 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 				})
 				detail := ""
 				switch {
+				case a.isWebDAV():
+					detail = "WebDAV · 只读连接"
+					if d, ok := sess.client.(*webdavDrive); ok {
+						detail = "WebDAV · 只读 · " + d.address()
+					}
 				case a.isQuark():
 					detail = "夸克网盘"
 					switch {
@@ -200,7 +207,11 @@ func (a *App) accountSection(t *ui.Theme, p *palette) {
 					figure(detail).Style(detailText, style.TextColor(t.TextMuted))
 				}
 			})
-			b := pill(t, p, "log-out", "退出登录", false).Style(style.TextColor(t.Danger))
+			label := "退出登录"
+			if a.isWebDAV() {
+				label = "断开连接"
+			}
+			b := pill(t, p, "log-out", label, false).Style(style.TextColor(t.Danger))
 			b.OnClick(a.signOut)
 		})
 		if q := sess.quota; q.Total > 0 {

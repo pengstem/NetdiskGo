@@ -52,6 +52,10 @@ func (a *App) openLink(text string, clip bool) {
 	if a.sess == nil {
 		return
 	}
+	if a.readOnly() {
+		a.toast("只读连接不能保存分享链接", "info")
+		return
+	}
 	dest := a.settings.ShareDest
 	if a.isQuark() {
 		dest = a.currentDir()

@@ -38,7 +38,7 @@ func newPassword() string {
 
 // share asks how to share files.
 func (a *App) share(files []baidu.File) {
-	if len(files) == 0 {
+	if len(files) == 0 || a.readOnly() {
 		return
 	}
 	a.shareForm = shareForm{period: 1, pwd: newPassword()}

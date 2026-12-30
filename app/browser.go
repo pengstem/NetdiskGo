@@ -136,6 +136,9 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 // The innermost drop target wins. Keep the target in place while dragging
 // so the folder under the pointer never scrolls away unexpectedly.
 func (a *App) dropTarget(e ui.Element, l *listing, dir string) {
+	if a.readOnly() {
+		return
+	}
 	c := ui.Current()
 	var at ui.Point
 	var stop func()
@@ -408,7 +411,9 @@ func (a *App) statusBar(t *ui.Theme, p *palette, l *listing) {
 				statusDot(t.Success, humanSpeed(v.speed))
 			}
 		})
-		a.newFolderButton(t, l)
+		if !a.readOnly() {
+			a.newFolderButton(t, l)
+		}
 	})
 }
 
@@ -584,6 +589,9 @@ func (a *App) folderMenu(e ui.Element, l *listing) {
 
 // Always create alongside the clicked item, even when it is a folder.
 func (a *App) newFolderItem(m *ui.Menu, l *listing) {
+	if a.readOnly() {
+		return
+	}
 	m.Item("新建文件夹").Shortcut(ui.Cmd|ui.Shift, ui.KeyN).Disabled(a.creating != nil).OnClick(func() {
 		a.newFolder(l, ui.Rect{})
 	})
@@ -597,7 +605,7 @@ func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
 		if l.sel.Has(f.FsID) {
 			files = l.chosen()
 		}
-		one := len(files) == 1
+		one, readOnly := len(files) == 1, a.readOnly()
 		if one {
 			m.Item("打开").OnClick(func() {
 				a.open(f)
@@ -609,33 +617,38 @@ func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
 				a.playExternal(f)
 			})
 		}
-		if one {
+		if !readOnly {
+			a.newFolderItem(m, l)
+		}
+		if one || !readOnly {
 			m.Separator()
 		}
-		a.newFolderItem(m, l)
-		m.Separator()
 		m.Item("下载").OnClick(func() {
 			a.download(files)
 		})
-		m.Item("分享").OnClick(func() {
-			a.share(files)
-			a.refresh()
-		})
-		m.Separator()
-		if one {
-			m.Item("重命名").Shortcut(0, ui.KeyF2).OnClick(func() {
-				a.rename(l, f)
+		if !readOnly {
+			m.Item("分享").OnClick(func() {
+				a.share(files)
 				a.refresh()
 			})
+			m.Separator()
+			if one {
+				m.Item("重命名").Shortcut(0, ui.KeyF2).OnClick(func() {
+					a.rename(l, f)
+					a.refresh()
+				})
+			}
+			m.Item("移动到…").OnClick(func() {
+				a.ask(dlgMove, l.dir, files)
+				a.refresh()
+			})
+			m.Item("复制到…").OnClick(func() {
+				a.ask(dlgCopy, l.dir, files)
+				a.refresh()
+			})
+		} else if one {
+			m.Separator()
 		}
-		m.Item("移动到…").OnClick(func() {
-			a.ask(dlgMove, l.dir, files)
-			a.refresh()
-		})
-		m.Item("复制到…").OnClick(func() {
-			a.ask(dlgCopy, l.dir, files)
-			a.refresh()
-		})
 		if one {
 			m.Item("复制路径").OnClick(func() {
 				a.copy(f.Path, "已复制路径")
@@ -652,11 +665,13 @@ func (a *App) fileMenu(e ui.Element, l *listing, f baidu.File) {
 			a.showInfo(l.dir, files)
 			a.refresh()
 		})
-		m.Separator()
-		m.Item("删除").Shortcut(0, ui.KeyDelete).OnClick(func() {
-			a.remove(l.dir, files)
-			a.refresh()
-		})
+		if !a.readOnly() {
+			m.Separator()
+			m.Item("删除").Shortcut(0, ui.KeyDelete).OnClick(func() {
+				a.remove(l.dir, files)
+				a.refresh()
+			})
+		}
 	})
 }
 
@@ -852,7 +867,9 @@ func (a *App) filesToolbar(t *ui.Theme, p *palette) {
 		})
 	})
 	a.breadcrumbs(t, p)
-	a.searchField(t, p)
+	if !a.readOnly() {
+		a.searchField(t, p)
+	}
 	ui.Show(func() bool { a.revision.Get(); return a.gridView }, func() { a.sortMenu(t, p) })
 	// Those that fold, together so that their width, open and folded,
 	// tells foldTools what opening them takes from the path.
@@ -875,8 +892,10 @@ func (a *App) filesToolbar(t *ui.Theme, p *palette) {
 				l := a.listings[a.currentDir()]
 				return l != nil && l.loading
 			}, func() { a.reload(a.currentDir()) })
-			up := pillOf(t, p, "upload", "上传", true, a.compact)
-			up.OnClick(func() { a.pickUpload(a.currentDir(), up.Bounds()) })
+			if !a.readOnly() {
+				up := pillOf(t, p, "upload", "上传", true, a.compact)
+				up.OnClick(func() { a.pickUpload(a.currentDir(), up.Bounds()) })
+			}
 		})
 	})
 }

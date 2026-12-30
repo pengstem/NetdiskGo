@@ -92,6 +92,9 @@ func (a *App) pickerDialog(t *ui.Theme, p *palette) {
 // moveOrCopy moves or copies files from one folder into another, asking
 // first what to do with names it has already.
 func (a *App) moveOrCopy(action remote.Relocation, files []baidu.File, from, to string) {
+	if a.readOnly() {
+		return
+	}
 	verb := action.Label()
 	names := make([]string, len(files))
 	for i, f := range files {

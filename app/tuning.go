@@ -42,6 +42,9 @@ func (a *App) transferConfig() tune.Config {
 }
 
 func (a *App) recommendedConfig() tune.Config {
+	if a.isWebDAV() {
+		return tune.Config{Threads: 4, Parallel: 2, Block: tune.DefaultBlock, Ahead: 4}
+	}
 	if a.isQuark() {
 		return tune.QuarkConfig(a.measured())
 	}
@@ -69,7 +72,7 @@ func (a *App) measured() *tune.Result {
 
 // maybeTune starts at most one automatic probe across all sign-ins.
 func (a *App) maybeTune() {
-	if a.isQuark() || a.settings.Manual || a.fake || a.tuning || a.sess == nil || !a.settings.beginAutoTune() {
+	if a.isQuark() || a.isWebDAV() || a.settings.Manual || a.fake || a.tuning || a.sess == nil || !a.settings.beginAutoTune() {
 		return
 	}
 	if err := a.settings.save(); err != nil {
@@ -99,7 +102,7 @@ func (a *App) cancelTune() {
 
 func (a *App) runTune(announce bool) {
 	s := a.sess
-	if s == nil || s.user == nil || a.tuning {
+	if s == nil || s.user == nil || a.tuning || a.isWebDAV() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -194,6 +197,12 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 		settingRow(t, p, "下载位置", "", tildePath(s.downloadDir()), func() {
 			pill(t, p, "", "更改…", false).OnClick(a.pickDownloadDir)
 		})
+		if a.isWebDAV() {
+			settingRow(t, p, "下载限速", "MB/s", "", func() {
+				numberChoice(t, p, &s.DownLimit, []int{0, 1, 2, 5, 10, 20, 50, 100}, "不限速", "下载限速", a.applySettings)
+			})
+			return
+		}
 		if a.isQuark() && a.vip() == 0 {
 			settingSwitch(t, p, "自动快传", "单文件下载和无转码的视频可通过「发给自己」加速", s.AutoSelf[a.sess.user.UK], a.setAutoSelf)
 		}

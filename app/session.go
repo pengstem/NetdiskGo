@@ -26,8 +26,9 @@ import (
 // Keep active credentials at the top level for older sessions and selftest.
 type savedAccount struct {
 	baidu.Credentials
-	UK   int64
-	Name string
+	WebDAV *webdavConfig `json:"webdav,omitempty"`
+	UK     int64
+	Name   string
 }
 
 type accountFile struct {
@@ -95,14 +96,32 @@ func openDisk(cr baidu.Credentials) diskClient {
 	return baidu.Open(cr)
 }
 
+func openSaved(acc savedAccount) (diskClient, error) {
+	if acc.Provider == webdavProvider {
+		if acc.WebDAV == nil {
+			return nil, errors.New("WebDAV 连接信息不完整，请重新添加")
+		}
+		return newWebDAVDrive(*acc.WebDAV)
+	}
+	return openDisk(acc.Credentials), nil
+}
+
 func providerName(provider string) string {
-	if provider == quark.Provider {
+	switch provider {
+	case quark.Provider:
 		return "夸克网盘"
+	case webdavProvider:
+		return "WebDAV"
 	}
 	return "百度网盘"
 }
 
 func (a *App) isQuark() bool { return a.sess != nil && a.sess.provider == quark.Provider }
+
+func (a *App) isWebDAV() bool { return a.sess != nil && a.sess.provider == webdavProvider }
+
+// readOnly reports whether the signed-in connection refuses changes.
+func (a *App) readOnly() bool { return a.isWebDAV() }
 
 // session is the signed-in account.
 type session struct {
@@ -176,10 +195,14 @@ func (a *App) boot() {
 				a.accounts = append([]savedAccount{file.savedAccount}, file.Others...)
 				a.saveMu.Unlock()
 			}
-			c := openDisk(cr)
+			c, openErr := openSaved(file.savedAccount)
+			if openErr != nil {
+				a.signInFailed(openErr, true)
+				return
+			}
 			u, err := c.User(context.Background())
 			if err == nil {
-				if file.UK == 0 && u.UK > 0 {
+				if file.Provider != webdavProvider && file.UK == 0 && u.UK > 0 {
 					// Only associate the legacy queue with the verified legacy login.
 					old := filepath.Join(a.store.Dir, "transfers.json")
 					dst := transferPath(a.store.Dir, u.UK)
@@ -201,7 +224,7 @@ func (a *App) boot() {
 		} else if !errors.Is(err, auth.ErrNoSession) {
 			log.Printf("session: %v", err)
 		}
-		if file.UK == 0 && !skip && a.migrate(migrate.Find(), cr.BDUSS) {
+		if file.Provider != webdavProvider && file.UK == 0 && !skip && a.migrate(migrate.Find(), cr.BDUSS) {
 			return
 		}
 		if expired != nil {
@@ -269,8 +292,8 @@ func (a *App) signedIn(c diskClient, u *baidu.User, fresh bool) {
 	}
 	if a.store != nil && !a.fake {
 		a.saveMu.Lock()
-		a.accounts = append([]savedAccount{{UK: u.UK, Name: u.Name}}, a.withoutAccount(u.UK)...)
-		a.saving, a.saved = c, nil
+		a.accounts = append([]savedAccount{savedFromClient(c, u)}, a.withoutAccount(u.UK)...)
+		a.saving, a.saved, a.savedWebDAV = c, nil, nil
 		a.saveMu.Unlock()
 		c.OnChange(func() { a.persist(c) })
 		a.persist(c)
@@ -299,6 +322,17 @@ func (a *App) updateFor(c diskClient, fn func()) {
 	})
 }
 
+// savedFromClient is the account record of a client and its user.
+func savedFromClient(c diskClient, u *baidu.User) savedAccount {
+	acc := savedAccount{UK: u.UK, Name: u.Name}
+	if d, ok := c.(*webdavDrive); ok {
+		cfg := d.settings()
+		acc.Credentials = c.Credentials()
+		acc.WebDAV = &cfg
+	}
+	return acc
+}
+
 // persist saves what c, the signed-in client, signs in with, when it
 // changed since the last save. It runs on any goroutine.
 func (a *App) persist(c diskClient) {
@@ -306,9 +340,26 @@ func (a *App) persist(c diskClient) {
 		return
 	}
 	a.saveMu.Lock()
-	cr := c.Credentials()
 	defer a.saveMu.Unlock()
-	if c != a.saving || (a.saved != nil && *a.saved == cr) {
+	if c != a.saving {
+		return
+	}
+	if d, ok := c.(*webdavDrive); ok {
+		cfg := d.settings()
+		if a.savedWebDAV != nil && *a.savedWebDAV == cfg {
+			return
+		}
+		a.accounts[0].Credentials = c.Credentials()
+		a.accounts[0].WebDAV = &cfg
+		if err := a.writeAccounts(); err != nil {
+			log.Printf("session: save: %v", err)
+			return
+		}
+		a.savedWebDAV = &cfg
+		return
+	}
+	cr := c.Credentials()
+	if a.saved != nil && *a.saved == cr {
 		return
 	}
 	a.accounts[0].Credentials = cr
@@ -359,7 +410,7 @@ func (a *App) leaveAccount(forget bool) {
 				a.toast("移除登录凭据失败："+err.Error(), "error")
 			}
 		}
-		a.saving, a.saved = nil, nil
+		a.saving, a.saved, a.savedWebDAV = nil, nil, nil
 		a.saveMu.Unlock()
 		// Signed out on purpose: do not sign in with another client's
 		// account again by itself.
@@ -393,7 +444,7 @@ func (a *App) onSignedIn() {
 		b.OnVerification(func(ctx context.Context, v *baidu.Verification) error { return a.requestSMS(b, ctx, v) })
 	}
 	a.restoreLastDir()
-	a.clipCheck = true
+	a.clipCheck = !a.readOnly()
 	a.startThumbs()
 	a.startTransfers()
 	a.startAgents()
