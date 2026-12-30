@@ -103,7 +103,7 @@ func figure(s string) ui.Element {
 // is none of them, as a measured one may be, and zero read as none when
 // that is given. The unit goes by the setting's name, not here. It
 // reports a new value.
-func numberChoice(t *ui.Theme, p *palette, value *int, presets []int, none, label string, change func()) {
+func numberChoice(t *ui.Theme, p *palette, value *int, presets []int, none, label string, change func()) ui.Element {
 	values := slices.Clone(presets)
 	if !slices.Contains(values, *value) {
 		values = append(values, *value)
@@ -117,7 +117,7 @@ func numberChoice(t *ui.Theme, p *palette, value *int, presets []int, none, labe
 		}
 	}
 	chosen := slices.Index(values, *value)
-	popUp(t, p, &chosen, labels, nil, func() { *value = values[chosen]; change() }).Label(label)
+	return popUp(t, p, &chosen, labels, nil, func() { *value = values[chosen]; change() }).Label(label)
 }
 
 // chip is a small rounded label tinted with a color, as for a membership

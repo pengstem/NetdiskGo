@@ -7,6 +7,7 @@ import (
 	"time"
 
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/pengstem/NetdiskGo/internal/baidu"
@@ -205,15 +206,34 @@ func TestSettingsPage(t *testing.T) {
 	save(t, tt, "settings-dark")
 }
 
-// TestSettingsNumbers chooses numbers from their pop-ups, the counts
-// showing only once they are chosen by hand.
+// Auto-tuning locks the counts but leaves the speed limits editable.
 func TestSettingsNumbers(t *testing.T) {
 	a, tt, _ := signedIn(t)
+	tt.Resize(1180, 1000)
 	a.router.Push("/settings")
 	waitFor(t, tt, "下载位置")
 	tt.Advance(time.Second)
-	if tt.HasText("每个文件的连接数") {
-		t.Error("counts shown while tuned automatically")
+	for _, name := range []string{"每个文件的连接数", "同时传输的文件数", "每个上传的连接数"} {
+		if !tt.HasText(name) {
+			t.Errorf("missing %q in automatic mode", name)
+		}
+	}
+	files, ok := tt.AccessByRole(ui.RoleMenuButton, "同时传输的文件数")
+	if !ok || files.Offscreen {
+		t.Fatal("no visible file count menu button")
+	}
+	title, _ := tt.Find("同时传输的文件数")
+	at := files.Bounds.Center()
+	for _, point := range []ui.Point{title.Center(), at} {
+		tt.MoveTo(point)
+		tt.Advance(time.Second)
+		if tt.Cursor() != style.CursorNotAllowed || !tt.HasText("请先关闭「自动优化传输」再手动调整") {
+			t.Errorf("no disabled cursor or hint at %v: cursor %v, texts %q", point, tt.Cursor(), tt.Texts())
+		}
+	}
+	tt.ClickAt(at)
+	if labels := menuLabels(tt); len(labels) != 0 {
+		t.Fatalf("automatic file count menu opened: %q", labels)
 	}
 	choose := func(shown, item string) {
 		t.Helper()
@@ -237,6 +257,10 @@ func TestSettingsNumbers(t *testing.T) {
 	tt.Advance(time.Second)
 	if !a.settings.Manual || !tt.HasText("每个文件的连接数") {
 		t.Fatalf("manual %v, counts not shown after the switch; texts %q", a.settings.Manual, tt.Texts())
+	}
+	choose(itoa(a.transferConfig().Parallel), "5")
+	if a.xfer.Parallel != 5 {
+		t.Errorf("parallel %d after choosing 5", a.xfer.Parallel)
 	}
 	choose(itoa(a.transferConfig().Threads), "4")
 	if got := a.transferConfig().Threads; got != 4 {

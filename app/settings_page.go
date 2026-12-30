@@ -119,12 +119,12 @@ func section(t *ui.Theme, p *palette, title string, rows func()) {
 
 // settingRow is one setting: what it is, in what unit when it is a number,
 // with a line more under it when needed, and its control at the end.
-func settingRow(t *ui.Theme, p *palette, title, unit, detail string, control func()) {
+func settingRow(t *ui.Theme, p *palette, title, unit, detail string, control func()) ui.Element {
 	height := float32(48)
 	if detail != "" {
 		height = 54
 	}
-	ui.Row().Style(style.MinHeight(height), style.Padding(8, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
+	return ui.Row().Style(style.MinHeight(height), style.Padding(8, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(4)).Children(func() {
 			ui.Row().Style(style.Gap(5), style.Align(style.Baseline)).Children(func() {
 				ui.Text(title).Style(labelText, style.SingleLine(true), style.Shrink(1)).TruncateMiddle().TooltipTruncated()

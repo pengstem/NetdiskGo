@@ -198,11 +198,8 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 			settingSwitch(t, p, "自动快传", "单文件下载和无转码的视频可通过「发给自己」加速", s.AutoSelf[a.sess.user.UK], a.setAutoSelf)
 		}
 		detail := ""
-		if a.isQuark() {
-			detail = "每个文件 " + itoa(cfg.Threads) + " 个连接，同时传输 " + itoa(cfg.Parallel) + " 个文件"
-			if s.Manual {
-				detail = "测速时保留手动设置的连接数和文件数"
-			}
+		if s.Manual {
+			detail = "测速时保留手动设置的连接数和文件数"
 		}
 		settingSwitch(t, p, "自动优化传输", detail, !s.Manual, func(auto bool) {
 			s.Manual = !auto
@@ -223,25 +220,29 @@ func (a *App) tuneSection(t *ui.Theme, p *palette) {
 			summary = a.recommendedConfig()
 		}
 		a.tuneResult(t, p, summary)
-		// Chosen by hand only: what auto-tuning chose shows in the
-		// measurement's details.
+		// Always show the effective counts, even when auto-tuning owns them.
+		const tip = "请先关闭「自动优化传输」再手动调整"
 		count := func(name, detail string, v *int, presets []int) {
-			settingRow(t, p, name, "", detail, func() {
-				numberChoice(t, p, v, presets, "", name, func() {
+			row := settingRow(t, p, name, "", detail, func() {
+				choice := numberChoice(t, p, v, presets, "", name, func() {
 					s.Threads, s.Parallel, s.Upload = cfg.Threads, cfg.Parallel, cfg.Upload
 					a.applySettings()
 				})
+				if !s.Manual {
+					choice.Disabled(true).Style(style.Cursor(style.CursorNotAllowed)).Tooltip(tip)
+				}
 			})
+			if !s.Manual {
+				row.Style(style.Cursor(style.CursorNotAllowed)).Tooltip(tip)
+			}
 		}
 		threadsDetail := ""
 		if a.vip() == 0 {
 			threadsDetail = "非会员建议 1–4"
 		}
-		if s.Manual {
-			count("每个文件的连接数", threadsDetail, &cfg.Threads, []int{1, 2, 4, 8, 16, 32, 64})
-			count("同时传输的文件数", "", &cfg.Parallel, []int{1, 2, 3, 4, 5, 6})
-			count("每个上传的连接数", "", &cfg.Upload, []int{1, 2, 4, 8, 16, 32})
-		}
+		count("每个文件的连接数", threadsDetail, &cfg.Threads, []int{1, 2, 4, 8, 16, 32, 64})
+		count("同时传输的文件数", "", &cfg.Parallel, []int{1, 2, 3, 4, 5, 6})
+		count("每个上传的连接数", "", &cfg.Upload, []int{1, 2, 4, 8, 16, 32})
 		limit := func(name string, mbps *int) {
 			settingRow(t, p, name, "MB/s", "", func() {
 				numberChoice(t, p, mbps, []int{0, 1, 2, 5, 10, 20, 50, 100}, "不限速", name, a.applySettings)
