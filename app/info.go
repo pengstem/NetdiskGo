@@ -142,6 +142,9 @@ func countKinds(files []baidu.File) string {
 
 // exactSize is a size both short and in bytes, as Finder's info shows it.
 func exactSize(n int64) string {
+	if n < 0 {
+		return "大小未知"
+	}
 	if n < 1000 {
 		return itoa(int(n)) + " 字节"
 	}

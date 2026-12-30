@@ -184,6 +184,10 @@ func (a *App) loadPreview(pv *previewState) {
 	case kindPDF:
 		limit = pdfLimit
 	case kindAudio:
+		if pv.file.Size < 0 {
+			pv.err = "无法确定音频大小，请下载后播放"
+			return
+		}
 		a.startAudio(ctx, pv)
 		return
 	default:
@@ -193,8 +197,8 @@ func (a *App) loadPreview(pv *previewState) {
 	f := pv.file
 	go func() {
 		last := time.Now()
-		data, err := remote.ReadAll(ctx, s.client, baidu.Expired, f.Path, f.Size, limit, func(done int64) {
-			if time.Since(last) < 50*time.Millisecond || f.Size == 0 {
+		data, err := remote.ReadAll(ctx, remote.FileSource(s.client, f.Size, f.ETag), baidu.Expired, f.Path, f.Size, limit, func(done int64) {
+			if time.Since(last) < 50*time.Millisecond || f.Size <= 0 {
 				return
 			}
 			last = time.Now()
@@ -323,7 +327,7 @@ func (a *App) startAudio(ctx context.Context, pv *previewState) {
 	audio.SetLatency(audio.LatencyPlayback)
 	f := pv.file
 	go func() {
-		stream := remote.Open(ctx, s.client, baidu.Expired, f.Path, f.Size)
+		stream := remote.Open(ctx, remote.FileSource(s.client, f.Size, f.ETag), baidu.Expired, f.Path, f.Size)
 		p, err := audio.OpenStream(stream)
 		if ctx.Err() != nil {
 			if p != nil {

@@ -37,7 +37,7 @@ func (a *App) copyImage(f baidu.File, data []byte) {
 	go func() {
 		var err error
 		if data == nil {
-			data, err = remote.ReadAll(context.Background(), s.client, baidu.Expired, f.Path, f.Size, imageLimit, nil)
+			data, err = remote.ReadAll(context.Background(), remote.FileSource(s.client, f.Size, f.ETag), baidu.Expired, f.Path, f.Size, imageLimit, nil)
 		}
 		var out []byte
 		if err == nil {

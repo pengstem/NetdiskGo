@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -30,6 +31,8 @@ type loginState struct {
 	busy   bool
 	err    string
 
+	dav webdavConfig
+
 	others  []migrate.Account // accounts other clients are signed in with
 	checked bool
 }
@@ -46,6 +49,9 @@ func (l *loginState) stopQR() {
 // already queued when the user changes tabs, providers or accounts.
 func (a *App) startQR() {
 	l := &a.login
+	if l.provider == webdavProvider {
+		return
+	}
 	l.stopQR()
 	ctx, cancel := context.WithCancel(context.Background())
 	l.qrCancel, l.qrErr, l.qrState = cancel, "", baidu.QRWaiting
@@ -104,10 +110,10 @@ func (a *App) startQR() {
 // account, or after signing out.
 func (a *App) loginView(t *ui.Theme, p *palette) {
 	l := &a.login
-	if !l.busy && l.tab == 0 && l.qrCancel == nil && l.qrErr == "" {
+	if !l.busy && l.tab == 0 && l.provider != webdavProvider && l.qrCancel == nil && l.qrErr == "" {
 		a.startQR()
 	}
-	if l.tab != 0 {
+	if l.tab != 0 && l.provider != webdavProvider {
 		l.stopQR()
 	}
 
@@ -127,17 +133,25 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 					ui.Text(title).Style(titleText)
 					if l.tab != 2 {
 						index := 0
-						if l.provider == quark.Provider {
+						switch l.provider {
+						case quark.Provider:
 							index = 1
+						case webdavProvider:
+							index = 2
 						}
 						choice := ui.NewSignal(index)
-						segmented(t, p, choice, "百度网盘", "夸克网盘").Disabled(l.busy).Style(s.Width(232))
+						segmented(t, p, choice, "百度网盘", "夸克网盘", "WebDAV").Disabled(l.busy).Style(s.Width(272))
 						ui.Watch(choice.Get, func(i, _ int) {
 							if i == index || l.busy {
 								return
 							}
 							l.stopQR()
-							*l = loginState{provider: []string{"", quark.Provider}[i], tab: l.tab}
+							next := []string{"", quark.Provider, webdavProvider}[i]
+							tab := l.tab
+							if next == webdavProvider || l.provider == webdavProvider {
+								tab = 0
+							}
+							*l = loginState{provider: next, tab: tab}
 							a.refresh()
 						})
 					}
@@ -146,16 +160,23 @@ func (a *App) loginView(t *ui.Theme, p *palette) {
 					a.accountPicker(t, p)
 					return
 				}
-				if l.tab == 0 {
+				switch {
+				case l.provider == webdavProvider:
+					ui.Column().Key("dav").Style(s.Width(324), s.Gap(10)).Style(popIn).Children(func() {
+						a.webdavPanel(t, p)
+					})
+				case l.tab == 0:
 					ui.Column().Key("qr").Style(s.Align(s.Center), s.Gap(14)).Style(popIn).Children(func() {
 						a.qrPanel(t, p)
 					})
-				} else {
+				default:
 					ui.Column().Key("cookie"+l.provider).Style(s.Width(324), s.Gap(12)).Style(popIn).Children(func() {
 						a.cookiePanel(t, p)
 					})
 				}
-				a.loginLinks(t, p)
+				if l.provider != webdavProvider {
+					a.loginLinks(t, p)
+				}
 				if len(a.accountList()) > 0 {
 					pill(t, p, "", "使用已保存的账号", false).Disabled(l.busy).OnClick(func() { l.stopQR(); l.tab, l.err = 2, ""; a.refresh() })
 				}
@@ -303,16 +324,85 @@ func (a *App) migrateNow(accs []migrate.Account) {
 
 func accountLabel(acc savedAccount) string { return providerName(acc.Provider) + " · " + acc.Name }
 func providerColor(provider string) s.Color {
-	if provider == quark.Provider {
+	switch provider {
+	case quark.Provider:
 		return s.Hex("#7055dc")
+	case webdavProvider:
+		return s.Hex("#0f9d8a")
 	}
 	return s.Hex("#2478df")
 }
 
 func (a *App) selectAccount(acc savedAccount) {
-	a.login.tab, a.login.provider = 2, acc.Provider
-	a.signIn(acc.Credentials, false)
+	l := &a.login
+	l.tab, l.provider = 2, acc.Provider
+	c, err := openSaved(acc)
+	if err != nil {
+		l.err = err.Error()
+		a.refresh()
+		return
+	}
+	l.busy, l.err = true, ""
+	go a.signInWith(c, false)
 	a.refresh()
+}
+
+// connectWebDAV signs in with the WebDAV server typed on the sign-in
+// screen.
+func (a *App) connectWebDAV() {
+	l := &a.login
+	if l.busy {
+		return
+	}
+	l.busy, l.err = true, ""
+	d, err := newWebDAVDrive(l.dav)
+	if err != nil {
+		l.busy, l.err = false, err.Error()
+		return
+	}
+	go a.signInWith(d, true)
+}
+
+func (a *App) webdavPanel(t *ui.Theme, p *palette) {
+	l := &a.login
+	field := func(label, placeholder string, value *string, password bool) *ui.Signal[string] {
+		v := ui.NewSignal(*value)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(label).Style(detailText, s.Width(60), s.TextColor(t.TextMuted))
+			in := ui.TextInput(v)
+			in.Placeholder(placeholder).Label("WebDAV " + label)
+			if password {
+				in.Password(true).InputMethod(false)
+			}
+			in.Style(detailText, s.Grow(1), s.Shrink(1), s.Height(32), s.Padding(0, 10), s.Radius(8), s.Background(p.Control), s.BorderWidth(0))
+			in.OnChange(func() { *value = v.Peek() })
+		})
+		return v
+	}
+	url := field("地址", "https://cloud.example.com/dav/", &l.dav.URL, false)
+	field("根目录", "留空使用服务器根目录", &l.dav.Root, false)
+	field("用户名", "留空匿名访问", &l.dav.Username, false)
+	field("应用密码", "建议使用专用的应用密码", &l.dav.Password, true)
+	allow := ui.NewSignal(l.dav.AllowHTTP)
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Switch(allow, "").Label("允许明文 HTTP").Disabled(l.busy).OnChange(func() { l.dav.AllowHTTP = allow.Peek() })
+		ui.Text("允许明文 HTTP（不推荐）").Style(detailText, s.TextColor(t.TextMuted))
+	})
+	if l.err != "" {
+		ui.Text(l.err).Style(messageText, s.TextColor(t.Danger), s.TextAlign(s.Center), rowEnter)
+	}
+	btn := pill(t, p, "", "连接", true).Disabled(func() bool { return l.busy || strings.TrimSpace(url.Get()) == "" })
+	if l.busy {
+		btn.Children(func() {
+			ui.Spinner().Style(s.TextColor(t.AccentText))
+		})
+	}
+	btn.OnClick(func() {
+		a.connectWebDAV()
+		a.refresh()
+	})
+	ui.Text("只读连接，可浏览、预览、播放和下载文件").Style(s.TextColor(t.TextMuted), captionText, s.TextAlign(s.Center))
+	ui.Text("登录凭据加密保存在本机").Style(s.TextColor(t.TextMuted), captionText, s.TextAlign(s.Center))
 }
 
 func (a *App) accountPicker(t *ui.Theme, p *palette) {

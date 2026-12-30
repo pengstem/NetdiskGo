@@ -24,6 +24,9 @@ func readAll(r io.Reader, limit int64) ([]byte, error) {
 
 // humanSize writes a size in bytes as people read it.
 func humanSize(n int64) string {
+	if n < 0 {
+		return "大小未知"
+	}
 	const unit = 1024
 	if n < unit {
 		return fmt.Sprintf("%d B", n)

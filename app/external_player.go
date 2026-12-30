@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -125,6 +126,21 @@ func (a *App) playExternal(f baidu.File) {
 		a.toast("正在用 "+string(k)+" 播放「"+f.Name+"」", "")
 	}
 	srv := a.stream
+	if d, ok := s.client.(*webdavDrive); ok {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			err := d.probeRange(ctx, f)
+			a.updateFor(d, func() {
+				if err != nil {
+					a.toast("无法播放「"+f.Name+"」："+err.Error(), "error")
+					return
+				}
+				launch(srv.VersionedURL(f.Path, f.Size, f.ETag))
+			})
+		}()
+		return
+	}
 	if a.isQuark() && kindOf(&f) == kindVideo {
 		preferOriginal := a.settings.QuarkOriginal
 		a.chooseFast(func(enabled bool) {

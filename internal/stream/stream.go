@@ -54,6 +54,7 @@ type file struct {
 	fast     FastLink
 	playlist *playlist
 	path     string
+	etag     string
 	size     int64
 	name     string
 	prepare  sync.Once
@@ -80,7 +81,13 @@ func (s *Server) Close() error { return s.srv.Close() }
 // URL registers a netdisk file and returns the address a player reads it
 // at. The address holds a random token: other programs cannot guess it.
 func (s *Server) URL(p string, size int64) string {
-	u, _ := s.register(&file{path: p, name: path.Base(p), size: size})
+	return s.VersionedURL(p, size, "")
+}
+
+// VersionedURL keeps the player's subsequent reads on the version probed
+// by the caller. The validator never appears in the loopback URL.
+func (s *Server) VersionedURL(p string, size int64, etag string) string {
+	u, _ := s.register(&file{path: p, name: path.Base(p), size: size, etag: etag})
 	return u
 }
 
@@ -102,7 +109,7 @@ func (s *Server) PreviewURL(p string, size int64, fast FastLink) (address string
 }
 
 func (s *Server) register(f *file) (string, string) {
-	f.link.Source, f.link.Expired, f.link.Path = s.src, s.expired, f.path
+	f.link.Source, f.link.Expired, f.link.Path = remote.FileSource(s.src, f.size, f.etag), s.expired, f.path
 	if f.fast != nil {
 		f.link.Renew = func(ctx context.Context) (string, error) {
 			u, err := f.fast(ctx)

@@ -62,7 +62,7 @@ func (m *Manager) EnqueueTree(ctx context.Context, kind Kind, local, remote stri
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				if !filepath.IsLocal(f.Name) || f.Name == "." || strings.ContainsAny(f.Name, "/\\\x00") || path.Join(dir, f.Name) != f.Path {
+				if !localName(f.Name) || path.Join(dir, f.Name) != f.Path {
 					return errors.New("无效的下载路径")
 				}
 				if f.IsDir {
@@ -70,7 +70,7 @@ func (m *Manager) EnqueueTree(ctx context.Context, kind Kind, local, remote stri
 						return err
 					}
 				} else {
-					tasks = append(tasks, &Task{Kind: Download, Name: f.Name, Remote: f.Path, Size: f.Size, MD5: f.MD5})
+					tasks = append(tasks, &Task{Kind: Download, Name: f.Name, Remote: f.Path, Size: f.Size, MD5: f.MD5, ETag: f.ETag})
 				}
 			}
 			return nil

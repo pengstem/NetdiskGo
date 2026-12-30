@@ -27,6 +27,7 @@ const (
 // partMeta is what a download has done, beside its part file, to resume.
 type partMeta struct {
 	Remote string `json:"remote"`
+	ETag   string `json:"etag,omitempty"`
 	Size   int64  `json:"size"`
 	Block  int64  `json:"block,omitempty"` // bytes a block, 4 MB when 0
 	Blocks []bool `json:"blocks"`
@@ -34,11 +35,12 @@ type partMeta struct {
 
 // DownloadTo streams a file into a sequential destination such as Finder.
 // Validate each range before handing bytes to a writer that cannot seek.
-func (m *Manager) DownloadTo(ctx context.Context, w io.Writer, path string, size int64) error {
+func (m *Manager) DownloadTo(ctx context.Context, w io.Writer, path string, size int64, etag string) error {
 	if size < 0 {
 		return errors.New("未知文件大小")
 	}
-	link := remote.FileLink(m.nd, m.expired, path, size)
+	src := remote.FileSource(m.nd, size, etag)
+	link := remote.FileLink(src, m.expired, path, size)
 	buf := make([]byte, min(size, 1<<20))
 	for off := int64(0); off < size; {
 		if err := ctx.Err(); err != nil {
@@ -46,6 +48,9 @@ func (m *Manager) DownloadTo(ctx context.Context, w io.Writer, path string, size
 		}
 		part := buf[:min(int64(len(buf)), size-off)]
 		if err := link.Read(ctx, off, part, 3, 0); err != nil {
+			if whole, ok := src.(remote.WholeSource); ok && off == 0 && errors.Is(err, remote.ErrRangeIgnored) {
+				_, err = m.copyWhole(ctx, w, whole, path, size, nil)
+			}
 			return err
 		}
 		if err := m.down.wait(ctx, int64(len(part))); err != nil {
@@ -72,6 +77,93 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 	if err := os.MkdirAll(filepath.Dir(t.Local), 0o755); err != nil {
 		return err
 	}
+	src := remote.FileSource(m.nd, t.Size, t.ETag)
+	whole, canStream := src.(remote.WholeSource)
+	if t.Size > 0 || !canStream {
+		if t.Size < 0 {
+			return errors.New("未知文件大小")
+		}
+		err := m.downloadBlocks(ctx, t, src)
+		if !canStream || !errors.Is(err, remote.ErrRangeIgnored) {
+			return err
+		}
+	}
+	// All range workers have stopped. A sequential read always restarts
+	// from byte zero, so never resume using the previous block map.
+	part := t.Local + partExt
+	if err := os.Remove(part + metaExt); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	t.done.Store(0)
+	out, err := os.Create(part)
+	if err != nil {
+		return err
+	}
+	n, err := m.copyWhole(ctx, out, whole, t.Remote, t.Size, t.done.Store)
+	closeErr := out.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := os.Rename(part, t.Local); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	t.Size = n
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) copyWhole(ctx context.Context, out io.Writer, src remote.WholeSource, path string, size int64, progress func(int64)) (int64, error) {
+	body, err := src.OpenWhole(ctx, path)
+	if err != nil {
+		return 0, err
+	}
+	defer body.Close()
+	buf := make([]byte, 64<<10)
+	var total int64
+	for {
+		n, readErr := body.Read(buf)
+		if n > 0 {
+			if size >= 0 && int64(n) > size-total {
+				return total, remote.ErrFileChanged
+			}
+			if err := m.down.wait(ctx, int64(n)); err != nil {
+				return total, err
+			}
+			if err := ctx.Err(); err != nil {
+				return total, err
+			}
+			written, err := out.Write(buf[:n])
+			if err != nil {
+				return total, err
+			}
+			if written != n {
+				return total, io.ErrShortWrite
+			}
+			total += int64(n)
+			if progress != nil {
+				progress(total)
+			}
+		}
+		if readErr == io.EOF {
+			if size >= 0 && total != size {
+				return total, remote.ErrFileChanged
+			}
+			return total, ctx.Err()
+		}
+		if readErr != nil {
+			return total, readErr
+		}
+	}
+}
+
+func (m *Manager) downloadBlocks(ctx context.Context, t *Task, src remote.Source) error {
 	part, metaPath := t.Local+partExt, t.Local+partExt+metaExt
 	if t.Size == 0 {
 		f, err := os.Create(t.Local)
@@ -86,11 +178,15 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 	if blockSize <= 0 {
 		blockSize = defaultBlock
 	}
-	n := int((t.Size + blockSize - 1) / blockSize)
-	meta := partMeta{Remote: t.Remote, Size: t.Size, Block: blockSize, Blocks: make([]bool, n)}
+	blocks := 1 + (t.Size-1)/blockSize
+	if blocks > 1<<26 {
+		return errors.New("下载分块数量过多")
+	}
+	n := int(blocks)
+	meta := partMeta{Remote: t.Remote, ETag: t.ETag, Size: t.Size, Block: blockSize, Blocks: make([]bool, n)}
 	if data, err := os.ReadFile(metaPath); err == nil {
 		var saved partMeta
-		if json.Unmarshal(data, &saved) == nil && saved.Size == t.Size && saved.Remote == t.Remote {
+		if json.Unmarshal(data, &saved) == nil && saved.Size == t.Size && saved.Remote == t.Remote && saved.ETag == t.ETag {
 			if saved.Block <= 0 {
 				saved.Block = defaultBlock
 			}
@@ -122,7 +218,7 @@ func (m *Manager) download(ctx context.Context, t *Task) error {
 		}
 	}
 
-	link := remote.Link{Source: m.nd, Expired: m.expired, Path: t.Remote}
+	link := remote.Link{Source: src, Expired: m.expired, Path: t.Remote}
 	if t.Self != nil {
 		source, ok := m.nd.(remote.SelfSource)
 		if !ok {
@@ -273,6 +369,9 @@ func (m *Manager) fetchBlock(ctx context.Context, t *Task, f *os.File, i int, bl
 			return err
 		}
 		if err != nil {
+			if errors.Is(err, remote.ErrRangeIgnored) || errors.Is(err, remote.ErrFileChanged) {
+				return err
+			}
 			lastErr = err
 			continue
 		}

@@ -59,7 +59,7 @@ func (a *App) newRelay() *relayState {
 		r.addDemoDisk()
 	} else {
 		for _, acc := range a.accountList() {
-			if acc.UK == 0 || acc.UK == s.user.UK {
+			if acc.Provider == webdavProvider || acc.UK == 0 || acc.UK == s.user.UK {
 				continue
 			}
 			d := &relayDisk{uk: acc.UK, name: acc.Name, provider: acc.Provider, dir: "/", client: openDisk(acc.Credentials)}

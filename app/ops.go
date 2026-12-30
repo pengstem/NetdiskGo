@@ -120,7 +120,7 @@ func countLabel(prefix string, files []baidu.File) string {
 // Keep it separate from a.run so it cannot close a newer dialog.
 func (a *App) remove(dir string, files []baidu.File) {
 	s := a.sess
-	if s == nil || len(files) == 0 {
+	if s == nil || len(files) == 0 || a.readOnly() {
 		return
 	}
 	ids := baidu.FileIDs(files)
@@ -260,18 +260,20 @@ func (a *App) fileActions(l *listing) {
 			ui.Shortcut(ui.Alt, ui.KeyUp, up)
 			ui.Shortcut(ui.Cmd, ui.KeyUp, up)
 		}
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, func() { a.newFolder(l, ui.Rect{}) })
-		ui.Shortcut(ui.Cmd, ui.KeyR, func() { a.reload(l.dir) })
-		ui.Shortcut(ui.Cmd, ui.KeyV, func() {
-			if text := c.Clipboard().Text(); len(text) < 4096 {
-				if link, pwd, ok := a.parseLink(text); ok {
-					a.seenShare(link, pwd)
-					a.openLink(text, false)
-				} else if hint := a.otherShareHint(text); hint != "" {
-					a.toast(hint, "info")
+		if !a.readOnly() {
+			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, func() { a.newFolder(l, ui.Rect{}) })
+			ui.Shortcut(ui.Cmd, ui.KeyV, func() {
+				if text := c.Clipboard().Text(); len(text) < 4096 {
+					if link, pwd, ok := a.parseLink(text); ok {
+						a.seenShare(link, pwd)
+						a.openLink(text, false)
+					} else if hint := a.otherShareHint(text); hint != "" {
+						a.toast(hint, "info")
+					}
 				}
-			}
-		})
+			})
+		}
+		ui.Shortcut(ui.Cmd, ui.KeyR, func() { a.reload(l.dir) })
 		ui.Shortcut(ui.Cmd, ui.Key1, func() { a.gridView = false; a.refresh() })
 		ui.Shortcut(ui.Cmd, ui.Key2, func() { a.gridView = true; a.refresh() })
 		ui.Show(func() bool { return l.sel.Len() > 0 }, func() {
@@ -287,15 +289,17 @@ func (a *App) fileActions(l *listing) {
 					a.refresh()
 				}
 			})
-			ui.Shortcut(0, ui.KeyF2, func() {
-				if files := l.chosen(); len(files) == 1 {
-					a.rename(l, files[0])
-					a.refresh()
-				}
-			})
-			remove := func() { a.remove(l.dir, l.chosen()); a.refresh() }
-			ui.Shortcut(0, ui.KeyDelete, remove)
-			ui.Shortcut(ui.Cmd, ui.KeyBackspace, remove)
+			if !a.readOnly() {
+				ui.Shortcut(0, ui.KeyF2, func() {
+					if files := l.chosen(); len(files) == 1 {
+						a.rename(l, files[0])
+						a.refresh()
+					}
+				})
+				remove := func() { a.remove(l.dir, l.chosen()); a.refresh() }
+				ui.Shortcut(0, ui.KeyDelete, remove)
+				ui.Shortcut(ui.Cmd, ui.KeyBackspace, remove)
+			}
 			ui.Shortcut(ui.Cmd, ui.KeyI, func() { a.showInfo(l.dir, l.chosen()) })
 			ui.Shortcut(0, ui.KeyEscape, func() { l.sel.Clear() })
 		})
@@ -342,12 +346,16 @@ func (a *App) selectionBar(t *ui.Theme, p *palette, l *listing, page ui.Element)
 				})
 			}
 			a.dragDownload(action("download", "下载", a.download), l.chosen)
-			action("share-2", "分享", a.share)
-			action("move", "移动", func(files []baidu.File) { a.ask(dlgMove, l.dir, files) })
-			action("copy", "复制", func(files []baidu.File) { a.ask(dlgCopy, l.dir, files) })
-			ui.Show(func() bool { return l.sel.Len() == 1 }, func() { action("pencil", "重命名", func(files []baidu.File) { a.rename(l, files[0]) }) })
+			if !a.readOnly() {
+				action("share-2", "分享", a.share)
+				action("move", "移动", func(files []baidu.File) { a.ask(dlgMove, l.dir, files) })
+				action("copy", "复制", func(files []baidu.File) { a.ask(dlgCopy, l.dir, files) })
+				ui.Show(func() bool { return l.sel.Len() == 1 }, func() { action("pencil", "重命名", func(files []baidu.File) { a.rename(l, files[0]) }) })
+			}
 			action("info", "详情", func(files []baidu.File) { a.showInfo(l.dir, files) })
-			action("trash-2", "删除", func(files []baidu.File) { a.remove(l.dir, files) }).Style(style.TextColor(t.Danger), style.Hover(style.Background(t.Danger.Alpha(0.1))))
+			if !a.readOnly() {
+				action("trash-2", "删除", func(files []baidu.File) { a.remove(l.dir, files) }).Style(style.TextColor(t.Danger), style.Hover(style.Background(t.Danger.Alpha(0.1))))
+			}
 			ui.Divider().Style(style.Height(20), style.MarginX(4))
 			iconButton(t, p, "x", "取消选择").OnClick(func() { l.sel.Clear() })
 		})

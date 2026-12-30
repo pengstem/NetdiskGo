@@ -46,7 +46,7 @@ func (a *App) stopAgents() {
 }
 
 func (a *App) startAgents() {
-	if !a.settings.MCP || a.sess == nil || a.agents.service != nil {
+	if a.isWebDAV() || !a.settings.MCP || a.sess == nil || a.agents.service != nil {
 		return
 	}
 	if a.fake {
@@ -159,6 +159,10 @@ func (a *App) setAgentAccess(on bool, ask func(mygo.MessageOptions) (mygo.Messag
 	}
 	if a.fake {
 		a.toast("演示账号不开放 MCP 服务", "info")
+		return
+	}
+	if a.readOnly() {
+		a.toast("只读连接不开放 MCP 服务", "info")
 		return
 	}
 	a.agents.asking = true

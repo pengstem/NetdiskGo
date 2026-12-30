@@ -10,6 +10,20 @@ import (
 	"time"
 )
 
+var (
+	ErrRangeIgnored = errors.New("服务器只能顺序读取此文件，请下载后播放")
+	ErrFileChanged  = errors.New("源文件已变更，请刷新后重新下载")
+)
+
+// FileSource gives providers with versioned reads the original listing
+// metadata. Providers that renew signed URLs keep their existing path.
+func FileSource(src Source, size int64, etag string) Source {
+	if v, ok := src.(interface{ ForFile(int64, string) Source }); ok {
+		return v.ForFile(size, etag)
+	}
+	return src
+}
+
 // Link shares one renewable URL across parallel ranges of a file.
 // Renew overrides normal downloads for video renditions and fast transfers.
 type Link struct {
@@ -84,7 +98,7 @@ func (l *Link) Read(ctx context.Context, off int64, dst []byte, tries int, delay
 				err = io.ErrUnexpectedEOF
 			}
 		}
-		if err == nil || ctx.Err() != nil {
+		if err == nil || ctx.Err() != nil || errors.Is(err, ErrRangeIgnored) || errors.Is(err, ErrFileChanged) {
 			break
 		}
 	}

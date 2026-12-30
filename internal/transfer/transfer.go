@@ -63,7 +63,8 @@ type Task struct {
 	Created  time.Time           `json:"created"`
 	Finished time.Time           `json:"finished,omitzero"`
 	// MD5 is the content's, as the netdisk lists it, to check a download.
-	MD5 string `json:"md5,omitempty"`
+	MD5  string `json:"md5,omitempty"`
+	ETag string `json:"etag,omitempty"`
 	// Verifying is set while a download's content is being checked.
 	Verifying bool `json:"-"`
 	// Resume is how far an upload went, to go on from there.
@@ -142,7 +143,7 @@ const maxRetries = 5
 // that broke, from those it will not: the session expired, the netdisk or
 // the disk full, the local file gone.
 func retryable(err error) bool {
-	for _, e := range []error{baidu.ErrNotLoggedIn, baidu.ErrNoSpace, baidu.ErrExists, os.ErrNotExist, os.ErrPermission, syscall.ENOSPC} {
+	for _, e := range []error{remote.ErrFileChanged, baidu.ErrNotLoggedIn, baidu.ErrNoSpace, baidu.ErrExists, os.ErrNotExist, os.ErrPermission, syscall.ENOSPC} {
 		if errors.Is(err, e) {
 			return false
 		}
@@ -231,10 +232,29 @@ func (m *Manager) add(t *Task) {
 	m.tasks = append(m.tasks, t)
 }
 
+// A server-supplied name is one local path component, including when
+// recursively downloading a directory.
+func localName(name string) bool {
+	return filepath.IsLocal(name) && name != "." && !strings.ContainsAny(name, "/\\\x00")
+}
+
+func (m *Manager) validDownload(f baidu.File) bool {
+	if localName(f.Name) {
+		return true
+	}
+	if m.OnSkip != nil {
+		m.OnSkip(f.Path, errors.New("无效的下载文件名"))
+	}
+	return false
+}
+
 // AddDownload queues one file and returns its task ID. Call it off the UI
 // thread: choosing a free name and saving the queue both touch the disk.
 // A self-transfer keeps its receipt across pauses and restarts.
 func (m *Manager) AddDownload(f baidu.File, localDir string, self *remote.SelfReceipt) int64 {
+	if !m.validDownload(f) {
+		return 0
+	}
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -245,7 +265,7 @@ func (m *Manager) AddDownload(f baidu.File, localDir string, self *remote.SelfRe
 		taken[t.Local] = true
 	}
 	dest := uniquePath(filepath.Join(localDir, f.Name), taken)
-	task := &Task{Kind: Download, Name: f.Name, Remote: f.Path, Local: dest, Size: f.Size, MD5: f.MD5, Self: self}
+	task := &Task{Kind: Download, Name: f.Name, Remote: f.Path, Local: dest, Size: f.Size, ETag: f.ETag, MD5: f.MD5, Self: self}
 	m.add(task)
 	m.save()
 	m.mu.Unlock()
@@ -260,8 +280,11 @@ func (m *Manager) AddDownloads(files []baidu.File, localDir string) {
 		b := m.newBatch()
 		taken := map[string]bool{}
 		for _, f := range files {
+			if !m.validDownload(f) {
+				continue
+			}
 			if !f.IsDir {
-				b.add(&Task{Kind: Download, Name: f.Name, Remote: f.Path, Local: uniquePath(filepath.Join(localDir, f.Name), taken), Size: f.Size, MD5: f.MD5})
+				b.add(&Task{Kind: Download, Name: f.Name, Remote: f.Path, Local: uniquePath(filepath.Join(localDir, f.Name), taken), Size: f.Size, ETag: f.ETag, MD5: f.MD5})
 				continue
 			}
 			root := uniquePath(filepath.Join(localDir, f.Name), taken)
@@ -270,7 +293,7 @@ func (m *Manager) AddDownloads(files []baidu.File, localDir string) {
 			m.walk(f.Path, func(sub baidu.File) {
 				rel := strings.TrimPrefix(sub.Path, f.Path+"/")
 				local := filepath.Join(root, filepath.FromSlash(rel))
-				b.add(&Task{Kind: Download, Name: sub.Name, Remote: sub.Path, Local: local, Size: sub.Size, MD5: sub.MD5})
+				b.add(&Task{Kind: Download, Name: sub.Name, Remote: sub.Path, Local: local, Size: sub.Size, ETag: sub.ETag, MD5: sub.MD5})
 			})
 			m.reading.Add(-1)
 		}
@@ -342,6 +365,15 @@ func (m *Manager) walk(dir string, fn func(baidu.File)) {
 			return
 		}
 		for _, f := range files {
+			if !m.validDownload(f) {
+				continue
+			}
+			if f.Path != path.Join(dir, f.Name) {
+				if m.OnSkip != nil {
+					m.OnSkip(dir, errors.New("无效的子路径"))
+				}
+				continue
+			}
 			if f.IsDir {
 				wg.Add(1)
 				go list(f.Path)
@@ -367,8 +399,14 @@ func uniquePath(p string, taken map[string]bool) string {
 		if i > 0 {
 			cand = stem + " (" + strconv.Itoa(i) + ")" + ext
 		}
-		if _, err := os.Stat(cand); errors.Is(err, os.ErrNotExist) && !taken[cand] {
-			if _, err := os.Stat(cand + partExt); err == nil {
+		_, err := os.Lstat(cand)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			// A longer name cannot fix permission or path length errors.
+			// Let the task report the filesystem error.
+			return cand
+		}
+		if err != nil && !taken[cand] {
+			if _, err := os.Lstat(cand + partExt); err == nil {
 				continue
 			}
 			taken[cand] = true

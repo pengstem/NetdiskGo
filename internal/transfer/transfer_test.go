@@ -510,3 +510,14 @@ func TestSelfTransfer(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadNameIsOneComponent(t *testing.T) {
+	for _, name := range []string{"", ".", "..", "../file", "dir/file", `dir\file`, "/file", "\x00"} {
+		if localName(name) {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	if !localName("照片 1.png") {
+		t.Error("rejected valid name")
+	}
+}

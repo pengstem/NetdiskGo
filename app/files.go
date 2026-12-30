@@ -113,7 +113,7 @@ func (a *App) refocused() {
 		a.scanAgents()
 	}
 	a.refreshMembership()
-	a.clipCheck = true
+	a.clipCheck = !a.readOnly()
 	cur := a.currentDir()
 	for dir, l := range a.listings {
 		switch {
@@ -160,7 +160,7 @@ func (a *App) load(l *listing) {
 			}
 			if err != nil {
 				l.err = err.Error()
-				if err == baidu.ErrNotLoggedIn {
+				if err == baidu.ErrNotLoggedIn || isWebDAVUnauthorized(err) {
 					a.signOut()
 					a.login.err = err.Error()
 				}

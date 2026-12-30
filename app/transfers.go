@@ -172,7 +172,7 @@ func (a *App) queueDownloads(files []baidu.File) {
 // upload queues local files and folders to go into dir, asking first what
 // to do with names it has already.
 func (a *App) upload(locals []string, dir string) {
-	if a.xfer == nil || len(locals) == 0 {
+	if a.xfer == nil || len(locals) == 0 || a.readOnly() {
 		return
 	}
 	names := make([]string, len(locals))
@@ -224,7 +224,7 @@ func (a *App) queueUploads(locals []string, dir string, names map[string]string)
 // pickUpload asks for files to upload into dir, which come into it from
 // the box in the window that asked.
 func (a *App) pickUpload(dir string, from ui.Rect) {
-	if a.sess == nil {
+	if a.sess == nil || a.readOnly() {
 		return
 	}
 	client := a.sess.client
@@ -432,7 +432,11 @@ func (a *App) transfersPage(t *ui.Theme, p *palette) {
 		}
 		if v.empty {
 			if x.tab == 0 {
-				emptyState(t, p, "arrow-up-down", "没有正在进行的传输", "下载或上传的文件会出现在这里", nil)
+				detail := "下载或上传的文件会出现在这里"
+				if a.readOnly() {
+					detail = "下载的文件会出现在这里"
+				}
+				emptyState(t, p, "arrow-up-down", "没有正在进行的传输", detail, nil)
 			} else {
 				emptyState(t, p, "circle-check", "还没有完成的传输", "", nil)
 			}

@@ -155,10 +155,19 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 	})
 }
 
+// visibleNavItems are the sidebar's pages for the signed-in connection.
+// A read-only WebDAV connection has no shares, offline tasks or recycle bin.
+func (a *App) visibleNavItems() []navItem {
+	if a.readOnly() {
+		return navItems[:navSplit]
+	}
+	return navItems
+}
+
 // section returns the sidebar entry the page shown belongs to.
 func (a *App) section() string {
 	path := a.router.Path()
-	for _, it := range navItems {
+	for _, it := range a.visibleNavItems() {
 		if path == it.path || strings.HasPrefix(path, it.path+"/") {
 			return it.path
 		}
@@ -192,7 +201,7 @@ func navY(i int) float32 {
 // nav builds the sidebar's pages over a backdrop of the accent color that
 // glides to the one chosen.
 func (a *App) nav(t *ui.Theme, p *palette) {
-	items := navItems
+	items := a.visibleNavItems()
 	chosen := func() int {
 		for i, it := range items {
 			if a.section() == it.path {
@@ -347,7 +356,9 @@ func (a *App) titleBar(t *ui.Theme, p *palette, sidebar ui.Reader[float32]) {
 			case "/offline":
 				a.offlineToolbar(t, p)
 			case "/search":
-				a.searchField(t, p)
+				if !a.readOnly() {
+					a.searchField(t, p)
+				}
 			}
 		})
 	})

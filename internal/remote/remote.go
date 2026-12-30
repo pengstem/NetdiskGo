@@ -38,6 +38,9 @@ func ReadAll(ctx context.Context, src Source, expired Expired, path string, size
 	if size > limit {
 		return nil, ErrTooLarge
 	}
+	if size < 0 {
+		return readWhole(ctx, src, path, nil, limit)
+	}
 	if size == 0 {
 		return []byte{}, nil
 	}
@@ -60,10 +63,52 @@ func ReadAll(ctx context.Context, src Source, expired Expired, path string, size
 		}
 		return nil
 	})
+	if errors.Is(err, ErrRangeIgnored) {
+		return readWhole(ctx, src, path, buf, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return buf, nil
+}
+
+// WholeSource explicitly allows an unbounded GET. Other providers must
+// continue using bounded ranges for every read.
+type WholeSource interface {
+	OpenWhole(ctx context.Context, path string) (io.ReadCloser, error)
+}
+
+func readWhole(ctx context.Context, src Source, path string, buf []byte, limit int64) ([]byte, error) {
+	whole, ok := src.(WholeSource)
+	if !ok {
+		return nil, errors.New("无法顺序读取文件")
+	}
+	body, err := whole.OpenWhole(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	if buf != nil {
+		// Reuse the range buffer, but replace every byte before exposing it.
+		if _, err := io.ReadFull(body, buf); err != nil {
+			return nil, err
+		}
+		var extra [1]byte
+		if _, err := io.ReadFull(body, extra[:]); err == nil {
+			return nil, ErrFileChanged
+		} else if err != io.EOF {
+			return nil, err
+		}
+		return buf, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, ErrTooLarge
+	}
+	return data, nil
 }
 
 const chunkSize = 512 << 10

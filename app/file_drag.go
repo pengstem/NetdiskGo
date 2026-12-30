@@ -85,7 +85,7 @@ func (a *App) filePromises(files []baidu.File) []transfer.FilePromise {
 				case <-ctx.Done():
 					return ctx.Err()
 				}
-				err := m.DownloadTo(ctx, w, f.Path, f.Size)
+				err := m.DownloadTo(ctx, w, f.Path, f.Size, f.ETag)
 				// Finder can request data after Done has reported a successful drop.
 				if err != nil && ctx.Err() == nil {
 					a.update(func() {
