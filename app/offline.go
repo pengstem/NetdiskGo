@@ -53,14 +53,16 @@ func (a *App) offlinePage(t *ui.Theme, p *palette) {
 	}
 	// Each response schedules at most one poll. Leaving this page or
 	// getting a newer response cancels it.
-	ui.Watch(func() uint64 { a.revision.Get(); return o.version }, func(_, _ uint64) {
-		if slices.ContainsFunc(o.items, func(it baidu.Offline) bool { return it.Status == 1 }) {
-			interval := 3 * time.Second
-			if a.isQuark() {
-				interval = 5 * time.Second
+	a.whileVisible(func() {
+		ui.Watch(func() uint64 { a.revision.Get(); return o.version }, func(_, _ uint64) {
+			if !o.loading && slices.ContainsFunc(o.items, func(it baidu.Offline) bool { return it.Status == 1 }) {
+				interval := 3 * time.Second
+				if a.isQuark() {
+					interval = 5 * time.Second
+				}
+				ui.OnCleanup(c.After(max(0, interval-time.Since(o.polled)), a.loadOffline))
 			}
-			ui.OnCleanup(c.After(max(0, interval-time.Since(o.polled)), a.loadOffline))
-		}
+		})
 	})
 	labels := listLabels{"无法读取离线任务", "cloud-download", "没有离线下载", "把 HTTP 或磁力链接交给网盘，它会替你下载"}
 	o.view(a, t, p, labels, a.loadOffline, 0, func(it baidu.Offline) int64 { return it.ID }, func(it baidu.Offline, index ui.ListRow) {

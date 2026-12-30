@@ -132,6 +132,24 @@ func TestShareFromClipboard(t *testing.T) {
 	}
 }
 
+func TestOfflinePollWhileHidden(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	o := &a.offline
+	o.loaded = true
+	o.items = []baidu.Offline{{ID: 1, Name: "任务.zip", Status: 1}}
+	o.polled = time.Now()
+	a.router.Push("/offline")
+	waitFor(t, tt, "任务.zip")
+	tt.SetWindowHidden(true)
+	tt.Advance(6 * time.Second)
+	if o.loading || o.version != 0 {
+		t.Fatal("polled offline tasks with the window hidden")
+	}
+	o.polled = time.Now().Add(-time.Minute)
+	tt.SetWindowHidden(false)
+	waitFor(t, tt, "没有离线下载")
+}
+
 func TestOfflineFlow(t *testing.T) {
 	a, tt, srv := signedIn(t)
 	a.router.Push("/offline")

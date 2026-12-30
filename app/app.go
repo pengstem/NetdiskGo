@@ -25,6 +25,7 @@ type App struct {
 	CheckForUpdates func() // nil when running without the updater plugin
 
 	win        *mygo.Window
+	hidden     *ui.Signal[bool] // explicit Window.Hide, including close to tray
 	shareSheet func(mygo.ShareOptions) error
 	router     *ui.Router
 	revision   *ui.Signal[uint64]
@@ -112,7 +113,14 @@ func New() *App {
 	}
 	r := ui.NewRouter(start)
 	r.Animation = &motionPanel
-	return &App{folded: ui.NewSignal(false), router: r, revision: ui.NewSignal(uint64(0)), order: baidu.Order{By: "name"}, gridView: devEnv("BAIDUNETGO_GRID") != ""}
+	return &App{
+		folded:   ui.NewSignal(false),
+		hidden:   ui.NewSignal(false),
+		router:   r,
+		revision: ui.NewSignal(uint64(0)),
+		order:    baidu.Order{By: "name"},
+		gridView: devEnv("BAIDUNETGO_GRID") != "",
+	}
 }
 
 // Attach gives the app the window that shows it.
@@ -125,6 +133,9 @@ func (a *App) Attach(win *mygo.Window) {
 	a.settings = loadSettings()
 	a.useSettings()
 	a.watchSystem()
+	// GTK can unmap a window without a minimize or suspend event.
+	win.OnHide(func() { win.Update(func() { a.hidden.Set(true) }) })
+	win.OnShow(func() { win.Update(func() { a.hidden.Set(false) }) })
 	win.OnFocus(func() { a.update(a.refocused) })
 	a.setupWindowClose()
 	a.boot()
@@ -230,6 +241,20 @@ func (a *App) runQueued() {
 		fn()
 	}
 	c.After(16*time.Millisecond, a.runQueued)
+}
+
+func (a *App) windowHidden() bool {
+	return a.hidden.Get() || ui.Current().WindowHidden().Get()
+}
+
+// whileVisible stops view-only work when the window disappears. Each
+// run owns its timers and watches until the next hide or page change.
+func (a *App) whileVisible(run func()) {
+	ui.Watch(a.windowHidden, func(hidden, _ bool) {
+		if !hidden {
+			run()
+		}
+	})
 }
 
 // View builds the window's interface.

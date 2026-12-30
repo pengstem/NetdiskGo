@@ -72,6 +72,7 @@ func (a *App) shell(t *ui.Theme, p *palette) {
 		return sidebarWidth + 1
 	}, motionPanel)
 	a.sampleTransfers()
+	a.trimHiddenThumbs()
 	ui.Watch(a.router.Path, func(path, _ string) {
 		if path != "/transfers" {
 			a.transfers.follow = nil

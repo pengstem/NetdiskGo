@@ -128,7 +128,7 @@ func TestReadingMode(t *testing.T) {
 
 func TestReadingWidth(t *testing.T) {
 	a, tt, srv := signedIn(t)
-	const paragraph = "排版测试正文"
+	const paragraph = "排版测试正文 $HOME/$USER"
 	doc := paragraph + "\n\n" + "| 旅行计划资料汇总目录 | 行程安排及目的地说明 | 车辆出发及到达时间 | 需要携带的证件及材料 | 备注补充说明及其他事项 |\n" +
 		"|---|---|---|---|---|\n| 甲 | 乙 | 丙 | 丁 | 戊 |\n\n```go\n" + strings.Repeat("example ", 20) + "\n```\n"
 	srv.Add(fakepan.Node{Path: "/文档/排版.md", Data: []byte(doc)})
@@ -139,6 +139,9 @@ func TestReadingWidth(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Advance(time.Second)
 	save(t, tt, "reading-width")
+	if _, ok := tt.AccessByRole(ui.RoleCell, "乙"); !ok {
+		t.Fatal("wide Markdown table lost its accessible cell name")
+	}
 	body, ok := tt.Find(paragraph)
 	wide, found := tt.Find("旅行计划资料汇总目录")
 	if !ok || !found || body.W != readingWidth || wide.X >= body.X || wide.X <= 0 {

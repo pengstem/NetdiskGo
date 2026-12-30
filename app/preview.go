@@ -77,6 +77,7 @@ type previewState struct {
 	pdfScroll *ui.ScrollState
 	changed   *ui.Signal[int]
 	finding   *ui.Signal[bool]
+	findBar   *ui.FindBarElement
 	drag      *ui.Signal[ui.Point]
 	scale     float32
 
@@ -832,7 +833,8 @@ func (a *App) textViewer(t *ui.Theme, p *palette, pv *previewState) {
 					}
 					return []string{query.Get()}
 				}, Current: match.Get}
-				ui.FindBar(pv.finding, query, found.Count, match)
+				pv.findBar = ui.FindBar(pv.finding, query, found.Count, match)
+				ui.OnCleanup(func() { pv.findBar = nil })
 				a.markdownViewer(t, p, pv, found)
 				return
 			}
@@ -873,8 +875,10 @@ func (a *App) markdownViewer(t *ui.Theme, p *palette, pv *previewState, found *u
 			md.Element.Style(style.Width(style.Fill), style.MaxWidth(readingWidth), style.Margin(0, style.AutoMargin), style.Pretty(true)).HighlightText(found)
 		})
 		// Read the rendered document once so duplicate headings keep the renderer's anchors.
-		headings := md.Headings()
-		pv.hasOutline.Set(len(headings) > 1)
+		headings := ui.NewMemoFunc(md.Headings, slices.Equal[[]markdown.Heading])
+		ui.Watch(func() bool { return len(headings.Get()) > 1 }, func(available, _ bool) {
+			pv.hasOutline.Set(available)
+		})
 		ui.DynamicOn(func() bool {
 			return pv.outlineAvailable(c) && !pv.hideOutline
 		}, func(show bool) {
@@ -1018,6 +1022,7 @@ func (a *App) openMarkdownLink(pv *previewState, target, anchor string) {
 func (pv *previewState) find() {
 	if pv.kind == kindMarkdown && !pv.source {
 		pv.finding.Set(true)
+		pv.findBar.Focus()
 	} else {
 		pv.ed.Run(editor.Find)
 	}
@@ -1306,24 +1311,26 @@ func (a *App) audioPlayer(t *ui.Theme, p *palette, pv *previewState) {
 		playing.Set(pl.Playing())
 	}
 	ui.Shortcut(0, ui.KeySpace, toggle)
-	var tick func()
-	var cancel func()
-	tick = func() {
-		if a.pv != pv {
-			return
+	// Playback continues in the tray, only its position display sleeps.
+	a.whileVisible(func() {
+		var tick, cancel func()
+		tick = func() {
+			if a.pv != pv {
+				return
+			}
+			pos.Set(pl.Position())
+			playing.Set(pl.Playing())
+			if dur > 0 {
+				seek.Set(float64(pos.Peek()) / float64(dur))
+			}
+			cancel = c.After(250*time.Millisecond, tick)
 		}
-		pos.Set(pl.Position())
-		playing.Set(pl.Playing())
-		if dur > 0 {
-			seek.Set(float64(pos.Peek()) / float64(dur))
-		}
-		cancel = c.After(250*time.Millisecond, tick)
-	}
-	tick()
-	ui.OnCleanup(func() {
-		if cancel != nil {
-			cancel()
-		}
+		tick()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
 	})
 	ui.Column().Style(style.Width(400), style.Padding(24), style.Gap(16), style.Radius(8), style.Align(style.Center), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: -12, Color: style.RGBA(0, 0, 0, 0.45)})).Style(popIn).Children(func() {
 		ui.Icon(icon("music")).Style(style.FontSize(28), style.TextColor(p.Faint)).Style(style.MarginTop(8))

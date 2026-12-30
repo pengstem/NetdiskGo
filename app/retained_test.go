@@ -128,6 +128,20 @@ func TestMarkdownFindAndSearchHistory(t *testing.T) {
 	if tt.HasText("无匹配项") || !a.pv.finding.Peek() || a.query != "" {
 		t.Fatal("find leaked to search")
 	}
+	// A second shortcut replaces the query, even after focus left the field.
+	if err := tt.Focus("页内查找"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("京都")
+	if field, ok := tt.AccessByRole(ui.RoleTextField, "查找"); !ok || field.Value != "京都" {
+		t.Fatalf("shortcut did not replace query: %q", field.Value)
+	}
+	mustClick(t, tt, "页内查找")
+	tt.Type("出发")
+	if field, ok := tt.AccessByRole(ui.RoleTextField, "查找"); !ok || field.Value != "出发" {
+		t.Fatalf("toolbar did not replace query: %q", field.Value)
+	}
 	tt.Key(0, ui.KeyEscape)
 	if a.pv == nil || a.pv.finding.Peek() {
 		t.Error("Escape must close only find")

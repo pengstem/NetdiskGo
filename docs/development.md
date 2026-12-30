@@ -6,12 +6,13 @@ BAIDUNETGO_FAKE=1 go run .           # 连接内置的假网盘，不需要账�
 BAIDUNETGO_FAKE=1 MYGO_AUTOMATION=/tmp/baidunetgo.sock go run -tags e2e .   # 用 socket 驱动真实窗口
 go test ./...
 go test -tags videocard ./app -run TestVideoCard -count=1 -v  # 需要系统 H.264 解码器
-go vet ./... && gofmt -l .
+go vet ./... && go tool mygo vet && gofmt -l .
+go test ./app -run '^$' -bench '^BenchmarkTransferSnapshot$' -benchmem -cpu 1  # 1,000 项任务，比较窗口可见和隐藏时的界面更新开销
 GOFLAGS=-tags=mygo_nowebview,netdiskgo_release go tool mygo build  # 正式构建
 go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证书签名，钥匙串的“始终允许”不会每次重新询问
 ```
 
-依赖：Go 1.27.5+、MyGo v1.0.0-beta.18；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
+依赖：Go 1.27.5+、MyGo v1.0.0-beta.19；Linux 需要 GTK 4；完整播放视频需要安装 mpv、VLC 或 macOS 上的 IINA。代码不使用 cgo，可以从任意平台交叉编译到 Windows / macOS / Linux。
 
 ### 构建选项
 
@@ -31,7 +32,7 @@ go tool mygo build -sign "BaiduNetGo Dev"   # macOS：用固定的自签名证�
 | `BAIDUNETGO_SNAPSHOTS=dir` | 配合 `go test ./app`，把界面测试的画面存成 PNG |
 | `MYGO_AUTOMATION=/tmp/baidunetgo.sock` | 配合 `go run -tags e2e .`，开放仅当前用户可访问的窗口自动化 socket；正式版不包含此入口 |
 
-窗口自动化可读取控件、点击、输入、选择菜单并截图，协议见 [MyGo automation](https://github.com/egoist/mygo/blob/v1.0.0-beta.18/docs/plugins/automation.md)。例如列出窗口：
+窗口自动化可读取控件、点击、输入、选择菜单并截图，协议见 [MyGo automation](https://github.com/egoist/mygo/blob/v1.0.0-beta.19/docs/plugins/automation.md)。例如列出窗口：
 
 ```bash
 echo '{"id":1,"method":"windows"}' | socat - UNIX-CONNECT:/tmp/baidunetgo.sock

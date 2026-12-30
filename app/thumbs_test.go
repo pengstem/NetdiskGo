@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/pengstem/NetdiskGo/internal/baidu"
 	"github.com/pengstem/NetdiskGo/internal/fakepan"
 )
@@ -128,5 +130,39 @@ func TestThumbPixelBudget(t *testing.T) {
 	}
 	if th.pixels > thumbCachePixels || th.pixels != len(th.entries)*480*480 {
 		t.Fatalf("%d pixels left for %d posters", th.pixels, len(th.entries))
+	}
+}
+
+func TestHiddenThumbCache(t *testing.T) {
+	a := New()
+	th := &thumbs{entries: make(map[thumbKey]*thumbEntry)}
+	a.thumbs = th
+	bmp, err := (thumbKey{}).decode(fakepan.SamplePNG(1, 480, 480))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		e := &thumbEntry{state: thumbReady, bmp: bmp, wanted: new(atomic.Uint64)}
+		if i < 8 {
+			e.wanted.Store(1)
+		}
+		th.entries[thumbKey{fsid: int64(i)}] = e
+		th.pixels += 480 * 480
+	}
+	pending := thumbKey{fsid: 100}
+	th.entries[pending] = &thumbEntry{state: thumbQueued, wanted: new(atomic.Uint64)}
+	tt := ui.NewTester(a.trimHiddenThumbs, 100, 100)
+	defer tt.Close()
+	a.hidden.Set(true)
+	tt.Advance(10 * time.Second)
+	a.hidden.Set(false)
+	tt.Advance(25 * time.Second)
+	if len(th.entries) != 101 {
+		t.Fatal("trimmed on a short hide")
+	}
+	a.hidden.Set(true)
+	tt.Advance(31 * time.Second)
+	if th.pixels != 8*480*480 || len(th.entries) != 9 || th.entries[pending] == nil {
+		t.Fatalf("retained %d entries and %d pixels", len(th.entries), th.pixels)
 	}
 }

@@ -321,8 +321,13 @@ func TestFolderReadAgain(t *testing.T) {
 	if tt.HasText("从手机传的.txt") {
 		t.Fatal("read again too soon")
 	}
+	tt.SetWindowHidden(true)
 	l.read = time.Now().Add(-staleAfter - time.Second)
 	tt.Advance(6 * time.Second)
+	if l.loading || time.Since(l.read) < staleAfter {
+		t.Fatal("refreshed a folder in a hidden window")
+	}
+	tt.SetWindowHidden(false)
 	waitFor(t, tt, "从手机传的.txt")
 
 	srv.Add(fakepan.Node{Path: "/又一个.txt", Data: []byte("hi")})

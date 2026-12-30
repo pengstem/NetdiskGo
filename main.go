@@ -50,6 +50,11 @@ func main() {
 	if !alone && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	if !alone {
+		// A second instance and command-line tools must not count as
+		// failed starts. Cover initialization before App.Run as well.
+		mygo.Updater.JudgeStart()
+	}
 	a := app.New()
 	if !alone {
 		// MyGo checks shortly after launch. Suppress its daily polling

@@ -324,6 +324,18 @@ func (x *transfersState) tabCount() int {
 	return x.stats.going
 }
 
+// Compare before Set. Passing every unchanged task through the signal's
+// equality callback copies the full snapshot several times per row.
+func updateTransferTask(sig *ui.Signal[transfer.Task], y *transfer.Task) {
+	x := sig.Peek()
+	if x.State == y.State && x.Done == y.Done && x.Speed == y.Speed && x.Size == y.Size &&
+		x.Err == y.Err && x.Verifying == y.Verifying && x.RetryAt == y.RetryAt && x.Retries == y.Retries &&
+		x.Name == y.Name && x.Local == y.Local && x.Remote == y.Remote {
+		return
+	}
+	sig.Set(*y)
+}
+
 // Most snapshots change only progress. Keep the row slice untouched
 // unless a task appears, disappears, changes tabs or moves.
 func (x *transfersState) updateRows(rows []transferItem) bool {
@@ -339,48 +351,52 @@ func (x *transfersState) updateRows(rows []transferItem) bool {
 		if rows[j].id != t.ID {
 			return false
 		}
-		rows[j].task.Set(*t)
+		updateTransferTask(rows[j].task, t)
 		j++
 	}
 	return true
+}
+
+func (x *transfersState) syncRows(rows *ui.Signal[[]transferItem], chosen *ui.Set[int64]) {
+	old := rows.Peek()
+	if x.updateRows(old) {
+		return
+	}
+	prev := make(map[int64]*ui.Signal[transfer.Task], len(old))
+	for _, r := range old {
+		prev[r.id] = r.task
+	}
+	next := make([]transferItem, 0, x.tabCount())
+	for _, v := range x.tasks {
+		if (v.State == transfer.Done) != (x.tab == 1) {
+			continue
+		}
+		sig := prev[v.ID]
+		if sig == nil {
+			sig = ui.NewSignalFunc(v, nil)
+		} else {
+			updateTransferTask(sig, &v)
+		}
+		delete(prev, v.ID)
+		next = append(next, transferItem{v.ID, sig})
+	}
+	// A task can finish or disappear while selected.
+	for id := range prev {
+		chosen.Delete(id)
+	}
+	rows.Set(next)
 }
 
 func (a *App) transfersPage(t *ui.Theme, p *palette) {
 	x := &a.transfers
 	chosen := ui.NewSet[int64]()
 	rows := ui.NewSignalFunc([]transferItem(nil), slices.Equal[[]transferItem])
-	ui.Watch(func() [2]int { a.revision.Get(); return [2]int{x.gen, x.tab} }, func(_, _ [2]int) {
-		old := rows.Peek()
-		if x.updateRows(old) {
-			return
-		}
-		prev := make(map[int64]*ui.Signal[transfer.Task], len(old))
-		for _, r := range old {
-			prev[r.id] = r.task
-		}
-		next := make([]transferItem, 0, x.tabCount())
-		for _, v := range x.tasks {
-			if (v.State == transfer.Done) != (x.tab == 1) {
-				continue
-			}
-			sig := prev[v.ID]
-			if sig == nil {
-				sig = ui.NewSignalFunc(v, func(x, y transfer.Task) bool {
-					return x.State == y.State && x.Done == y.Done && x.Speed == y.Speed && x.Size == y.Size &&
-						x.Err == y.Err && x.Verifying == y.Verifying && x.RetryAt == y.RetryAt && x.Retries == y.Retries &&
-						x.Name == y.Name && x.Local == y.Local && x.Remote == y.Remote
-				})
-			} else {
-				sig.Set(v)
-			}
-			delete(prev, v.ID)
-			next = append(next, transferItem{v.ID, sig})
-		}
-		// A task can finish or disappear while selected.
-		for id := range prev {
-			chosen.Delete(id)
-		}
-		rows.Set(next)
+	// Keep tray totals and the speed history live, but bring the list
+	// up to date only once when the window returns.
+	a.whileVisible(func() {
+		ui.Watch(func() [2]int { a.revision.Get(); return [2]int{x.gen, x.tab} }, func(_, _ [2]int) {
+			x.syncRows(rows, chosen)
+		})
 	})
 	type page struct {
 		empty, reading bool

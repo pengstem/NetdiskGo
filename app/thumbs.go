@@ -381,10 +381,37 @@ func (th *thumbs) evict() {
 		if len(th.entries) <= thumbCacheSize*3/4 && th.pixels <= thumbCachePixels*3/4 {
 			break
 		}
-		if bmp := th.entries[k].bmp; bmp != nil {
-			w, h := bmp.Size()
-			th.pixels -= w * h
-		}
-		delete(th.entries, k)
+		th.remove(k)
 	}
+}
+
+func (th *thumbs) remove(k thumbKey) {
+	if bmp := th.entries[k].bmp; bmp != nil {
+		w, h := bmp.Size()
+		th.pixels -= w * h
+	}
+	delete(th.entries, k)
+}
+
+// Let a short minimize keep the warm cache. After the same grace period
+// as MyGo's renderer, keep only mounted pictures and outstanding requests.
+// The disk cache still serves previously visited folders.
+func (a *App) trimHiddenThumbs() {
+	c := ui.Current()
+	ui.Watch(a.windowHidden, func(hidden, _ bool) {
+		if !hidden || a.thumbs == nil {
+			return
+		}
+		th := a.thumbs
+		ui.OnCleanup(c.After(30*time.Second, func() {
+			if th != a.thumbs {
+				return
+			}
+			for k, e := range th.entries {
+				if e.state != thumbQueued && e.wanted.Load() == 0 {
+					th.remove(k)
+				}
+			}
+		}))
+	})
 }

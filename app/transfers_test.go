@@ -128,6 +128,31 @@ func TestSpeedCard(t *testing.T) {
 	save(t, tt, "transfers-going")
 }
 
+func TestHiddenTransfersCatchUp(t *testing.T) {
+	a, tt, _ := signedIn(t)
+	x := &a.transfers
+	first := transfer.Task{ID: 1, Name: "第一项.zip", State: transfer.Running, Size: 1024}
+	x.setTasks([]transfer.Task{first})
+	a.openTransfers(0)
+	waitFor(t, tt, first.Name)
+	mustClick(t, tt, "全选")
+	waitFor(t, tt, "已选 1 项")
+	tt.SetWindowHidden(true)
+	first.State = transfer.Done
+	second := transfer.Task{ID: 2, Name: "第二项.zip", State: transfer.Running, Size: 2048, Done: 1024, Speed: 512}
+	x.setTasks([]transfer.Task{first, second})
+	a.refresh()
+	tt.Frame()
+	if x.stats.done != 1 || x.stats.speed != 512 || tt.HasText(second.Name) {
+		t.Fatal("hidden window must keep statistics live and defer row changes")
+	}
+	tt.SetWindowHidden(false)
+	tt.Advance(time.Second)
+	if !tt.HasText(second.Name) || !tt.HasText("50%") || tt.HasText(first.Name) || tt.HasText("已选 1 项") {
+		t.Fatalf("stale rows or selection after restoring: %q", tt.Texts())
+	}
+}
+
 func TestCancelSelectedTransfers(t *testing.T) {
 	a, tt, _ := signedIn(t)
 	dir := t.TempDir()
@@ -406,4 +431,40 @@ func TestFilePromises(t *testing.T) {
 		t.Fatal("wrote bytes after the source size changed")
 	}
 	waitFor(t, tt, "无法保存「large.txt」，请点击下载重试")
+}
+
+// Measure the UI work per queue snapshot separately from network I/O
+// and painting. The queue keeps running when the window is in the tray.
+func BenchmarkTransferSnapshot(b *testing.B) {
+	for _, hidden := range []bool{false, true} {
+		name := "visible"
+		if hidden {
+			name = "hidden"
+		}
+		b.Run(name, func(b *testing.B) {
+			a := New()
+			tasks := make([]transfer.Task, 1000)
+			for i := range tasks {
+				tasks[i] = transfer.Task{ID: int64(i + 1), Name: itoa(i) + ".zip", State: transfer.Queued, Size: 1 << 30}
+			}
+			tasks[0].State = transfer.Running
+			a.transfers.setTasks(tasks)
+			tt := ui.NewTester(func() { a.transfersPage(lightTheme, &lightPalette) }, 960, 760)
+			defer tt.Close()
+			tt.Advance(time.Second)
+			if !tt.HasText("0.zip") {
+				b.Fatal("no transfer rows")
+			}
+			if hidden {
+				tt.SetWindowHidden(true)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				tasks[0].Done++
+				a.transfers.setTasks(tasks)
+				a.refresh()
+				ui.Flush()
+			}
+		})
+	}
 }

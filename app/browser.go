@@ -32,16 +32,17 @@ func (a *App) filesPage(t *ui.Theme, p *palette, dir string) {
 	c := ui.Current()
 	l := a.listingFor(dir)
 	a.fileActions(l)
-	var check func()
-	var cancel func()
-	check = func() {
-		if a.currentDir() == dir && l.loaded && !l.loading && time.Since(l.read) >= staleAfter {
-			a.load(l)
+	a.whileVisible(func() {
+		var check, cancel func()
+		check = func() {
+			if a.currentDir() == dir && l.loaded && !l.loading && time.Since(l.read) >= staleAfter {
+				a.load(l)
+			}
+			cancel = c.After(5*time.Second, check)
 		}
-		cancel = c.After(5*time.Second, check)
-	}
-	cancel = c.After(5*time.Second, check)
-	ui.OnCleanup(func() { cancel() })
+		check()
+		ui.OnCleanup(func() { cancel() })
+	})
 	loop := ui.OnFrame(func(f ui.Frame) bool {
 		if a.currentDir() != dir {
 			return false
