@@ -1,6 +1,6 @@
 <p align="center"><img src="resources/icon.png" width="96" alt="NetdiskGo 图标"></p>
 <h1 align="center">NetdiskGo</h1>
-<p align="center">开源的百度网盘与夸克网盘第三方桌面客户端，支持 macOS、Windows 和 Linux。</p>
+<p align="center">开源的百度网盘、夸克网盘与 WebDAV（只读）桌面客户端，支持 macOS、Windows 和 Linux。</p>
 <p align="center">
   <a href="https://github.com/pengstem/NetdiskGo/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/pengstem/NetdiskGo"></a>
   <a href="https://github.com/pengstem/NetdiskGo/releases"><img alt="发布文件下载量" src="https://img.shields.io/github/downloads/pengstem/NetdiskGo/total"></a>
@@ -14,7 +14,7 @@
 ## 目录
 
 - [安装与更新](#安装与更新) · [macOS](#macos) · [Windows](#windows) · [Debian / Ubuntu](#debian--ubuntu) · [Arch Linux](#arch-linux) · [其他 Linux](#其他-linux-发行版)
-- [登录与切换账号](#登录与切换账号)
+- [登录与切换账号](#登录与切换账号) · [WebDAV 只读连接](#webdav-只读连接)
 - [文件与传输](#文件与传输)
 - [跨网盘互传](#跨网盘互传)
 - [分享与转存](#分享与转存)
@@ -100,9 +100,17 @@ mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./Netd
 
 每个账号有自己的传输队列。点左下角的头像可以添加账号，也可以切回最近用过的账号。要查看或移除已保存的账号，点「切换账号」。切换时，原账号的传输会停止，切回来后可以继续。
 
+### WebDAV 只读连接
+
+自 v0.25.0 起，登录页也支持 WebDAV。选择「WebDAV」，填写服务端提供的 WebDAV 地址（例如 `https://cloud.example.com/dav/`）、根目录（留空使用服务器根目录）、用户名和应用密码，再点「连接」。推荐使用 HTTPS 和专用应用密码；明文 HTTP 需显式开启「允许明文 HTTP（不推荐）」。凭据加密保存在本机。
+
+- 支持目录浏览、文件预览、媒体播放和下载。
+- 当前为只读连接，不支持上传、新建文件夹、重命名、删除、分享、跨网盘互传、搜索、离线下载、回收站和 MCP。
+- 播放和分块下载依赖服务器支持 Range 分段读取；如果服务器忽略 Range，下载及小文件预览改用顺序读取，无法拖动播放的媒体请下载后打开。
+
 ## 文件与传输
 
-把文件或文件夹拖进当前目录就能上传，也可以点右上角的「上传」。选中文件后可以下载、分享、移动、复制、重命名、查看详情或删除。误删的文件可以从回收站还原。
+百度和夸克：把文件或文件夹拖进当前目录就能上传，也可以点右上角的「上传」。选中文件后可以下载、分享、移动、复制、重命名、查看详情或删除。误删的文件可以从回收站还原。
 
 在 macOS 和 Windows 上，选中一个或多个文件，把底部的「下载」按钮拖到访达或文件资源管理器中的目标文件夹。预览页的「下载」按钮也能拖。拖出保存共用下载限速，完成前请保持应用运行并留在当前账号。下载文件夹、使用快传或需要断点续传时，请直接点击「下载」。
 
@@ -112,7 +120,7 @@ mkdir -p NetdiskGo && tar -xzf netdiskgo-*-linux-*.tar.gz -C NetdiskGo && ./Netd
 
 夸克用户可以点「设置 → 传输 → 测速」。测速会从网盘里至少 24 MiB 的文件读取最多 512 MiB 数据，随时可取消。文件不会保存到本机，也不会触发快传。开启「自动优化传输」后，应用按当前账号和会员等级的实测结果选择下载连接数、分块大小和同时下载的文件数。手动模式保留自选的连接数和文件数。
 
-下载支持多线程。在「传输」里可以查看进度、暂停任务或断点续传。夸克支持秒传和分片上传。同一次登录期间，续传可以复用已上传的分片。重启应用后需要重新申请上传凭据。
+支持分段读取的连接可以多线程下载。在「传输」里可以查看进度、暂停任务或断点续传。夸克支持秒传和分片上传。同一次登录期间，续传可以复用已上传的分片。重启应用后需要重新申请上传凭据。
 
 默认情况下，关闭窗口就会退出应用。想让传输在后台继续，请在「设置 → 通用」里打开「关闭窗口时隐藏」。开启后，系统托盘或 macOS 菜单栏会出现 NetdiskGo 图标。图标也可以单独开启。关闭图标会恢复默认的关窗行为。
 
@@ -161,7 +169,7 @@ NetdiskGo 会保留源文件，目标位置遇到同名项时保留两份。文�
 
 ## AI 智能体与 MCP
 
-登录后打开「设置 → AI 智能体」，开启默认关闭的 MCP 服务并确认警告。点击开关旁的齿轮按钮，在 Codex、Claude Code、Cursor、VS Code 或 Claude Desktop 旁点击「添加」，然后重启对应客户端。手动配置可在「其他客户端」中复制。
+百度、夸克账号登录后打开「设置 → AI 智能体」，开启默认关闭的 MCP 服务并确认警告。点击开关旁的齿轮按钮，在 Codex、Claude Code、Cursor、VS Code 或 Claude Desktop 旁点击「添加」，然后重启对应客户端。手动配置可在「其他客户端」中复制。
 
 **开启即授予当前网盘的完整读写权限。** 同一系统用户下的程序可以读取和分享文件、上传本机文件、永久删除文件，NetdiskGo 不再逐次确认。AI 客户端可能把内容发给远端模型。只在信任本机程序和客户端时开启。
 

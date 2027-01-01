@@ -1,6 +1,6 @@
 <p align="center"><img src="resources/icon.png" width="96" alt="NetdiskGo icon"></p>
 <h1 align="center">NetdiskGo</h1>
-<p align="center">An open-source, third-party desktop client for Baidu Netdisk and Quark Drive on macOS, Windows and Linux.</p>
+<p align="center">An open-source desktop client for Baidu Netdisk, Quark Drive and read-only WebDAV on macOS, Windows and Linux.</p>
 <p align="center">
   <a href="https://github.com/pengstem/NetdiskGo/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/pengstem/NetdiskGo"></a>
   <a href="https://github.com/pengstem/NetdiskGo/releases"><img alt="Release asset downloads" src="https://img.shields.io/github/downloads/pengstem/NetdiskGo/total"></a>
@@ -14,7 +14,7 @@
 ## Contents
 
 - [Installation and updates](#installation-and-updates) · [macOS](#macos) · [Windows](#windows) · [Debian / Ubuntu](#debian--ubuntu) · [Arch Linux](#arch-linux) · [Other Linux distributions](#other-linux-distributions)
-- [Signing in and switching accounts](#signing-in-and-switching-accounts)
+- [Signing in and switching accounts](#signing-in-and-switching-accounts) · [Read-only WebDAV connection](#read-only-webdav-connection)
 - [Files and transfers](#files-and-transfers)
 - [Copying between drives](#copying-between-drives)
 - [Sharing links and saving files](#sharing-links-and-saving-files)
@@ -102,9 +102,17 @@ Check your Quark membership expiry under **设置 → 账户**. Times use your l
 
 Each account has its own transfer queue. Click your profile picture in the lower left to add an account (**添加账号**) or switch to a recent one. Choose **切换账号** to list or remove saved logins. Switching accounts stops the previous account's uploads and downloads. You can resume them when you switch back.
 
+### Read-only WebDAV connection
+
+Since v0.25.0, choose **WebDAV** on the sign-in screen. Enter the server's WebDAV URL (for example, `https://cloud.example.com/dav/`), root directory (leave blank to use the server root), username and app password, then click **连接**. HTTPS and a dedicated app password are recommended. Plain HTTP requires explicitly enabling **允许明文 HTTP（不推荐）**. Credentials are encrypted locally.
+
+- Browse directories, preview files, play media and download files.
+- This connection is read-only. Uploads, folder creation, renaming, deletion, sharing, cross-drive transfers, search, offline downloads, the recycle bin and MCP are not supported.
+- Playback and chunked downloads depend on server support for Range requests. If the server ignores Range, downloads and small-file previews fall back to sequential reads. Download media before playing if seeking is not supported.
+
 ## Files and transfers
 
-Drag files or folders into **我的文件** to upload them, or click **上传** in the upper right. Select items to download, share, move, copy, rename, inspect or delete them. Restore deleted files from **回收站**.
+For Baidu and Quark, drag files or folders into **我的文件** to upload them, or click **上传** in the upper right. Select items to download, share, move, copy, rename, inspect or delete them. Restore deleted files from **回收站**.
 
 The file browser supports keyboard shortcuts, light and dark modes, and list and grid views. When searching a folder, you can expand the search to the entire drive. Only Baidu Netdisk supports automatic speed tests at sign-in.
 
@@ -114,7 +122,7 @@ On Quark, choose **设置 → 传输 → 测速** to measure download speed. The
 
 On macOS and Windows, select one or more files and drag the **下载** button to a folder in Finder or File Explorer. You can also drag the same button in a preview. These copies share the download speed limit. Keep the app open and stay signed in to the same account until the copy finishes. For folders, Quark fast transfers or resumable downloads, click **下载**.
 
-Open **传输** to check progress, pause transfers or resume them. Downloads use multiple connections. Quark supports instant uploads for matching files and can reuse uploaded parts during the same session. After a restart, NetdiskGo requests fresh upload credentials.
+Open **传输** to check progress, pause transfers or resume them. Downloads use multiple connections when the server supports ranged reads. Quark supports instant uploads for matching files and can reuse uploaded parts during the same session. After a restart, NetdiskGo requests fresh upload credentials.
 
 Closing the window quits the app by default. To keep transfers running, turn on **设置 → 通用 → 关闭窗口时隐藏**. This also shows the system tray or macOS menu bar icon. You can enable the icon separately. Turning it off restores the default window behavior.
 
@@ -160,7 +168,7 @@ Hovering, batch downloads and folder downloads do not trigger a send. Paid accou
 
 ## AI agents and MCP
 
-In Settings → AI Agents, turn on MCP and accept the warning. Click the gear next to the switch, click Add for Codex, Claude Code, Cursor, VS Code or Claude Desktop, then restart the client. Open Other Clients to copy a manual configuration.
+For Baidu and Quark accounts, in Settings → AI Agents, turn on MCP and accept the warning. Click the gear next to the switch, click Add for Codex, Claude Code, Cursor, VS Code or Claude Desktop, then restart the client. Open Other Clients to copy a manual configuration.
 
 **MCP is off by default.** Enabling it gives programs running as your OS user full access to the active drive, including local uploads, sharing and permanent deletion without further prompts from NetdiskGo. Your AI client may send content to a remote model. Connect only trusted clients. Switching accounts disconnects existing sessions. See the [MCP guide in Chinese](docs/mcp.md) for the tool list and limits.
 
